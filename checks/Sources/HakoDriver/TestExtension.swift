@@ -12,6 +12,11 @@ public final class TestExtension {
     /// Where the script of the action with nothing to show leaves what it was started with.
     private let marker = FileManager.default.temporaryDirectory
         .appending(path: "hako-extension-\(UUID().uuidString)")
+    /// What the script of its list makes when it is run.
+    private let traceOfRun = FileManager.default.temporaryDirectory
+        .appending(path: "hako-extension-run-\(UUID().uuidString)")
+    private let file = FileManager.default.temporaryDirectory
+        .appending(path: "\(name).hakoext")
 
     public init() throws {
         try HakoApp.requireCI()
@@ -32,6 +37,7 @@ public final class TestExtension {
             "search.sh",
             """
             #!/bin/sh
+            : > '\(traceOfRun.path)'
             [ -n "$1" ] || exit 0
             if [ "$1" = fails ]; then echo '\(Self.failure)' >&2; exit 1; fi
             cat <<JSON
@@ -72,7 +78,28 @@ public final class TestExtension {
         try? String(contentsOf: marker, encoding: .utf8)
     }
 
+    /// Whether the script of its list was run.
+    public func hasRun() -> Bool {
+        FileManager.default.fileExists(atPath: traceOfRun.path)
+    }
+
+    /// Has it in a file alone, as 「圧縮」 in the Finder makes one, and not in the folder.
+    public func pack() throws -> URL {
+        try run(
+            "/usr/bin/ditto",
+            ["-c", "-k", "--sequesterRsrc", "--keepParent", folder.path, file.path])
+        try FileManager.default.removeItem(at: folder)
+        return file
+    }
+
+    /// Whether it is where Hako reads it from.
+    public func isThere() -> Bool {
+        FileManager.default.fileExists(atPath: folder.path)
+    }
+
     public func remove() {
-        for file in [folder, marker] { try? FileManager.default.removeItem(at: file) }
+        for file in [folder, marker, traceOfRun, file] {
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 }

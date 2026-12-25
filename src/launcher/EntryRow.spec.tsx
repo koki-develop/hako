@@ -120,7 +120,7 @@ test("an item that lacks a permission says so, and running it is left to Rust", 
   const lacking = { ...history, hotkey: null, lacksPermission: true };
   rust.answer = () => [lacking, notes];
   await start();
-  expect(listed()).toEqual(["クリップボード履歴 Hako 許可が必要", "メモ"]);
+  expect(listed()).toEqual(["クリップボード履歴 Hako 権限が必要", "メモ"]);
 
   press({ key: "Enter" });
   expect(rust.calls.filter(({ command }) => command === "run_item")).toEqual([
@@ -183,7 +183,7 @@ test.each([
 test("has the hotkey between where an item is and that it lacks a permission", async () => {
   rust.answer = () => [{ ...history, lacksPermission: true }];
   await start();
-  expect(read()).toEqual(["クリップボード履歴 Hako シフト コマンド V 許可が必要"]);
+  expect(read()).toEqual(["クリップボード履歴 Hako シフト コマンド V 権限が必要"]);
 });
 
 test("follows a hotkey that changes, goes and comes to another item, with the selection as it was", async () => {

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { announce } from "./backend";
 
@@ -21,4 +21,14 @@ export function useAnnounce(text: string | undefined, typed?: string) {
     const timer = setTimeout(() => void announce(text), AFTER_TYPING);
     return () => clearTimeout(timer);
   }, [text, typed]);
+}
+
+// Has VoiceOver say `text` each time it becomes another, and not as it shows first.
+export function useAnnounceChanges(text: string) {
+  const before = useRef(text);
+  useEffect(() => {
+    if (text === before.current) return;
+    before.current = text;
+    void announce(text);
+  }, [text]);
 }

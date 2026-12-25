@@ -31,6 +31,7 @@ type WorkersProps = {
 };
 
 export function Workers({ name, workers, open, onOpen }: WorkersProps) {
+  if (workers.length === 0) return <p className="no-workers">ワーカーはありません</p>;
   return (
     <ul className="workers" aria-label={`${named(name)}のワーカー`}>
       {workers.map(({ id, title, runs }) => (
@@ -54,5 +55,5 @@ export function Workers({ name, workers, open, onOpen }: WorkersProps) {
 
 // Whether something goes on, of a worker or of all that a Bot has.
 export function Runs({ runs }: { runs: boolean }) {
-  return runs ? <Spinner label="動作中" /> : <RestMark label="停止中" />;
+  return runs ? <Spinner label="実行中" /> : <RestMark label="停止中" />;
 }

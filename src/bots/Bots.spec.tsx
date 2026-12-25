@@ -1,6 +1,6 @@
 import type { Channel } from "@tauri-apps/api/core";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { named } from "./asks";
@@ -282,7 +282,7 @@ test("a notice closes what was open in the list, and the place to make a Bot", a
     await act(async () => news.onmessage({ bot, type: "goTo" }));
     await settle();
   };
-  await menuOf(/ghasec/, "名前を変更");
+  await menuOf(/^ghasec$/, "名前を変更");
   expect(nameField().value).toBe("ghasec");
   await goTo("a");
   expect(screen.queryByRole("textbox", { name: "名前" })).toBeNull();
@@ -371,12 +371,12 @@ test("does not keep what was sent when another Bot is opened at once", async () 
   await write("やあ");
   fireEvent.click(send());
   await settle();
-  fireEvent.click(screen.getByRole("button", { name: /ghasec/ }));
+  fireEvent.click(screen.getByRole("button", { name: "ghasec" }));
   await settle();
   reply(true);
   await settle();
   expect(box("ghasec")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /Hako/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Hako" }));
   await settle();
   expect(box().textContent).toBe("");
 });
@@ -391,10 +391,10 @@ test("asks for what is above until there is enough to scroll, or no more", async
   expect(shown).toEqual(["一", "二"]);
 
   // Opened again, it has only the last ones again.
-  fireEvent.click(screen.getByRole("button", { name: /ghasec/ }));
+  fireEvent.click(screen.getByRole("button", { name: "ghasec" }));
   await settle();
   earlier = [[answer("2", "二")]];
-  fireEvent.click(screen.getByRole("button", { name: /Hako/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Hako" }));
   await settle();
   expect(document.querySelectorAll(".answer")).toHaveLength(1);
 });
@@ -526,7 +526,7 @@ test("shows the queue, has it read, and takes one out", async () => {
   const rows = screen.getAllByRole("listitem", { name: /一|二/ });
   expect(rows.map((row) => row.firstChild?.textContent)).toEqual(["一", "二"]);
   fireEvent.click(screen.getAllByRole("button", { name: "入力欄に戻す" })[0]);
-  fireEvent.click(screen.getAllByRole("button", { name: "取り下げる" })[1]);
+  fireEvent.click(screen.getAllByRole("button", { name: "送信を取り消す" })[1]);
   await settle();
   expect(callsOf("take_out_of_queue")).toEqual([
     { id: "a", said: "id-一", back: true },
@@ -564,7 +564,7 @@ test("takes one out of the queue with a double click, and not the next one", asy
   await start();
   await now({ type: "working" }, true);
   await queued("一", "二");
-  for (const name of ["取り下げる", "入力欄に戻す"]) {
+  for (const name of ["送信を取り消す", "入力欄に戻す"]) {
     const [button, next] = screen.getAllByRole("button", { name });
     fireEvent.click(button, { detail: 1 });
     fireEvent.click(next, { detail: 2 });
@@ -640,7 +640,7 @@ test("gives each Bot back its own once it is open, and not in a conversion", asy
   await returns("a", 1, "一");
   expect(box("ghasec").textContent).toBe("");
   expect(callsOf("keep_draft")).toEqual([]);
-  fireEvent.click(screen.getByRole("button", { name: /Hako/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Hako" }));
   await settle();
   expect(lines()).toEqual(["一"]);
 
@@ -699,7 +699,7 @@ test("the queue can be used with the keyboard alone", async () => {
 
   // VoiceOver can go to a button in a text, and presses that then.
   await queued("三");
-  const drop = screen.getByRole("button", { name: "取り下げる" });
+  const drop = screen.getByRole("button", { name: "送信を取り消す" });
   drop.focus();
   await settle();
   expect(document.activeElement).toBe(drop);
@@ -891,10 +891,10 @@ test("keeps what is written to each Bot", async () => {
   begin.drafts = { b: plain("前の") };
   await start();
   await write("途中");
-  fireEvent.click(screen.getByRole("button", { name: /ghasec/ }));
+  fireEvent.click(screen.getByRole("button", { name: "ghasec" }));
   await settle();
   expect(box("ghasec").textContent).toBe("前の");
-  fireEvent.click(screen.getByRole("button", { name: /Hako/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Hako" }));
   await settle();
   expect(box().textContent).toBe("途中");
 });
@@ -949,7 +949,7 @@ test("opens what was done, and what came out of it", async () => {
     step("stopped", { type: "run", command: "sleep 9" }, { outcome: "stopped", output: false }),
   ];
   await start();
-  const line = screen.getByRole("button", { expanded: false });
+  const line = screen.getByRole("button", { name: /^tray\.rsを編集し/, expanded: false });
   expect(line.textContent).toBe(
     "tray.rsを編集し、2件のコマンドを実行しました +1 −1 1件失敗しました  2分",
   );
@@ -1013,7 +1013,7 @@ test("says in the list what each Bot does and whether there is something new", a
   expect(screen.queryByRole("img")).toBeNull();
   news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { atWork: true }) });
   await settle();
-  expect(screen.getByRole("img", { name: "動作中" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "実行中" })).toBeTruthy();
   const says = "見つけた a です";
   news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { unread: true, says }) });
   await settle();
@@ -1144,14 +1144,14 @@ test("sends what is written in the place of an answer", async () => {
   await settle();
   expect(callsOf("answer_bot")).toEqual([]);
   expect(document.activeElement).toBe(box());
-  expect(screen.getByText("修正してほしいことを入力")).toBeTruthy();
-  expect(box().getAttribute("aria-placeholder")).toBe("修正してほしいことを入力");
+  expect(screen.getByText("修正内容を入力")).toBeTruthy();
+  expect(box().getAttribute("aria-placeholder")).toBe("修正内容を入力");
   await write("1 はやめて");
   fireEvent.click(send());
   await now({ type: "working" }, true);
   expect(callsOf("say_to_bot")).toEqual([{ id: "a", parts: plain("1 はやめて"), answers: true }]);
   expect(screen.queryByRole("form")).toBeNull();
-  expect(screen.queryByText("修正してほしいことを入力")).toBeNull();
+  expect(screen.queryByText("修正内容を入力")).toBeNull();
 });
 
 test("does not ask while the user writes something else", async () => {
@@ -1238,7 +1238,7 @@ test("says why the conversation is not shorter, and that it was cleared", async 
   expect(said).toEqual([
     "コンテキストを圧縮できませんでした。API Error: 500",
     "/clear",
-    "会話をクリアしました",
+    "会話をリセットしました",
   ]);
 });
 
@@ -1506,7 +1506,7 @@ test("makes a Bot, and goes to it", async () => {
   expect(submit.textContent).toBe("Bot を作成");
   expect(submit.disabled).toBe(true);
   fireEvent.change(nameField(), { target: { value: "調べもの" } });
-  const task = screen.getByRole("textbox", { name: "この Bot の役割、ルール、返答のスタイルなど" });
+  const task = screen.getByRole("textbox", { name: "役割とルール" });
   fireEvent.change(task, { target: { value: "比べる。\n短く。" } });
   const shown = form.querySelector(".bot-mark")!.innerHTML;
   fireEvent.submit(form);
@@ -1567,7 +1567,7 @@ test("goes back with Escape or to another Bot, and makes nothing", async () => {
   expect(lines()).toEqual(["書きかけ"]);
   expect(callsOf("stop_bot")).toEqual([]);
   fireEvent.click(plus());
-  fireEvent.click(screen.getByRole("button", { name: /ghasec/ }));
+  fireEvent.click(screen.getByRole("button", { name: "ghasec" }));
   await settle();
   expect(box("ghasec")).toBeTruthy();
   expect(callsOf("make_bot")).toEqual([]);
@@ -1629,7 +1629,7 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   await menuOf(/ghasec停止中/, "削除…");
   expect(dialog()!.textContent).toContain("「ghasec」を削除しますか？");
   expect(dialog()!.textContent).toContain(
-    "会話とメモリーが削除されます。\nこの操作は取り消せません。\n動いているワーカーも止まります。",
+    "会話とメモリーが削除されます。\nこの操作は取り消せません。\n実行中のワーカーも停止します。",
   );
   // Return is for no button, and Escape does not stop the Bot too.
   expect(document.activeElement).toBe(dialog());
@@ -1647,7 +1647,7 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   expect(box("ブログ")).toBeTruthy();
   expect(document.activeElement).toBe(box("ブログ"));
 
-  await menuOf(/ブログ/, "削除…");
+  await menuOf(/^ブログ$/, "削除…");
   expect(dialog()!.textContent).not.toContain("ワーカー");
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
   await gone("d");
@@ -1657,7 +1657,7 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
 test("gives the mark of a Bot that was deleted again", async () => {
   await start();
   const had = screen.getByRole("button", { name: "ghasec" }).querySelector(".bot-mark")!.innerHTML;
-  await menuOf(/ghasec/, "削除…");
+  await menuOf(/^ghasec$/, "削除…");
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
   await gone("b");
   fireEvent.click(plus());
@@ -1675,12 +1675,12 @@ test("deletes several, and keeps the question, while the next one is not there y
   await start();
   let there = () => {};
   opens = new Promise((resolve) => (there = resolve));
-  await menuOf(/Hako/, "削除…");
+  await menuOf(/^Hako$/, "削除…");
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
   expect(screen.queryByText("Hako")).toBeNull();
-  await menuOf(/ghasec/, "削除…");
+  await menuOf(/^ghasec$/, "削除…");
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
-  await menuOf(/ブログ/, "削除…");
+  await menuOf(/^ブログ$/, "削除…");
   there();
   await settle();
   expect(callsOf("delete_bot")).toEqual([{ id: "a" }, { id: "b" }]);
@@ -1694,7 +1694,7 @@ test("deletes several, and keeps the question, while the next one is not there y
 test("goes to the next Bot from the place to make one when the open one is deleted", async () => {
   await start();
   fireEvent.click(plus());
-  await menuOf(/Hako/, "削除…");
+  await menuOf(/^Hako$/, "削除…");
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
   await gone("a");
   fireEvent.keyDown(nameField(), { key: "Escape" });
@@ -1705,7 +1705,7 @@ test("goes to the next Bot from the place to make one when the open one is delet
 test("has only the place to make a Bot once the last one is deleted", async () => {
   begin.rows = [row("a", "Hako")];
   await start();
-  await menuOf(/Hako/, "削除…");
+  await menuOf(/^Hako$/, "削除…");
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
   await gone("a");
   fireEvent.keyDown(nameField(), { key: "Escape" });
@@ -1721,7 +1721,7 @@ test("has only the place to make a Bot once the last one is deleted", async () =
 test("leaves what is open when another Bot is deleted, which can come back", async () => {
   await start();
   await write("途中");
-  await menuOf(/ghasec/, "削除…");
+  await menuOf(/^ghasec$/, "削除…");
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
   await gone("b");
   expect(lines()).toEqual(["途中"]);
@@ -1756,14 +1756,14 @@ test("gives a Bot another name", async () => {
 
 const taskField = () =>
   screen.getByRole<HTMLTextAreaElement>("textbox", {
-    name: "この Bot の役割、ルール、返答のスタイルなど",
+    name: "役割とルール",
   });
 const save = () => screen.getByRole<HTMLButtonElement>("button", { name: "保存" });
 const isCurrent = () => screen.getByRole("button", { current: true }).textContent;
 
 test("shows what a Bot is, and keeps only what the user changed", async () => {
   await start();
-  await menuOf(/ghasec/, "設定");
+  await menuOf(/^ghasec$/, "設定");
   expect(callsOf("setup_of_bot")).toEqual([{ id: "b" }]);
   expect(document.activeElement).toBe(nameField());
   expect(nameField().value).toBe("ghasec");
@@ -1800,7 +1800,7 @@ test("shows what a Bot is, and keeps only what the user changed", async () => {
 
 test("does not give a Bot the name back that it had when its setup was opened", async () => {
   await start();
-  await menuOf(/ghasec/, "設定");
+  await menuOf(/^ghasec$/, "設定");
   fireEvent.change(taskField(), { target: { value: "長く。" } });
   news.onmessage({ bot: "b", type: "row", value: row("b", "箱", { mark: 3 }) });
   await settle();
@@ -1812,7 +1812,7 @@ test("does not give a Bot the name back that it had when its setup was opened", 
 
 test("takes a name that is as it was for none that the user changed", async () => {
   await start();
-  await menuOf(/ghasec/, "設定");
+  await menuOf(/^ghasec$/, "設定");
   fireEvent.change(nameField(), { target: { value: "ghasec2" } });
   fireEvent.change(nameField(), { target: { value: "ghasec" } });
   news.onmessage({ bot: "b", type: "row", value: row("b", "箱") });
@@ -1829,9 +1829,9 @@ test("takes a name that is as it was for none that the user changed", async () =
 
 test("gives the keyboard back to where the user wrote in the setup of a Bot", async () => {
   await start();
-  await menuOf(/ghasec/, "設定");
+  await menuOf(/^ghasec$/, "設定");
   taskField().focus();
-  fireEvent.contextMenu(screen.getByRole("button", { name: /Hako/ }), { button: 2 });
+  fireEvent.contextMenu(screen.getByRole("button", { name: /^Hako$/ }), { button: 2 });
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   expect(document.activeElement).toBe(taskField());
   // A button that is dimmed would keep it.
@@ -1855,7 +1855,7 @@ test("does not open the setup of a Bot when the user went on before it is there"
   let answer = () => {};
   const late = async () => {
     answers = new Promise((resolve) => (answer = resolve));
-    await menuOf(/ghasec/, "設定");
+    await menuOf(/^ghasec$/, "設定");
   };
   await late();
   fireEvent.click(plus());
@@ -1864,7 +1864,7 @@ test("does not open the setup of a Bot when the user went on before it is there"
   await settle();
   expect(nameField().value).toBe("新");
   await late();
-  fireEvent.click(screen.getByRole("button", { name: /Hako/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Hako$/ }));
   answer();
   await settle();
   expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
@@ -1876,7 +1876,7 @@ test("does not open the setup of a Bot when the user went on before it is there"
 
 test("keeps no Bot without a name, and what is written when it could not be kept", async () => {
   await start();
-  await menuOf(/ghasec/, "設定");
+  await menuOf(/^ghasec$/, "設定");
   fireEvent.change(nameField(), { target: { value: " " } });
   expect(save().disabled).toBe(true);
   fireEvent.submit(nameField().form!);
@@ -1897,9 +1897,9 @@ test("goes from the setup of a Bot back to the conversation that was open", asyn
   for (const close of [
     () => fireEvent.click(screen.getByRole("button", { name: "閉じる" })),
     () => fireEvent.keyDown(nameField(), { key: "Escape" }),
-    () => fireEvent.click(screen.getByRole("button", { name: /Hako/ })),
+    () => fireEvent.click(screen.getByRole("button", { name: /^Hako$/ })),
   ]) {
-    await menuOf(/ghasec/, "設定");
+    await menuOf(/^ghasec$/, "設定");
     // Nobody sees what comes in the conversation.
     expect(callsOf("bots_in_front").pop()).toEqual({ inFront: false });
     expect(screen.queryByRole("textbox", { name: "Hakoにメッセージ" })).toBeNull();
@@ -1916,9 +1916,9 @@ test("goes from the setup of a Bot back to the conversation that was open", asyn
   expect(callsOf("stop_bot")).toEqual([]);
 
   // What was not kept is gone.
-  await menuOf(/ghasec/, "設定");
+  await menuOf(/^ghasec$/, "設定");
   expect(taskField().value).toBe("短く。");
-  await menuOf(/Hako/, "設定");
+  await menuOf(/^Hako$/, "設定");
   expect(nameField().value).toBe("Hako");
   fireEvent.click(plus());
   expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
@@ -1927,13 +1927,13 @@ test("goes from the setup of a Bot back to the conversation that was open", asyn
 
 test("a notice closes the setup of a Bot, and so does deleting that one", async () => {
   await start();
-  await menuOf(/Hako/, "設定");
+  await menuOf(/^Hako$/, "設定");
   news.onmessage({ bot: "b", type: "goTo" });
   await settle();
   expect(document.activeElement).toBe(box("ghasec"));
 
-  await menuOf(/Hako/, "設定");
-  await menuOf(/Hako/, "削除…");
+  await menuOf(/^Hako$/, "設定");
+  await menuOf(/^Hako$/, "削除…");
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
   await gone("a");
   expect(box("ghasec")).toBeTruthy();
@@ -1950,17 +1950,14 @@ const memory = (file: string, about: string, at = new Date(2025, 11, 24).getTime
   at,
 });
 const remembered = () => {
-  const closed = screen.getAllByRole("button", { expanded: false });
-  // The mark opens a menu.
-  return closed
-    .filter((it) => !it.hasAttribute("aria-haspopup"))
-    .map(({ textContent }) => textContent);
+  const list = within(screen.getByRole("region", { name: "メモリー" }));
+  return list.queryAllByRole("button", { expanded: false }).map(({ textContent }) => textContent);
 };
 
 test("shows what a Bot remembers, and opens each on its own", async () => {
   memories = [memory("a.md", "短く書く"), memory("b.md", "b.md")];
   await start();
-  await menuOf(/ghasec/, "設定");
+  await menuOf(/^ghasec$/, "設定");
   expect(screen.getByRole("region", { name: "メモリー" })).toBeTruthy();
   expect(remembered()).toEqual(["短く書く 2025/12/24", "b.md 2025/12/24"]);
   const first = screen.getByRole("button", { name: "短く書く 2025/12/24" });
@@ -1979,7 +1976,7 @@ test("shows what a Bot remembers, and opens each on its own", async () => {
 test("asks before it deletes something that a Bot remembers", async () => {
   memories = [memory("a.md", "一"), memory("b.md", "二"), memory("c.md", "三")];
   await start();
-  await menuOf(/ghasec/, "設定");
+  await menuOf(/^ghasec$/, "設定");
   const row = (name: string) => screen.getByRole("button", { name: `${name} 2025/12/24` });
   fireEvent.click(screen.getByRole("button", { name: "「二」を削除" }));
   expect(dialog()!.textContent).toContain("「二」を削除しますか？この操作は取り消せません。");
@@ -2000,7 +1997,7 @@ test("asks before it deletes something that a Bot remembers", async () => {
   await settle();
   expect(document.activeElement).toBe(taskField());
   memories = [memory("a.md", "一"), memory("b.md", "二"), memory("c.md", "三")];
-  await menuOf(/ghasec/, "設定");
+  await menuOf(/^ghasec$/, "設定");
   calls = [];
 
   // What is written above stays, and the keyboard goes to the one that is there now.
@@ -2476,12 +2473,11 @@ const writesToWorker = () => screen.queryByRole("textbox", { name: "ワーカー
 
 test("shows the workers of a Bot below it, or what they do in its place", async () => {
   await start();
-  expect(screen.queryByRole("button", { name: "Hako のワーカーを表示" })).toBeNull();
   await has([LOGIN, TESTS], { expanded: false });
   const fold = screen.getByRole("button", { name: "Hako のワーカーを表示", expanded: false });
   expect(screen.queryByRole("list", { name: "Hako のワーカー" })).toBeNull();
   // One of them is enough.
-  expect(screen.getByRole("img", { name: "動作中" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "実行中" })).toBeTruthy();
   await has([LOGIN], { expanded: false });
   expect(screen.getByRole("img", { name: "停止中" })).toBeTruthy();
   await has([LOGIN, TESTS], { expanded: false, unread: true });
@@ -2496,7 +2492,47 @@ test("shows the workers of a Bot below it, or what they do in its place", async 
   const items = [...document.querySelectorAll(".workers li")];
   expect(items.map(({ textContent }) => textContent)).toEqual([LOGIN.title, TESTS.title]);
   const signs = screen.getAllByRole("img").map((sign) => sign.getAttribute("aria-label"));
-  expect(signs).toEqual(["未読", "停止中", "動作中"]);
+  expect(signs).toEqual(["未読", "停止中", "実行中"]);
+});
+
+const NO_WORKERS = "ワーカーはありません";
+
+test("says that a Bot has no workers where they would be, once that is opened", async () => {
+  await start();
+  const fold = screen.getByRole("button", { name: "Hako のワーカーを表示", expanded: false });
+  expect(screen.queryByText(NO_WORKERS)).toBeNull();
+  fireEvent.click(fold);
+  await settle();
+  expect(fold.ariaExpanded).toBe("true");
+  // Nothing to press, and no list that would be read out with something in it.
+  expect(screen.getByText(NO_WORKERS).closest("button, ul.workers")).toBeNull();
+  expect(screen.queryByRole("list", { name: "Hako のワーカー" })).toBeNull();
+  fireEvent.click(fold);
+  await settle();
+  expect(screen.queryByText(NO_WORKERS)).toBeNull();
+  expect(callsOf("expand_bot")).toEqual([
+    { id: "a", expanded: true },
+    { id: "a", expanded: false },
+  ]);
+  expect(callsOf("open_bot")).toHaveLength(1);
+});
+
+test("stays open or closed as the last worker of a Bot goes", async () => {
+  await start();
+  const fold = () => screen.getByRole("button", { name: "Hako のワーカーを表示" });
+  await has([LOGIN]);
+  expect(screen.queryByText(NO_WORKERS)).toBeNull();
+  await has([]);
+  expect(screen.queryByRole("list", { name: "Hako のワーカー" })).toBeNull();
+  expect(screen.getByText(NO_WORKERS)).toBeTruthy();
+  expect(fold().ariaExpanded).toBe("true");
+
+  await has([LOGIN], { expanded: false });
+  expect(screen.getByRole("img", { name: "停止中" })).toBeTruthy();
+  await has([], { expanded: false });
+  expect(screen.queryByRole("img", { name: "停止中" })).toBeNull();
+  expect(screen.queryByText(NO_WORKERS)).toBeNull();
+  expect(fold().ariaExpanded).toBe("false");
 });
 
 test("the conversation with a worker is as the one with a Bot", async () => {
@@ -2660,7 +2696,7 @@ test("goes to a worker from what it waits for", async () => {
   expect(callsOf("answer_bot")).toEqual([]);
   expect(document.activeElement).toBe(writesToWorker());
   // Also when the user wrote to the Bot just before.
-  expect(screen.getByText("修正してほしいことを入力")).toBeTruthy();
+  expect(screen.getByText("修正内容を入力")).toBeTruthy();
   await write("先に調べて", writesToWorker()!);
   fireEvent.keyDown(writesToWorker()!, { key: "Enter" });
   await settle();

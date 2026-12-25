@@ -287,7 +287,7 @@ extension Checks {
                 try PermissionsWindow.close(hako)
                 try await PermissionsWindow.waitClosed(hako, "the permissions are closed")
                 try await TextEdit.waitInFront(in: hako)
-                try await findHistory(hako, in: "\(row) 許可が必要")
+                try await findHistory(hako, in: "\(row) 権限が必要")
                 try await Keyboard.press(.enter)
                 try await waitAsked(hako, "the row in the launcher")
                 try PermissionsWindow.close(hako)

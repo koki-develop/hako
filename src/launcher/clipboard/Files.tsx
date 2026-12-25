@@ -13,7 +13,7 @@ export function Files({ files, found }: { files: File[]; found: Found[] | undefi
         <li key={index} className={found?.[index] === null ? "file gone" : "file"}>
           <img className="hit-icon" src={file.icon} alt="" draggable={false} />
           <Name file={file} found={found?.[index]} />
-          {found?.[index] === null && <span className="unseen">ファイルがありません</span>}
+          {found?.[index] === null && <span className="unseen">ファイルが見つかりません</span>}
         </li>
       ))}
     </ul>
@@ -25,7 +25,7 @@ function Alone({ file, found }: { file: File; found: Found | undefined }) {
   return (
     <div className={isGone ? "file-alone gone" : "file-alone"}>
       <img src={file.icon} alt="" draggable={false} />
-      {isGone ? <span>ファイルがありません</span> : <Name file={file} found={found} />}
+      {isGone ? <span>ファイルが見つかりません</span> : <Name file={file} found={found} />}
       <span className="file-folder">{(found ?? file).folder}</span>
     </div>
   );
