@@ -62,12 +62,12 @@ const NONE = { items: [], writing: "", answers: 0, arrived: null } as Partial<Ta
 
 function Shown({ talk }: { talk: Talk }) {
   const coming = useComing(talk);
-  return coming ? (
+  if (coming === null) return <p>nothing</p>;
+  if (coming.text.trim() === "") return null;
+  return (
     <div key={coming.key} data-item={coming.item} ref={coming.ref}>
       <Markdown text={coming.text} unfinished runs />
     </div>
-  ) : (
-    <p>nothing</p>
   );
 }
 
@@ -140,24 +140,40 @@ test("what was there when the conversation came in sight does not come again", (
   pass(150);
   // Only what is new.
   expect(container.textContent.length).toBeGreaterThan(5);
-  expect(inks(container).length).toBeGreaterThan(0);
-  expect(inks(container).length).toBeLessThanOrEqual(container.textContent.length - 5);
+  const [before, ...faint] = inks(container);
+  expect(before).toBe(100);
+  expect(faint.length).toBeGreaterThan(0);
+  expect(faint.length).toBeLessThanOrEqual(container.textContent.length - 5);
+});
+
+test("what is there stays as it is when more comes after a while", () => {
+  const { container, now } = show(NONE);
+  now({ ...NONE, writing: "これは もう ある ", answers: 1 });
+  pass(3000);
+  expect(inks(container)).toEqual([]);
+  now({ ...NONE, writing: "これは もう ある 文の 続き ", answers: 1 });
+  pass(100);
+  const run = container.querySelector<HTMLElement>("[data-run]")!;
+  // All before the first stop is as that is, and the letters begin where those before end.
+  const [, ink, x] = /to right, rgb\(0 0 0 \/ ([\d.]+)%\) ([\d.]+)px/.exec(maskOf(run))!;
+  expect([ink, x]).toEqual(["100.0", "90.0"]);
 });
 
 test("the next answer begins anew, and has the one before it be there", () => {
   const { container, now, isOver } = show(NONE);
-  const first = { ...NONE, items: [answer("1", TEXT)], answers: 1, arrived: "1" };
-  for (const time of [100, 900]) {
-    now(NONE);
+  for (const [at, time] of [100, 900].entries()) {
+    const id = String(at);
+    const first = { ...NONE, items: [answer(id, TEXT)], answers: 2 * at + 1, arrived: id };
     now(first);
     pass(time);
     expect(isOver()).toBe(time === 900);
-    now({ ...first, writing: "次の返答 ", answers: 2, arrived: null });
+    now({ ...first, writing: "次の返答 ", answers: 2 * at + 2, arrived: null });
     pass(100);
     expect(container.querySelector("[data-item]")).toBeNull();
     expect("次の返答".startsWith(container.textContent)).toBe(true);
     // Its first letter too comes as faint as any.
     expect(inks(container)).toHaveLength(container.textContent.length);
+    expect(Math.max(...inks(container))).toBeLessThan(100);
   }
 });
 

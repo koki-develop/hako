@@ -102,7 +102,7 @@ extension Checks {
                 talked = try TalkedBefore(["Before."], did: [], server: server)
             }
             // Without motion, all that arrived shows at once.
-            let look = MacLook(reduceMotion: false)
+            let look = MacLook(.light, .white, reduceMotion: false)
             try await withHako(["--login"], look: look, before: start) { hako in
                 try await Record.wait(
                     for: "Hako listens for Option+Space", in: hako,

@@ -144,10 +144,14 @@ function inLine(text: string, start: number, from: number, to: number): Place {
   for (let at = from; at < text.length;) {
     const left = text.slice(at, at + 1000);
     if (!isCode && /^!?\[/.test(left)) {
-      const link = LINK.exec(left)!;
+      const newline = text.indexOf("\n", at);
+      const rest = text.slice(at, newline < 0 ? undefined : newline);
+      const link = LINK.exec(rest)!;
       const isAll = link[1] === ")";
-      const rest = left.slice(link[0].length);
-      if (!isAll && rest === "") return { at: Math.min(to, end), end };
+      // It can be a bracket that nothing closes, too.
+      const isOpen = newline < 0 && link[0] === rest;
+      const waits = rest.includes("](") || rest.length < LONGEST;
+      if (!isAll && isOpen && waits) return { at: Math.min(to, end), end };
       if (isAll) {
         const said = /^!?\[([^\]]*)/.exec(link[0])![1];
         const first = said[0] ?? "";

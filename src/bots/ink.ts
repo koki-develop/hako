@@ -5,7 +5,9 @@
 // element is what fades, from letter to letter.
 
 // How long a letter takes to come, in milliseconds.
-export const FADES = 450;
+const FADES = 450;
+// The least that two letters differ by, from 0 to 1, for both to be looked at.
+const STEP = 0.02;
 
 // Has text of its own, and is faded as it. The page puts text in one with this attribute.
 const RUN = "[data-run]";
@@ -17,9 +19,15 @@ type Run = {
   // The place of its first letter among all of them, and how many it has.
   from: number;
   many: number;
-  // The middle of each letter that is not there yet, in pixels from the start of the run,
-  // as if all its lines were one: a background goes on from line to line as well.
-  middles: { at: number; x: number }[] | null;
+  // Where the letters are that were not there yet when they were looked for.
+  places: Places | null;
+};
+// In pixels from the start of the run, as if all its lines were one: a mask goes on from
+// line to line as well.
+type Places = {
+  // The start of the first one, if there are others before it.
+  start: number | null;
+  middles: { at: number; x: number }[];
 };
 type Around = { element: HTMLElement; at: number };
 
@@ -44,7 +52,7 @@ export class Ink {
         continue;
       }
       const many = element.textContent.length;
-      this.runs.push({ element, from: count, many, middles: null });
+      this.runs.push({ element, from: count, many, places: null });
       count += many;
     }
     this.births.length = Math.min(this.births.length, count);
@@ -73,11 +81,24 @@ export class Ink {
         element.style.removeProperty("mask-image");
         continue;
       }
-      run.middles ??= middlesOf(element, this.firstYoung(run, now));
-      const stops = run.middles.map(({ at, x }) => {
-        return `rgb(0 0 0 / ${percent(this.of(from + at, now))}) ${x.toFixed(1)}px`;
+      run.places ??= placesOf(element, this.firstYoung(run, now));
+      const { start, middles } = run.places;
+      if (middles.length === 0) continue;
+      const stops: string[] = [];
+      const stop = (ink: number, x: number) => {
+        stops.push(`rgb(0 0 0 / ${percent(ink)}) ${x.toFixed(1)}px`);
+      };
+      // All before the first stop is as that is.
+      if (start !== null) stop(1, start);
+      let last = 2;
+      middles.forEach(({ at, x }, number) => {
+        const ink = this.of(from + at, now);
+        // Many can be on their way at once, when a lot arrived together.
+        const isEnd = number === middles.length - 1;
+        if (Math.abs(ink - last) < STEP && !isEnd) return;
+        stop(ink, x);
+        last = ink;
       });
-      if (stops.length === 0) continue;
       if (stops.length === 1) stops.push(stops[0]);
       element.style.setProperty("mask-image", `linear-gradient(to right, ${stops.join(", ")})`);
     }
@@ -105,12 +126,13 @@ function percent(ink: number): string {
   return `${(100 * ink).toFixed(1)}%`;
 }
 
-function middlesOf(element: HTMLElement, first: number): { at: number; x: number }[] {
+function placesOf(element: HTMLElement, first: number): Places {
   const text = element.firstChild!;
   // One for each line, and how wide those before it are.
   const lines = Array.from(element.getClientRects());
   const range = document.createRange();
-  const middles: { at: number; x: number }[] = [];
+  const middles: Places["middles"] = [];
+  let start: number | null = null;
   let line = 0;
   let before = 0;
   for (let at = first; at < text.textContent!.length; at++) {
@@ -123,7 +145,9 @@ function middlesOf(element: HTMLElement, first: number): { at: number; x: number
     while (line < lines.length - 1 && (top + bottom) / 2 > lines[line].bottom) {
       before += lines[line++].width;
     }
-    middles.push({ at, x: before + (left + right) / 2 - lines[line].left });
+    const from = before - lines[line].left;
+    if (first > 0) start ??= from + left;
+    middles.push({ at, x: from + (left + right) / 2 });
   }
-  return middles;
+  return { start, middles };
 }

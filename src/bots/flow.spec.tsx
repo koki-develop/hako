@@ -65,15 +65,13 @@ function lettersOf(text: string, unfinished: boolean): string[] {
 
 test("shows nothing that looks different once more arrives", () => {
   const all = lettersOf(ANSWER, false);
-  const shown = new Map<number, string[]>();
+  const ends = new Set<number>();
   for (let to = 1; to < ANSWER.length; to++) {
     const { end } = placeOf(ANSWER.slice(0, to), to);
-    if (!shown.has(end)) shown.set(end, lettersOf(ANSWER.slice(0, end), true));
-    const letters = shown.get(end)!;
-    expect({ after: ANSWER.slice(0, to).slice(-12), letters: letters.slice(-3) }).toEqual({
-      after: ANSWER.slice(0, to).slice(-12),
-      letters: all.slice(0, letters.length).slice(-3),
-    });
+    if (ends.has(end)) continue;
+    ends.add(end);
+    const letters = lettersOf(ANSWER.slice(0, end), true);
+    expect(letters).toEqual(all.slice(0, letters.length));
   }
 });
 
@@ -86,6 +84,11 @@ const SENTENCES: [string, string][] = [
   [`https://a.example/${"x".repeat(70)}`, `https://a.example/${"x".repeat(70)}`],
   // The end of a line may come before what follows.
   ["これは「引用", "これは「引"],
+  [`区間は [0, 10) で、${"あ".repeat(70)}`, `区間は [0, 10) で、${"あ".repeat(69)}`],
+  [
+    `[a](https://a.example/${"x".repeat(2000)}) です`,
+    `[a](https://a.example/${"x".repeat(2000)}) で`,
+  ],
   ["値は `true", "値は "],
   ["値は true ", "値は true "],
 ];

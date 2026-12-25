@@ -3,12 +3,8 @@ import {
   memo,
   type ReactNode,
   type RefObject,
-  useCallback,
   useEffect,
-  useEffectEvent,
-  useLayoutEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 
@@ -29,20 +25,10 @@ import { Steps } from "./Steps";
 import { lastAnswer, lastItem, lastTrouble, type Talk } from "./talk";
 import { Trouble } from "./Trouble";
 import { type Coming, useComing } from "./useComing";
-import { useStill } from "./useStill";
+import { useFollowing } from "./useFollowing";
 import { workOf } from "./work";
 import { WorkerLine } from "./WorkerLine";
 import { HeldUp, Working } from "./Working";
-
-// How far from the bottom still counts as at the bottom, in pixels.
-const NEAR = 4;
-// How close to the top the user gets before the page asks for what is above it.
-const ABOVE = 600;
-// How long it takes to go down by most of what an answer grew, in milliseconds. A line of it
-// is over before the next one comes.
-const GLIDES = 110;
-// How much shows above a question that is taller than the window, in pixels.
-const OVER = 64;
 
 type ConversationProps = {
   talk: Talk;
@@ -100,146 +86,31 @@ export function Conversation({
   onGoOn,
   onBack,
 }: ConversationProps) {
-  const isStill = useStill();
   const coming = useComing(talk);
   const writes = coming !== null && coming.text.trim() !== "";
-  const view = useRef<HTMLDivElement>(null);
-  const column = useRef<HTMLDivElement>(null);
-  // Whether it goes down with what comes. Not while the user reads what is above.
-  const follows = useRef(true);
-  // Whether something was opened since, which stops it only until the bottom is in sight.
-  const isOpened = useRef(false);
-  // `rest` is how far there was to go down.
-  const seen = useRef({ first: "", height: 0, top: 0, rest: 0 });
-  // How much of what the answer grew by it still has to go down, so that its lines glide up.
-  // All else that is below moves it at once.
-  const behind = useRef(0);
-
-  const own = question?.id;
-  const workers = talk.asking.map(({ question }) => question.id);
-  // Which workers waited when the Bot began to ask, and whether others came since. Those
-  // come below what the user answers, without a move.
-  const waited = useRef({ own, workers });
-  const cameLater = useRef(false);
-  useLayoutEffect(() => {
-    if (waited.current.own !== own) waited.current = { own, workers };
-    const isNew = (id: string) => !waited.current.workers.includes(id);
-    cameLater.current = own !== undefined && workers.some(isNew);
+  const {
+    view,
+    column,
+    onScroll,
+    onOpened: stay,
+  } = useFollowing({
+    talk,
+    coming,
+    toEnd,
+    question,
+    frames,
+    onNearTop,
   });
-
-  // How far there is to go down: to the end, or to a question that would not show as it
-  // goes further. Less than nothing where the user reads on below that.
-  const restOf = useCallback(() => {
-    const { scrollTop, scrollHeight, clientHeight } = view.current!;
-    let to = scrollHeight - clientHeight;
-    const all = frames.current?.children;
-    if (all) {
-      const [first, last] = [all[0], all[all.length - 1]] as HTMLElement[];
-      if (cameLater.current) to -= bottomOf(last) - bottomOf(first);
-      to = Math.min(to, (own === undefined ? last : first).offsetTop - OVER);
-    }
-    return to - scrollTop;
-  }, [frames, own]);
-  const goDown = useCallback(() => {
-    const box = view.current!;
-    const rest = restOf() - behind.current;
-    if (rest > 0) box.scrollTop += rest;
-    seen.current.top = box.scrollTop;
-  }, [restOf]);
-
-  useLayoutEffect(() => {
-    follows.current = true;
-    behind.current = 0;
-  }, [talk.bot, toEnd]);
-
-  // Opening something stops it, though the bottom may be in sight all the same.
-  useLayoutEffect(() => {
-    if (isOpened.current && seen.current.rest <= NEAR) follows.current = true;
-    if (follows.current) isOpened.current = false;
-  }, [talk]);
-
-  const grown = useRef({ key: "", height: 0 });
-  const key = coming?.key ?? "";
-  const isAsked = own !== undefined || workers.length > 0;
-  useLayoutEffect(() => {
-    const height = coming?.ref.current?.offsetHeight ?? 0;
-    const before = grown.current;
-    grown.current = { key: height === 0 ? "" : key, height };
-    // The first line takes the place of the one that said what the Bot does. A button to
-    // answer with stays where it is, as the user may be about to press it.
-    if (key === "" || isStill || isAsked) behind.current = 0;
-    else if (before.key === key) behind.current += Math.max(0, height - before.height);
-  });
-  const glide = useEffectEvent((passed: number) => {
-    behind.current = follows.current ? behind.current * Math.exp(-passed / GLIDES) : 0;
-    if (follows.current) goDown();
-  });
-  useEffect(() => {
-    if (key === "" || isStill) return;
-    let last = performance.now();
-    const step = () => {
-      const now = performance.now();
-      glide(now - last);
-      last = now;
-      id = requestAnimationFrame(step);
-    };
-    let id = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(id);
-  }, [key, isStill]);
-
-  // What was there stays where it is when something comes above it.
-  const first = talk.items[0]?.id ?? "";
-  useLayoutEffect(() => {
-    const box = view.current!;
-    if (follows.current) goDown();
-    else if (first !== seen.current.first) {
-      box.scrollTop += box.scrollHeight - seen.current.height;
-    }
-    seen.current = { first, height: box.scrollHeight, top: box.scrollTop, rest: restOf() };
-    // Also when there is too little to scroll, as not everything is shown.
-    if (box.scrollTop < ABOVE) onNearTop();
-  });
-
-  // The height also changes without a word from Rust: as the window or the box to write
-  // in does, or a line of what goes on now comes and goes. It stops as the conversation
-  // goes, and not a moment later, when there is nothing to measure.
-  useLayoutEffect(() => {
-    const box = view.current!;
-    const observer = new ResizeObserver(() => {
-      if (follows.current) goDown();
-      Object.assign(seen.current, { height: box.scrollHeight, rest: restOf() });
-    });
-    observer.observe(box);
-    observer.observe(column.current!);
-    return () => observer.disconnect();
-  }, [goDown, restOf]);
 
   useEffect(() => {
     if (isAlone && document.activeElement === document.body) {
       // WebKit draws a ring otherwise, also for who uses the mouse alone.
       view.current!.focus({ preventScroll: true, focusVisible: false });
     }
-  }, [isAlone]);
-
-  const onScroll = () => {
-    const { scrollTop } = view.current!;
-    const rest = restOf();
-    // More can have come below since it went to the bottom, which is not the user, and less
-    // than there was leaves it at the bottom.
-    if (scrollTop < seen.current.top && rest > behind.current + 0.5) {
-      follows.current = false;
-      isOpened.current = false;
-    } else if (rest <= NEAR) follows.current = true;
-    Object.assign(seen.current, { top: scrollTop, rest });
-    if (scrollTop < ABOVE) onNearTop();
-  };
+  }, [isAlone, view]);
 
   // What is opened stays where it is, and goes on below.
   const [opened, setOpened] = useState(NOTHING_OPEN);
-  const stay = useCallback(() => {
-    follows.current = false;
-    isOpened.current = true;
-  }, []);
   const onOpened = (opened: Opened | ((opened: Opened) => Opened)) => {
     stay();
     setOpened(opened);
@@ -368,10 +239,6 @@ export function Conversation({
       <ReadOuts talk={talk} />
     </div>
   );
-}
-
-function bottomOf({ offsetTop, offsetHeight }: HTMLElement): number {
-  return offsetTop + offsetHeight;
 }
 
 // VoiceOver reads each answer out once it is there whole, and what the Bot asks.
