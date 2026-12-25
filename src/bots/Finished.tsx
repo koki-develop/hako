@@ -2,12 +2,10 @@ import type { Known } from "./backend";
 import { DoneMark } from "./marks";
 import { workedFor } from "./work";
 
-type FinishedProps = { worker: Known | undefined; onOpen: (id: string) => void };
+type FinishedProps = { worker: Known; onOpen: (id: string) => void };
 
 // Says that the Bot is done with a worker, and opens the conversation with it.
 export function Finished({ worker, onOpen }: FinishedProps) {
-  // It can be known a moment later than that the Bot is done with it.
-  if (!worker) return null;
   const { worker: id, title, worked } = worker;
   const time = workedFor(worked);
   return (

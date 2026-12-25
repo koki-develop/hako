@@ -5,6 +5,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import { named } from "./asks";
 import type {
+  Did,
   Begin,
   Change,
   Changes,
@@ -2628,6 +2629,44 @@ test("the conversation has the keyboard once a worker stops that nothing is writ
   await has([]);
   expect(writesToWorker()).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "ワーカー" }));
+});
+
+test("a line says what the Bot and a worker said, and opens it", async () => {
+  const did = (id: string, did: Did, output = true): Item => ({
+    id,
+    at: null,
+    what: { type: "worker", worker: 1, did, output },
+  });
+  kept.a = [did("s", "started"), did("m", "messaged"), did("d", "done"), did("e", "done", false)];
+  outputs.d = { type: "text", value: "**直しました**" };
+  outputs.s = { type: "text", value: "直して\nテストも" };
+  await start();
+  const worker = { number: 1, worker: "a/w1", title: LOGIN.title, worked: 0 };
+  news.onmessage({ bot: "a", type: "known", value: [worker] });
+  await settle();
+  const lines = () => [...document.querySelectorAll(".of-worker .line")];
+  const of = `「${LOGIN.title}」のワーカー`;
+  expect(lines().map((line) => line.textContent)).toEqual([
+    `${of}を起動しました`,
+    `${of}にメッセージを送信しました`,
+    `${of}からメッセージが届きました`,
+    `${of}からメッセージが届きました`,
+  ]);
+  // There is nothing in the last one.
+  expect(lines().map(({ tagName }) => tagName)).toEqual(["BUTTON", "BUTTON", "BUTTON", "DIV"]);
+
+  const text = () => document.querySelector(".of-worker .answer");
+  fireEvent.click(lines()[2]);
+  await settle();
+  expect(lines()[2].getAttribute("aria-expanded")).toBe("true");
+  expect(text()!.innerHTML).toContain("<strong>直しました</strong>");
+  fireEvent.click(lines()[2]);
+  await settle();
+  expect(text()).toBeNull();
+  // Each line that the Bot wrote stays one.
+  fireEvent.click(lines()[0]);
+  await settle();
+  expect(text()!.querySelector("br")).toBeTruthy();
 });
 
 test("a line says that the Bot is done with a worker, and opens it", async () => {

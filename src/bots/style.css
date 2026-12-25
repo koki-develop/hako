@@ -1123,6 +1123,22 @@ button.line {
   margin-left: 2px;
 }
 
+/* What is short is the title alone. */
+.of-worker .did {
+  gap: 0;
+}
+
+.of-worker .did > span:nth-child(2) {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The room in a 「 is not the start of the text. */
+.of-worker .did > span:first-child {
+  margin-left: -6px;
+}
+
 .lines {
   display: flex;
   gap: 6px;
@@ -1168,6 +1184,11 @@ button.line {
   margin: 2px 0 10px 22px;
   overflow: hidden;
   color: var(--ink);
+}
+
+/* It is where the text around it is. */
+.steps .answer .code {
+  margin-left: 0;
 }
 
 .output p {
