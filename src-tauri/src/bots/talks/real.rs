@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::bots::conversation::What as Shown;
 use crate::bots::conversation::question::About;
+use crate::bots::conversation::{Outcome, Tool};
 use crate::testing::Folder;
 
 const LIMIT: Duration = Duration::from_secs(60);
@@ -914,6 +915,44 @@ fn the_user_reads_what_a_worker_does_and_talks_to_it() {
 }
 
 /// Claude Code deletes what is older than a month as it runs, in all of the home folder.
+/// With a `~`, as the home of the Claude Code in here is not the one of the test.
+#[test]
+#[ignore = "needs Claude Code"]
+fn says_that_its_memory_was_updated_and_what_was_written() {
+    let (folder, _, bots, bot, claude_code) = ready();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let project = keep::project_of(&bots.folder(&bot));
+    let path = format!("~/.claude/projects/{}/memory/a.md", project);
+    let content = "---\nname: a\ndescription: b\n---\n\nあ\n";
+    for use_it in [
+        format!(
+            "use Write {}",
+            json!({"file_path": path, "content": content})
+        ),
+        format!(
+            "use Edit {}",
+            json!({"file_path": path, "old_string": "あ", "new_string": "い"})
+        ),
+    ] {
+        hako.say(&use_it);
+        let mut steps = hako.items.iter().filter_map(|item| match &item.what {
+            Shown::Step {
+                tool,
+                end: Some(end),
+            } => Some((tool.clone(), end)),
+            _ => None,
+        });
+        let (tool, end) = steps.next_back().unwrap();
+        assert_eq!(tool, Tool::Memory { path: path.clone() });
+        assert_eq!((end.outcome, end.output), (Outcome::Done, true));
+    }
+    let kept = folder
+        .join("home/.claude/projects")
+        .join(project)
+        .join("memory/a.md");
+    assert!(fs::read_to_string(kept).unwrap().ends_with("\nい\n"));
+}
+
 #[test]
 #[ignore = "needs Claude Code"]
 fn deletes_nothing_old_that_the_user_has_in_claude_code() {
