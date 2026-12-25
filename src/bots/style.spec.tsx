@@ -38,6 +38,8 @@ test("the pointer turns into a hand over a button, and not over one that cannot 
   render(<Make ref={null} mark={0} onMake={() => {}} />);
   // It makes the Bot, once the Bot has a name.
   const make = document.querySelector('button[type="submit"]');
+  // A press goes to what is around it, as the page would hear of none on it.
+  expect(getComputedStyle(make!).pointerEvents).toBe("none");
   expect(cursorOf(make)).toBe("default");
   fireEvent.change(document.querySelector("input")!, { target: { value: "調べもの" } });
   expect(cursorOf(make)).toBe("pointer");

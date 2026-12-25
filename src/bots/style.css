@@ -70,6 +70,12 @@ button {
   text-align: inherit;
 }
 
+/* A press on one that cannot be pressed is one on what is around it. Otherwise the page hears
+   nothing of it, and the browser takes the keyboard from where the user writes. */
+button:disabled {
+  pointer-events: none;
+}
+
 /* The hand over all that a press does something with: the buttons, the links, the rows of a
    menu and of the commands, and the large image, which a click closes. The other windows of
    Hako have it over links alone, as macOS does. */
@@ -2554,9 +2560,7 @@ main > .bot-form {
   height: 16px;
 }
 
-/* A press on it is one on the box. */
 .send:disabled {
-  pointer-events: none;
   background: color-mix(in srgb, var(--ink) 13%, transparent);
   color: color-mix(in srgb, var(--ink) 50%, transparent);
 }

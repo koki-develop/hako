@@ -511,6 +511,17 @@ test("a press on empty space leaves the keyboard where the user writes", async (
   expect(fireEvent.mouseDown(nameField())).toBe(true);
 });
 
+test("so does one in the setup of a Bot, but for the text of what it remembers", async () => {
+  memories = [memory("a.md", "一")];
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  for (const space of [document.querySelector(".setup")!, screen.getByText("メモリー")]) {
+    expect(fireEvent.mouseDown(space)).toBe(false);
+  }
+  fireEvent.click(screen.getByRole("button", { name: "一 2025/12/24" }));
+  expect(fireEvent.mouseDown(screen.getByText("Why:"))).toBe(true);
+});
+
 test("a press on who is open already gives the box the keyboard back", async () => {
   await start();
   await has([LOGIN]);
