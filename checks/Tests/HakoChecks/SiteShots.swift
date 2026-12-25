@@ -403,6 +403,69 @@ extension Checks {
             _ = try? run("/usr/bin/pkill", ["-x", "Calendar"])
         }
 
+        /// The history with a photo picked, before anything typed gets into it, and the halves on
+        /// two more grounds.
+        @Test(arguments: [MacLook.Mode.light, .dark]) func past(_ mode: MacLook.Mode) async throws {
+            try speakJapanese()
+            try hideDock()
+            let display = try await SharpDisplay.start()
+            defer { display.terminate() }
+            let trip = try Trip()
+            defer { try? FileManager.default.removeItem(at: trip.folder) }
+            try Permission.control.give()
+            defer { try? Permission.control.forget() }
+            try await withHako(
+                japanese + ["--login"], look: MacLook(mode, .white), start: .opened
+            ) { hako in
+                try await Record.wait(
+                    for: "Hako listens for its hotkeys", in: hako,
+                    lines: "registered the global hotkeys")
+                for text in ["軽食、水 2リットル、雨具", "https://www.nps.gov/yose/"] {
+                    try await copy(text)
+                }
+                try await copy { [trip.map as NSURL] }
+                try await copy("Happy Isles Loop Road")
+                try await copy("5.4マイル")
+                try await copy { [NSPasteboardItem.of(.png, try Data(contentsOf: trip.png))] }
+                try await copy("滝の手前で雨具を着る")
+                let part = CGRect(x: 245, y: 150, width: 950, height: 620)
+                for (what, color) in [
+                    ("green", 0x1F5A45), ("blue", 0x9CCBF5),
+                    ("page", mode == .light ? 0xFFFFFF : 0x1C1C1E),
+                ] {
+                    try ground(color)
+                    try await pause(.seconds(3))
+                    try await Pointer.park()
+                    try await pressHistory()
+                    try await Launcher.waitShown(hako, "the history shows")
+                    try await Keyboard.press(.down)
+                    try await pause(.seconds(2))
+                    try shot("p-\(what)-history-\(mode.rawValue)", part, as: "png")
+                    try await Keyboard.press(.escape)
+                    try await pause(.milliseconds(500))
+                    try await Keyboard.press(.escape)
+                    try await pause(.milliseconds(500))
+                }
+                try ground(0xFF4B2B)
+                try await pause(.seconds(3))
+                try await Keyboard.optionSpace()
+                try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+                try await Keyboard.paste("め", into: hako)
+                try await pause(.milliseconds(1200))
+                try shot("p-red-me-\(mode.rawValue)", part, as: "png")
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides it")
+                try ground(mode == .light ? 0xFFFFFF : 0x1C1C1E)
+                try await pause(.seconds(3))
+                try await halves("p-halves", trip, mode, hako)
+                try ground(0x9CCBF5)
+                try await pause(.seconds(3))
+                try shot("p-halves-blue-\(mode.rawValue)", as: "png")
+            }
+            _ = try? run("/usr/bin/pkill", ["-x", "Preview"])
+            _ = try? run("/usr/bin/pkill", ["-x", "Calendar"])
+        }
+
         /// The halves on a small screen, whose words can be read on a phone.
         @Test(arguments: [MacLook.Mode.light, .dark]) func small(_ mode: MacLook.Mode) async throws
         {
