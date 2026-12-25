@@ -1,13 +1,15 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { Choices } from "./Choices";
 import { begin } from "./choosing";
+import { Wants } from "./Composer";
 import { Line } from "./Line";
 import { Make } from "./Make";
 import { Markdown } from "./Markdown";
 import { Menu } from "./Menu";
 import { Offers } from "./Offers";
+import { Queue } from "./Queue";
 import { Bubble, Chip } from "./Said";
 
 import "./style.css";
@@ -32,12 +34,58 @@ beforeEach(() => {
   return cleanup;
 });
 
+/** Has the page be as macOS has it with this on, which jsdom cannot be told. */
+function turnOn(query: string) {
+  const rules = [...document.styleSheets]
+    .flatMap((sheet) => [...sheet.cssRules])
+    .filter((rule) => rule instanceof CSSMediaRule && rule.conditionText === query);
+  expect(rules).not.toHaveLength(0);
+  for (const rule of rules as CSSMediaRule[]) {
+    rule.media.mediaText = "all";
+    onTestFinished(() => {
+      rule.media.mediaText = query;
+    });
+  }
+}
+
+function turnDark() {
+  turnOn("(prefers-color-scheme: dark)");
+  document.documentElement.style.colorScheme = "dark";
+  onTestFinished(() => document.documentElement.removeAttribute("style"));
+}
+
+type Colour = [red: number, green: number, blue: number, alpha: number];
+
+/** The first colour in the value of a property, each part of it from 0 to 1. */
+function colourIn(value: string): Colour {
+  const [, name, inside] = /(rgba?|color)\(([^)]+)\)/.exec(value)!;
+  const parts = inside.match(/[\d.]+/g)!.map(Number);
+  const [red, green, blue] = parts.map((part) => (name === "color" ? part : part / 255));
+  return [red, green, blue, parts[3] ?? 1];
+}
+
+/** How far a colour stands out from what is next to it, by WCAG, on the surface it is on. */
+function contrast(colour: Colour, on: Colour, nextTo = on) {
+  const seen = on.map((part, at) => colour[at] * colour[3] + part * (1 - colour[3])) as Colour;
+  const [dark, light] = [luminance(seen), luminance(nextTo)].sort((a, b) => a - b);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+function luminance([red, green, blue]: Colour) {
+  const [r, g, b] = [red, green, blue].map((part) =>
+    part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4,
+  );
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 const cursorOf = (element: Element | null) => getComputedStyle(element!).cursor;
 
 test("the pointer turns into a hand over a button, and not over one that cannot be pressed", () => {
   render(<Make ref={null} mark={0} onMake={() => {}} />);
   // It makes the Bot, once the Bot has a name.
   const make = document.querySelector('button[type="submit"]');
+  // A press goes to what is around it, as the page would hear of none on it.
+  expect(getComputedStyle(make!).pointerEvents).toBe("none");
   expect(cursorOf(make)).toBe("default");
   fireEvent.change(document.querySelector("input")!, { target: { value: "調べもの" } });
   expect(cursorOf(make)).toBe("pointer");
@@ -122,4 +170,58 @@ test("among the options the hand is over what can be chosen or pressed now, and 
   expect(cursorOf(screen.getByRole("button", { name: "前の質問" }))).toBe("default");
   expect(cursorOf(screen.getByRole("button", { name: "次の質問" }))).toBe("pointer");
   expect(cursorOf(screen.getByRole("button", { name: "送信" }))).toBe("default");
+});
+
+const looks = [
+  ["light", () => {}],
+  ["dark", turnDark],
+] as const;
+
+test.each(looks)("what to write after a command reads, %s", (_, turn) => {
+  turn();
+  const command = { name: "compact", description: "会話を圧縮", hint: "[何を残すか]" };
+  render(
+    <div className="box">
+      <Wants picked={command} written={[{ type: "text", value: "/compact " }]} />
+    </div>,
+  );
+  const words = getComputedStyle(document.querySelector(".wants")!);
+  const box = getComputedStyle(document.querySelector(".box")!);
+  expect(contrast(colourIn(words.color), colourIn(box.backgroundColor))).toBeGreaterThanOrEqual(
+    4.5,
+  );
+});
+
+test.each(looks)("with more contrast, a line parts the queue from the box, %s", (_, turn) => {
+  turn();
+  turnOn("(prefers-contrast: more)");
+  render(
+    <main>
+      <div className="composer">
+        <Queue
+          queue={[{ id: "1", parts: [{ type: "text", value: "README も直して" }] }]}
+          selected={null}
+          onSelect={() => {}}
+          onLeave={() => {}}
+          onNow={() => {}}
+          onBack={() => {}}
+          onDrop={() => {}}
+        />
+        <div className="box" />
+      </div>
+    </main>,
+  );
+  const paper = colourIn(getComputedStyle(document.querySelector("main")!).backgroundColor);
+  const under = getComputedStyle(document.querySelector(".composer")!, "::after");
+  const queue = colourIn(under.backgroundColor);
+  const over = getComputedStyle(document.querySelector(".box")!);
+  const box = colourIn(over.backgroundColor);
+  // Each line is drawn around its own surface, and so on what that one lies on.
+  const ratios = [
+    contrast(colourIn(over.boxShadow), queue),
+    contrast(colourIn(over.boxShadow), queue, box),
+    contrast(colourIn(under.boxShadow), paper),
+    contrast(colourIn(under.boxShadow), paper, queue),
+  ];
+  expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
 });

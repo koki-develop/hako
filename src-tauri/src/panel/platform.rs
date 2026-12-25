@@ -13,11 +13,12 @@ mod imp {
     use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
     use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
     use objc2_app_kit::{
-        NSAnimatablePropertyContainer, NSAnimationContext, NSApplicationActivationPolicy,
-        NSBackingStoreType, NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType,
-        NSFloatingWindowLevel, NSPanel, NSResponder, NSRunningApplication, NSScreen,
-        NSUserInterfaceItemIdentification, NSView, NSWindow, NSWindowAnimationBehavior,
-        NSWindowCollectionBehavior, NSWindowDidResignKeyNotification, NSWindowStyleMask,
+        NSAnimatablePropertyContainer, NSAnimationContext, NSApplication,
+        NSApplicationActivationPolicy, NSBackingStoreType, NSColor, NSEvent, NSEventMask,
+        NSEventModifierFlags, NSEventType, NSFloatingWindowLevel, NSPanel, NSResponder,
+        NSRunningApplication, NSScreen, NSUserInterfaceItemIdentification, NSView, NSWindow,
+        NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowDidResignKeyNotification,
+        NSWindowStyleMask,
     };
     use objc2_core_foundation::CGPoint;
     use objc2_core_graphics::{
@@ -256,31 +257,9 @@ mod imp {
             self.with(|made| made.panel.makeKeyWindow())
         }
 
-        /// Has the page take what an input method is composing in it as typed. Both
-        /// calls are needed: after the first alone, the input method types the text
-        /// once more when the panel next has the keyboard, and the second alone leaves
-        /// it as it is. The second does nothing unless the panel has the keyboard.
+        /// Has the page take what an input method is composing in it as typed.
         pub fn end_composition(self) -> Result<(), String> {
-            self.with(|made| {
-                let Some(responder) = made.panel.firstResponder() else {
-                    return;
-                };
-                if !responder.respondsToSelector(sel!(unmarkText))
-                    || !responder.respondsToSelector(sel!(inputContext))
-                {
-                    return;
-                }
-                // SAFETY: both are methods of NSTextInputClient and NSResponder
-                // that take no argument, which the responder has; the context is
-                // an object or nil, and has the method it is sent.
-                unsafe {
-                    let () = msg_send![&*responder, unmarkText];
-                    let context: Option<Retained<AnyObject>> = msg_send![&*responder, inputContext];
-                    if let Some(context) = context {
-                        let () = msg_send![&*context, discardMarkedText];
-                    }
-                }
-            })
+            self.with(|made| end_composition(&made.panel))
         }
 
         /// Pastes what is on the clipboard where the keyboard of the page is, as ⌘V
@@ -300,9 +279,14 @@ mod imp {
         }
 
         /// Shows the panel and gives it the keyboard, also when it is there out of
-        /// sight.
+        /// sight. What an input method composes in the window of Hako that had it is
+        /// taken as typed first, as macOS sees to between apps alone.
         pub fn show(self) -> Result<(), String> {
             self.with(|made| {
+                let had_keyboard = NSApplication::sharedApplication(made.panel.mtm()).keyWindow();
+                if let Some(window) = had_keyboard.filter(|_| !made.panel.isKeyWindow()) {
+                    end_composition(&window);
+                }
                 made.panel.setIgnoresMouseEvents(false);
                 // In sight first: out of sight it can have no keyboard.
                 made.panel.setAlphaValue(1.0);
@@ -314,8 +298,10 @@ mod imp {
             })
         }
 
-        /// Hides the panel, also when it is there out of sight. The keyboard goes to the window of the app in
-        /// front that had it.
+        /// Hides the panel, also when it is there out of sight. The keyboard goes to the
+        /// window of the app in front that had it. What an input method composes in the
+        /// page is taken as typed first while it has the keyboard: left alone, the input
+        /// method could type it into a window of Hako that gets the keyboard.
         pub fn hide(self) -> Result<(), String> {
             self.with(|made| {
                 // Let go first: hiding the panel takes its keyboard, which calls
@@ -324,6 +310,9 @@ mod imp {
                 if let Some(clicks) = clicks {
                     // SAFETY: it is what adding the monitor returned.
                     unsafe { NSEvent::removeMonitor(&clicks) };
+                }
+                if made.panel.isKeyWindow() {
+                    end_composition(&made.panel);
                 }
                 made.panel.orderOut(None);
             })
@@ -409,6 +398,31 @@ mod imp {
                     object.performSelector_withObject_afterDelay(sel!(invalidateShadow), None, 0.0);
                 }
             })
+        }
+    }
+
+    /// Has what the keyboard works on in the window take what an input method is composing
+    /// there as typed. Both calls are needed: after the first alone, the input method types
+    /// the text once more when the window next has the keyboard, and the second alone leaves
+    /// it as it is. The second does nothing unless the window has the keyboard.
+    fn end_composition(window: &NSWindow) {
+        let Some(responder) = window.firstResponder() else {
+            return;
+        };
+        if !responder.respondsToSelector(sel!(unmarkText))
+            || !responder.respondsToSelector(sel!(inputContext))
+        {
+            return;
+        }
+        // SAFETY: both are methods of NSTextInputClient and NSResponder that take no
+        // argument, which the responder has; the context is an object or nil, and has the
+        // method it is sent.
+        unsafe {
+            let () = msg_send![&*responder, unmarkText];
+            let context: Option<Retained<AnyObject>> = msg_send![&*responder, inputContext];
+            if let Some(context) = context {
+                let () = msg_send![&*context, discardMarkedText];
+            }
         }
     }
 

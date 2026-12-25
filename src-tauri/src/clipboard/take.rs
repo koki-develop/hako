@@ -1,6 +1,7 @@
 //! Taking something from the launcher, out of the history or the answer to a
-//! calculation: it goes on the clipboard, and into the app the user came from. What is
-//! taken out of the history over the launcher goes into the input of the launcher.
+//! calculation: it goes on the clipboard, and into the app the user came from, which can be
+//! a window of Hako. What is taken out of the history over the launcher goes into the input
+//! of the launcher.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -76,7 +77,7 @@ impl How {
 /// Where what is pasted goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Into {
-    /// The app the user came from, which the launcher hides for.
+    /// The app the user came from, or the window of Hako, which the launcher hides for.
     TheApp,
     /// The input of the launcher, under the history that was over it for `round`. Only
     /// the history closes.
@@ -89,8 +90,6 @@ enum Stop {
     Left,
     /// Hako may not press keys in other apps, which the user is asked for.
     NotAllowed,
-    /// A window of Hako has the front, and keeps it once the launcher hides.
-    NoApp,
     Nothing(Nothing),
     NotPut,
     Quitting,
@@ -162,7 +161,6 @@ fn take(app: &AppHandle, what: What, how: How, into: Into) {
         Ok(()) | Err(Stop::Left | Stop::Quitting) => {}
         Err(Stop::Nothing(Nothing::HasNoStyles)) => {}
         Err(Stop::NotAllowed) => log::info!("nothing is pasted without the permission"),
-        Err(Stop::NoApp) => log::info!("nothing is pasted, as a window of Hako is in front"),
         Err(Stop::Nothing(Nothing::Gone)) => log::info!("what was to be taken is gone"),
         Err(Stop::Nothing(Nothing::FileGone)) => {
             log::info!("nothing is taken, as a file of it is gone or its disk does not answer");
@@ -188,7 +186,7 @@ fn try_take(app: &AppHandle, what: What, how: How, into: Into, ticket: Ticket) -
             }
         }
         let handle = app.clone();
-        on_main_thread(app, move || check_paste(&handle, needed, into)).ok_or(Stop::Quitting)??;
+        on_main_thread(app, move || check_paste(&handle, needed)).ok_or(Stop::Quitting)??;
     }
 
     let name = what.name();
@@ -273,7 +271,7 @@ fn put_and_leave(
     }
     // Again, as it may have taken seconds until here.
     if let Some(needed) = needed {
-        check_paste(app, needed, into)?;
+        check_paste(app, needed)?;
     }
     // The history over the launcher closed, and what it was asked for goes nowhere.
     if let Into::TheLauncher { round } = into
@@ -313,8 +311,8 @@ fn put_and_leave(
     Ok(())
 }
 
-/// Pastes a text into the input of the launcher, which has the keyboard again. This once
-/// Hako itself reads what is on the clipboard: the text it has just put there. It asks at
+/// Pastes a text into the input of the launcher, which has the keyboard again. Hako
+/// itself reads what is on the clipboard here: the text it has just put there. It asks at
 /// once, as WebKit lets a page read only what was on the clipboard when it was asked to
 /// paste. Anything else stays on the clipboard alone.
 fn paste_into_the_launcher(put: &Put, name: &'static str) {
@@ -328,15 +326,12 @@ fn paste_into_the_launcher(put: &Put, name: &'static str) {
     }
 }
 
-/// Whether what is pasted now reaches where it goes: the launcher takes it whatever is
-/// in front. Without the permission, its window opens in the place of the launcher.
-fn check_paste(app: &AppHandle, needed: &'static [Permission], into: Into) -> Result<(), Stop> {
+/// Whether Hako may paste. Without the permission, its window opens in the place of the
+/// launcher.
+fn check_paste(app: &AppHandle, needed: &'static [Permission]) -> Result<(), Stop> {
     if !permissions::are_given(app, needed) {
         permissions::open(app, needed);
         return Err(Stop::NotAllowed);
-    }
-    if into == Into::TheApp && launcher::is_over_a_window(app) {
-        return Err(Stop::NoApp);
     }
     Ok(())
 }
