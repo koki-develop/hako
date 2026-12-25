@@ -2710,6 +2710,7 @@ test("a line says that the Bot is done with a worker, and opens it", async () =>
   await settle();
   expect(line()!.textContent).toBe("「ログインを直す」のワーカーを終了しました 1分");
 
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
   fireEvent.click(line()!);
   await settle();
   expect(callsOf("open_bot").pop()).toEqual({ id: "a/w1" });
@@ -2717,6 +2718,8 @@ test("a line says that the Bot is done with a worker, and opens it", async () =>
   expect(writesToWorker()).toBeNull();
   // For the keys that scroll.
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "ワーカー" }));
+  // The user did not go there with the keys.
+  expect(focus).toHaveBeenLastCalledWith(expect.objectContaining({ focusVisible: false }));
 });
 
 test("goes to a worker from what it waits for", async () => {
