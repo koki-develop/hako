@@ -397,7 +397,7 @@ function Controls({ runs, onAdd, onChoose, onLeave, children }: ControlsProps) {
 
 // What to write after the command that was picked, until something is. Only what the text
 // starts with takes something.
-function Wants({ picked, written }: { picked: Command | null; written: Draft }) {
+export function Wants({ picked, written }: { picked: Command | null; written: Draft }) {
   const command = picked && `/${picked.name} `;
   const [first] = written;
   if (!picked?.hint || written.length !== 1) return null;
