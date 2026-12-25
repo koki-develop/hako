@@ -80,6 +80,7 @@ beforeEach(() => {
     }
     if (command === "open_bot") tellOfTalk(id);
     if (command === "say_to_bot") return true;
+    if (command === "setup_of_bot") return { task: "", memories: [] };
     if (command === "commands_of_bot") return commands;
     if (["pasted_files", "dropped_files", "choose_files"].includes(command)) return urls;
     if (command === "attach_file") return there[url] ?? null;
@@ -450,6 +451,22 @@ test("takes files that are dropped anywhere in the conversation, and none over t
   expect(names()).toEqual(["hako.log、ファイル"]);
   await press("Enter");
   expect(said()).toEqual([[text("これ "), file("/x/hako.log")]]);
+});
+
+test("takes no file in the place of the conversation", async () => {
+  await start();
+  urls = ["file:///x/hako.log"];
+  there = { "file:///x/hako.log": file("/x/hako.log") };
+  const files = dataOf({ "text/uri-list": "file:///x/hako.log" }, ["hako.log"]);
+  fireEvent.contextMenu(screen.getByText("ghasec"), { button: 2 });
+  fireEvent.click(screen.getByRole("menuitem", { name: "設定" }));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  const main = screen.getByRole("main");
+  await drag("dragOver", main, files);
+  expect((await drag("drop", main, files)).defaultPrevented).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(names()).toEqual([]);
 });
 
 test("lets nothing else be dropped but a text into the box", async () => {

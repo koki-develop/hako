@@ -4,6 +4,7 @@ import { droppedFiles } from "./backend";
 import type { Box } from "./Composer";
 import { Make } from "./Make";
 import { loaded } from "./parts";
+import { Setup } from "./Setup";
 import { Sidebar } from "./Sidebar";
 import { Talking } from "./Talking";
 import { useAttaching } from "./useAttaching";
@@ -14,7 +15,7 @@ import { whoIs } from "./who";
 
 export function Bots() {
   const bots = useBots();
-  const { rows, open, making, talk, came } = bots;
+  const { rows, open, making, setup, isTalking, talk, came } = bots;
   const who = whoIs(rows, open);
   const asked = useQuestion(talk);
   const box = useRef<Box>(null);
@@ -24,7 +25,7 @@ export function Bots() {
   const attaching = useAttaching();
   const { found } = attaching;
   // The box of who is open does so by itself, as the user can be converting in it.
-  const boxed = making ? null : open;
+  const boxed = isTalking ? open : null;
   const onFound = useEffectEvent(() => {
     for (const [id, draft] of Object.entries(bots.drafts)) {
       const isLoading = draft.some((part) => part.type === "loading" && found[part.key]);
@@ -34,7 +35,7 @@ export function Bots() {
   useEffect(() => onFound(), [found]);
   const place = useRef<HTMLElement>(null);
   // There can be nobody to give it to.
-  const takes = !making && who !== null && talk !== null && talk.state.type !== "stopped";
+  const takes = isTalking && who !== null && talk !== null && talk.state.type !== "stopped";
   const isOver = useDrop(takes ? place : null, ({ dataTransfer, clientX: left, clientY: top }) => {
     const files = Array.from(dataTransfer!.files);
     const attached = attaching.attachFiles(who!.id, files, droppedFiles());
@@ -52,7 +53,7 @@ export function Bots() {
         // What was open in it is of no use to them.
         key={came}
         rows={rows}
-        open={making ? null : open}
+        open={setup ? setup.row.id : boxed}
         making={making}
         onOpen={(id) => {
           void bots.onOpen(id);
@@ -60,8 +61,13 @@ export function Bots() {
           box.current?.focus();
         }}
         onExpand={bots.onExpand}
-        onMake={() => bots.onAsk(true)}
+        onMake={bots.onAskMake}
         onRename={bots.onRename}
+        onSetup={(id) => {
+          void bots.onAskSetup(id);
+          // What was in its place has it until then, also the setup of the same Bot.
+          box.current?.focus();
+        }}
         onDelete={bots.onDelete}
         onLeave={() => box.current?.focus()}
       />
@@ -76,10 +82,22 @@ export function Bots() {
             ref={box}
             mark={bots.nextMark}
             onMake={(name, mark, task) => void bots.onMake(name, mark, task)}
-            onCancel={open !== null ? () => bots.onAsk(false) : undefined}
+            onCancel={open !== null ? bots.onBack : undefined}
           />
         )}
-        {!making && who && talk && (
+        {setup && (
+          <Setup
+            key={setup.row.id}
+            ref={box}
+            row={setup.row}
+            task={setup.task}
+            memories={setup.memories}
+            onSave={(changes) => bots.onSetUp(setup.row.id, changes)}
+            onForget={(file) => void bots.onForget(setup.row.id, file)}
+            onClose={bots.onBack}
+          />
+        )}
+        {isTalking && who && talk && (
           <Talking
             bots={bots}
             who={who}
