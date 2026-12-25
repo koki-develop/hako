@@ -155,6 +155,30 @@
               }
             }
           ]
+        },
+        {
+          "name": "body",
+          "image-name": "body.svg",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.82745,0.62745,0.38824,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.82745,0.62745,0.38824,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.54118,0.54118,0.54118,1.00000"
+              }
+            }
+          ]
         }
       ],
       "shadow": {

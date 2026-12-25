@@ -53,7 +53,8 @@ test("has other colours in the dark in three of them", () => {
   for (const mark of [0, 2, 3, 5, 6, 7, 8, 9, 10]) expect(inDark(mark)).toEqual([]);
 });
 
-// The launcher shows the Bots with it, and nobody is to wonder who that is.
+// The launcher shows the Bots with it, and nobody is to wonder who that is. The icon of their
+// app is the same too, in src-tauri/icons/HakoBots.icon, which no test compares.
 test("draws the first one as the icon of the Bots in the launcher", () => {
   const shapes = (svg: Element) =>
     [...svg.children].map((shape) => [

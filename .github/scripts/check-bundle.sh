@@ -84,8 +84,9 @@ for key in CFBundleShortVersionString LSMinimumSystemVersion; do
   [[ "$bot_value" == "$value" ]] || fail "$key of Hako Bots is $bot_value, not $value"
 done
 check_icon "$bot"
-[[ -s "$bot/Contents/Resources/$(plutil -extract CFBundleIconFile raw "$bot_plist").icns" ]] ||
-  fail "Hako Bots has no icon for macOS 15 and earlier"
+bot_icon="$bot/Contents/Resources/$(plutil -extract CFBundleIconFile raw "$bot_plist").icns"
+[[ -s "$bot_icon" ]] || fail "Hako Bots has no icon for macOS 15 and earlier"
+! cmp -s "$repo/src-tauri/icons/icon.icns" "$bot_icon" || fail "Hako Bots has the icon of Hako"
 echo "ok: the app comes with Hako Bots"
 
 # As Hako starts it (src-tauri/runner/src/app.rs): the one inside becomes the
