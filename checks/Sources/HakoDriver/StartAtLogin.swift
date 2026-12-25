@@ -50,7 +50,7 @@ public enum StartAtLogin {
 
 /// How Hako 0.3.0 and earlier had macOS start it at login: a file which launchd
 /// reads at the next login. System Settings lists it by the name of who signed
-/// Hako.
+/// Hako, or now and then by that of the program.
 public enum OldLoginItem {
     private static let developer = "Koki Sato"
     private static let label = "Hako"
@@ -73,7 +73,8 @@ public enum OldLoginItem {
         }
         let wanted: SMAppService.Status = on ? .enabled : .requiresApproval
         if status != wanted {
-            try await SystemSettings.setBackground(developer, on) { status == wanted }
+            let names = [developer, try HakoApp.executable().lastPathComponent]
+            try await SystemSettings.setBackground(names, on) { status == wanted }
         }
         say("ok: macOS says the file of an older Hako is \(on ? "on" : "off")")
     }

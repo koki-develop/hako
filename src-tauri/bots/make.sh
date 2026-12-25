@@ -22,5 +22,10 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 sed -e "s/@VERSION@/$version/" -e "s/@MINIMUM_SYSTEM_VERSION@/$minimum/" \
   bots/Info.plist >"$app/Contents/Info.plist"
 cp "target/$profile/hako-bots" "$app/Contents/MacOS/hako-bots"
-cp icons/icon.icns "$app/Contents/Resources/icon.icns"
+# For macOS 26 and later it makes Assets.car, and for what is before them HakoBots.icns.
+# Info.plist names both.
+actool icons/HakoBots.icon --app-icon HakoBots --compile "$app/Contents/Resources" \
+  --platform macosx --target-device mac --minimum-deployment-target "$minimum" \
+  --output-partial-info-plist target/bots/icon.plist \
+  --output-format human-readable-text --notices --warnings
 codesign --force --sign - --entitlements signing/HakoBots.entitlements "$app"

@@ -37,6 +37,17 @@ export function refreshItems(): Promise<void> {
   return invoke("refresh_items");
 }
 
+// Opens the window where the user turns on the AI features, or leaves them off.
+export function askForAi(): Promise<void> {
+  return invoke("ask_for_ai");
+}
+
+// Turns the AI features off. While one is at work and `mayStop` does not say that the user
+// wants it stopped, they stay on: it answers with what is so.
+export function turnAiOff(mayStop: boolean): Promise<string | null> {
+  return invoke<string | null>("turn_ai_off", { mayStop });
+}
+
 // Has the clipboard history keep what is copied for the period, and deletes what is
 // older. When there is any and `mayDelete` does not say that the user wants it
 // gone, nothing is changed: it answers with how many clips there are.

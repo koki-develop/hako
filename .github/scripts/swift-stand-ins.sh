@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # Stand-ins for the tools of macOS that the scripts which run the Swift tests
 # use, so that these scripts are checked on Linux. It is sourced, not run, by
-# check-shards.sh and check-named-checks.sh, which have WORKDIR set to a folder
-# of theirs and $WORKDIR/bin first in PATH.
+# check-shards.sh, check-named-checks.sh and check-update-names.sh, which have
+# WORKDIR set to a folder of theirs and $WORKDIR/bin first in PATH.
 #
 # The stand-in for swift lists the tests in $WORKDIR/tests, in another order
 # each time. It runs a test when a filter matches its identifier followed by

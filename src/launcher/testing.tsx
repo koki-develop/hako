@@ -6,7 +6,7 @@ import { act, configure, fireEvent, render, screen } from "@testing-library/reac
 import { expect, vi } from "vitest";
 
 import { seen } from "../testing";
-import type { Calculation } from "./backend";
+import type { Calculation, Lack } from "./backend";
 import Launcher from "./Launcher";
 
 export type Hit = {
@@ -15,7 +15,7 @@ export type Hit = {
   icon: string;
   place: string | null;
   inside: boolean;
-  lacksPermission?: boolean;
+  lacks?: Lack | null;
   opens?: boolean;
   hotkey?: string | null;
 };
@@ -64,7 +64,7 @@ export const log: Hit = {
 // apps have actions.
 export function itemOf(hit: Hit) {
   const hasActions = hit.id.startsWith("app:");
-  return { opens: true, lacksPermission: false, hasActions, hotkey: null, ...hit };
+  return { opens: true, lacks: null, hasActions, hotkey: null, ...hit };
 }
 // What Rust lists for an empty input: every app, the ones used lately first.
 export const everyApp: Hit[] = [numbers, calendar, notes, nova];

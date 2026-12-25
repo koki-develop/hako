@@ -3,15 +3,16 @@
 # tests of the suite Update in checks/: they start an old Hako, offer it the
 # update from this Mac and press what a person would.
 #
-# usage: check-update.sh <path to the .dmg of the old Hako> <the private key it takes updates of> <archive of the new Hako>
+# usage: check-update.sh <path to the .dmg of the old Hako> <the private key it takes updates of> <archive of the new Hako> [<name of a test>...]
 #
 # The public key is beside the private one, as `tauri signer generate` leaves
-# it.
+# it. Without a name, it runs every test of the suite.
 set -euo pipefail
 
 old_dmg="$1"
 key="$2"
 archive="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")"
+shift 3
 scripts="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=.github/scripts/swift-checks.sh
 source "$scripts/swift-checks.sh"
@@ -36,9 +37,9 @@ export HAKO_UPDATE_LATEST="$workdir/latest.json"
 export HAKO_UPDATE_ARCHIVE="$archive"
 
 build_checks
+listed="$(list_update_tests "$@")"
 updates=()
-while IFS= read -r id; do updates+=("$id"); done < <(list_update_tests)
-(("${#updates[@]}" > 0)) || fail "swift test list lists no tests of the update"
+while IFS= read -r id; do updates+=("$id"); done <<<"$listed"
 restart_finder
 run_tests "${updates[@]}"
 echo "ok: an old Hako updates itself to $version"

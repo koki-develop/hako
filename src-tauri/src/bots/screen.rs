@@ -27,7 +27,7 @@ use super::picture::asked_at;
 use super::said::Part;
 use super::talks::{Changes, Returned, Row, Setup, Talks, Told, bot_of};
 use crate::beep::beep;
-use crate::{bundle, clipboard, launcher, preferences, system, windows};
+use crate::{ai, bundle, clipboard, launcher, preferences, system, windows};
 
 /// The label `tauri.conf.json` gives the window.
 const LABEL: &str = "bots";
@@ -76,18 +76,44 @@ pub struct Begin {
     returned: HashMap<String, Vec<Returned>>,
 }
 
-/// Opens the window, or brings it forward when it is open.
-pub fn open(app: &AppHandle) {
-    open_and(app, || {});
+/// The Bots, as one of the AI features.
+pub struct Feature;
+
+impl ai::Feature for Feature {
+    fn at_work(&self, app: &AppHandle) -> Option<&'static str> {
+        let state = app.state::<State>();
+        let is_at_work = state.talks.get().is_some_and(Talks::is_any_at_work);
+        is_at_work.then_some("実行中の Bot があります")
+    }
+
+    fn is_busy(&self, app: &AppHandle) -> bool {
+        let state = app.state::<State>();
+        state.talks.get().is_some_and(Talks::is_any_busy)
+    }
+
+    fn stop(&self, app: &AppHandle) {
+        // First, as nothing in it does anything from now on.
+        if let Some(window) = app.get_webview_window(LABEL)
+            && let Err(error) = window.close()
+        {
+            log::error!("failed to close the window of the Bots: {error}");
+        }
+        if let Some(talks) = app.state::<State>().talks.get() {
+            talks.end_all();
+        }
+    }
 }
 
-/// Opens it, and calls `then` once there is one.
-fn open_and(app: &AppHandle, then: impl FnOnce() + Send + 'static) {
-    let handle = app.clone();
-    let asked = app.run_on_main_thread(move || {
-        windows::open(&handle, LABEL);
-        then();
+/// Opens the window, or brings it forward when it is open.
+pub fn open(app: &AppHandle) {
+    on_main_thread(app, |app| {
+        windows::open(app, LABEL);
     });
+}
+
+fn on_main_thread(app: &AppHandle, open: impl FnOnce(&AppHandle) + Send + 'static) {
+    let handle = app.clone();
+    let asked = app.run_on_main_thread(move || open(&handle));
     if let Err(error) = asked {
         log::error!("failed to open the window of the Bots: {error}");
     }
@@ -103,7 +129,7 @@ pub fn hear_of_notices(app: &AppHandle) {
     notices::hear_of_presses(move |id| {
         log::info!("a notice was pressed");
         if let Some(bot) = notices::bot_of(id) {
-            go_to(&handle, bot);
+            pressed(&handle, bot);
         }
     });
 }
@@ -137,9 +163,9 @@ pub fn is_coming(app: &AppHandle) -> bool {
     app.state::<State>().coming.load(Ordering::Relaxed) > 0
 }
 
-/// The user pressed a notice of a Bot. The conversation is open by the time the window
-/// has the keyboard: the one that was open before counts as seen otherwise.
-fn go_to(app: &AppHandle, bot: &str) {
+/// The user pressed a notice of a Bot, which can be one from before they turned the AI
+/// features off.
+fn pressed(app: &AppHandle, bot: &str) {
     let press = app.state::<State>().presses.fetch_add(1, Ordering::Relaxed) + 1;
     let coming = Coming::start(app);
     let (app, bot) = (app.clone(), bot.to_owned());
@@ -150,9 +176,9 @@ fn go_to(app: &AppHandle, bot: &str) {
         if state.presses.load(Ordering::Relaxed) != press {
             return;
         }
-        // It can be gone, and then there are the others.
-        if let Err(error) = show_bot(&app, &bot) {
-            log::error!("failed to go to the Bot of a notice: {error}");
+        let is_on = ai::is_on(&app);
+        if is_on {
+            go_to(&app, &bot);
         }
         drop(going);
         // macOS brings Hako to the front for the press, a moment before or after it
@@ -161,8 +187,27 @@ fn go_to(app: &AppHandle, bot: &str) {
         if !windows::is_any_open(&app) {
             launcher::wait_forward(&app);
         }
-        open_and(&app, move || drop(coming));
+        on_main_thread(&app, move |app| {
+            if is_on {
+                windows::open(app, LABEL);
+            } else {
+                ai::ask(app, move |app| {
+                    go_to(app, &bot);
+                    open(app);
+                });
+            }
+            drop(coming);
+        });
     });
+}
+
+/// Goes to the conversation with a Bot, which is open by the time the window has the
+/// keyboard: the one that was open before counts as seen otherwise. It can be gone, and
+/// then there are the others.
+fn go_to(app: &AppHandle, bot: &str) {
+    if let Err(error) = show_bot(app, bot) {
+        log::error!("failed to go to the Bot of a notice: {error}");
+    }
 }
 
 /// Has the window show the conversation with a Bot, now or once it opens.
@@ -201,12 +246,6 @@ pub fn start(app: &AppHandle) {
     });
 }
 
-/// Whether quitting would cut a Bot off.
-pub fn is_any_at_work(app: &AppHandle) -> bool {
-    let state = app.state::<State>();
-    state.talks.get().is_some_and(Talks::is_any_at_work)
-}
-
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() != LABEL || !matches!(event, WindowEvent::Destroyed) {
         return;
@@ -241,7 +280,7 @@ fn talks(app: &AppHandle) -> Result<&Talks, String> {
         folder(app.path().app_data_dir())?,
         folder(app.path().home_dir())?,
     );
-    let (handle, notified) = (app.clone(), app.clone());
+    let (handle, notified, asking) = (app.clone(), app.clone(), app.clone());
     Ok(talks.get_or_init(|| {
         let tell = move |bot: &str, told| {
             if let Some(page) = &*lock(&handle.state::<State>().page) {
@@ -255,7 +294,8 @@ fn talks(app: &AppHandle) -> Result<&Talks, String> {
                 notices.tell(told);
             }
         };
-        Talks::new(&data, &home, tell, notify)
+        let claude_code = move |got: &dyn Fn(u64, u64)| ai::claude_code(&asking, got);
+        Talks::new(&data, &home, claude_code, tell, notify)
     }))
 }
 

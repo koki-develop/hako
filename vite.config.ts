@@ -19,6 +19,7 @@ export default defineConfig({
         "toast.html",
         "welcome.html",
         "install.html",
+        "ai.html",
         "bots.html",
       ],
     },

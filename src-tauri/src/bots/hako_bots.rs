@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use hako_runner::app::Why;
 use hako_runner::{HakoBots, Over, Said};
 
-use super::lock;
+use crate::lock::lock;
 use crate::{backup, bundle};
 
 const APP: &str = "Hako Bots.app";

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "ai",
+  "description": "What the page that asks before the AI features are turned on may ask of Tauri",
+  "windows": ["ai"],
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
+}

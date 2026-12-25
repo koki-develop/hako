@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hako - オールインワンの macOS ランチャー</title>
+    <meta name="description" content="オールインワンの macOS ランチャー" />
+    <link rel="canonical" href="https://koki-develop.github.io/hako/" />
+    <link rel="icon" href="icon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://koki-develop.github.io/hako/" />
+    <meta property="og:site_name" content="Hako" />
+    <meta property="og:locale" content="ja_JP" />
+    <meta property="og:title" content="Hako" />
+    <meta property="og:description" content="オールインワンの macOS ランチャー" />
+    <meta property="og:image" content="https://koki-develop.github.io/hako/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Hako のアイコンと名前、「オールインワンの macOS ランチャー」の文字、「め」で検索したランチャーの画面"
+    />
+    <!-- X takes the rest from the og: ones. -->
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- A line of text may break only between its spans. -->
+    <main>
+      <section class="launcher">
+        <div class="text">
+          <img class="icon" src="img/icon.webp" width="256" height="256" alt="" />
+          <h1>Hako</h1>
+          <p class="lead"><span>オールインワンの</span> <span>macOS ランチャー</span></p>
+          <div class="links">
+            <a class="download" href="https://github.com/koki-develop/hako/releases/latest"
+              >ダウンロード</a
+            >
+            <a class="github" href="https://github.com/koki-develop/hako">GitHub</a>
+          </div>
+        </div>
+        <figure>
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="img/launcher-dark.webp" />
+            <img
+              src="img/launcher-light.webp"
+              width="1700"
+              height="970"
+              alt="ランチャーに「め」と打ち、メモ、メール、メッセージ、システム設定のメニューバーなどが並んでいる"
+            />
+          </picture>
+        </figure>
+      </section>
+
+      <section class="history">
+        <div class="text">
+          <h2>クリップボード履歴</h2>
+          <p class="lead">
+            <span>テキストも画像もファイルも、</span><span>履歴から選んで貼り付けられます。</span>
+          </p>
+        </div>
+        <figure>
+          <!--
+            The photo in it is by Vulturesong and in the public domain (CC0):
+            https://commons.wikimedia.org/wiki/File:Yosemite_National_Park_-_HCP_-_October_07,_2022_-_012.jpg
+          -->
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="img/history-dark.webp" />
+            <img
+              src="img/history-light.webp"
+              width="1700"
+              height="970"
+              alt="クリップボード履歴でコピーした写真を選び、右に大きく表示している"
+            />
+          </picture>
+        </figure>
+      </section>
+
+      <section class="windows">
+        <div class="text">
+          <h2>ウィンドウ操作</h2>
+          <p class="lead"><span>ウィンドウの配置を</span><span>サッと変えられます。</span></p>
+        </div>
+        <figure>
+          <svg
+            viewBox="0 0 1200 640"
+            role="img"
+            aria-label="⌃⌥← で画面の左半分、⌃⌥→ で右半分に並んだ2枚のウィンドウ"
+          >
+            <path class="screen" d="M0 34V16A16 16 0 0 1 16 0H1184a16 16 0 0 1 16 16V34z" />
+            <rect class="screen" y="34" width="1200" height="606" />
+
+            <path class="window" d="M.5 640V50a16 16 0 0 1 16-16H583.5a16 16 0 0 1 16 16V640z" />
+            <path class="pane" d="M1 640V50a15.5 15.5 0 0 1 15.5-15.5H170V640z" />
+            <circle cx="30" cy="62" r="6.5" fill="#ff5f57" />
+            <circle cx="52" cy="62" r="6.5" fill="#febc2e" />
+            <circle cx="74" cy="62" r="6.5" fill="#28c840" />
+
+            <path
+              class="window"
+              d="M600.5 640V50a16 16 0 0 1 16-16H1183.5a16 16 0 0 1 16 16V640z"
+            />
+            <path
+              class="pane"
+              d="M601 90V50a15.5 15.5 0 0 1 15.5-15.5H1183.5A15.5 15.5 0 0 1 1199 50V90z"
+            />
+            <circle cx="630" cy="62" r="6.5" fill="#ff5f57" />
+            <circle cx="652" cy="62" r="6.5" fill="#febc2e" />
+            <circle cx="674" cy="62" r="6.5" fill="#28c840" />
+
+            <!-- The keys are drawn, as their signs look different in each font. -->
+            <g class="keys" transform="translate(265 330)">
+              <path d="M0 34 28 6l28 28" />
+              <path d="M84 4h20l30 56h22M130 4h26" />
+              <path d="M240 32h-56M208 8l-24 24 24 24" />
+            </g>
+            <g class="keys" transform="translate(780 330)">
+              <path d="M0 34 28 6l28 28" />
+              <path d="M84 4h20l30 56h22M130 4h26" />
+              <path d="M184 32h56M216 8l24 24-24 24" />
+            </g>
+          </svg>
+        </figure>
+      </section>
+
+      <section class="bots">
+        <div class="text">
+          <h2>Hako Bots</h2>
+          <p class="lead">
+            <span>自分用の Bot を</span><span>作って、</span><span>作業を任せられます。</span>
+          </p>
+        </div>
+        <figure>
+          <picture>
+            <source
+              media="(max-width: 700px) and (prefers-color-scheme: dark)"
+              srcset="img/bots-narrow-dark.webp"
+              width="914"
+              height="1022"
+            />
+            <source
+              media="(max-width: 700px)"
+              srcset="img/bots-narrow-light.webp"
+              width="914"
+              height="1022"
+            />
+            <source media="(prefers-color-scheme: dark)" srcset="img/bots-dark.webp" />
+            <img
+              src="img/bots-light.webp"
+              width="1520"
+              height="1040"
+              alt="デスクトップを片付けるよう頼み、分けたフォルダと件数の表が返ってきた会話"
+            />
+          </picture>
+        </figure>
+      </section>
+    </main>
+
+    <footer>
+      <div>
+        <span>© 2026 Koki Sato</span>
+        <nav aria-label="リンク">
+          <a href="https://github.com/koki-develop/hako">GitHub</a>
+          <a href="https://github.com/koki-develop/hako/releases">リリースノート</a>
+          <a href="https://github.com/koki-develop/hako/blob/main/LICENSE">MIT ライセンス</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

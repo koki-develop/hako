@@ -137,6 +137,21 @@
         "hiddenTitle": true
       },
       {
+        "label": "ai",
+        "create": false,
+        "url": "ai.html",
+        "title": "AI 機能を有効化",
+        "width": 520,
+        "height": 296,
+        "visible": false,
+        "focus": false,
+        "resizable": false,
+        "minimizable": false,
+        "maximizable": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      },
+      {
         "label": "steps",
         "create": false,
         "url": "steps.html",
