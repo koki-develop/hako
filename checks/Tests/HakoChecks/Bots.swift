@@ -86,6 +86,109 @@ extension Checks {
                 try await deletes(hako, try #require(talked))
             }
         }
+
+        /// For one run: what the settings of a Bot look like.
+        @Test func picturesForOnce() async throws {
+            let server = try ModelServer(saying: "Fine, **thanks**.", uses: [])
+            try await server.start()
+            defer { server.stop() }
+            var talked: TalkedBefore?
+            defer { try? talked?.restore() }
+            let start: () async throws -> Void = {
+                talked = try TalkedBefore(["hello"], did: [], server: server)
+                try remember()
+            }
+            let look = MacLook(.light, .black)
+            try await withHako(japanese + ["--login"], look: look, before: start) { hako in
+                try await openBots(hako)
+                try await waitText("hello", hako, "it shows what was said before")
+                try await wait(for: "the box is there", in: hako, timeout: .seconds(120)) {
+                    (try? BotsWindow.boxFrame(in: hako)) != nil
+                }
+                // How long a new start takes: the first one, one that runs, one after a change.
+                func answers(_ words: String) async throws -> Double {
+                    try await click(try BotsWindow.boxFrame(in: hako))
+                    let before = BotsWindow.texts(in: hako).filter { $0 == "thanks" }.count
+                    try await Keyboard.type(words)
+                    let at = Date()
+                    try await Keyboard.press(.enter)
+                    try await wait(for: "an answer to \(words)", in: hako, timeout: .seconds(120)) {
+                        BotsWindow.texts(in: hako).filter { $0 == "thanks" }.count > before
+                    }
+                    let took = Date().timeIntervalSince(at)
+                    say("TOOK \(words) \(took)")
+                    return took
+                }
+                _ = try await answers("first")
+                _ = try await answers("second")
+                try await Task.sleep(for: .seconds(2))
+                _ = try await answers("third")
+
+                try await openSettings(hako)
+                try await waitButton("保存", hako)
+                try shoot("light", hako)
+                // The keyboard goes back to where it was after a save with it.
+                try await Keyboard.press(.enter, times: 1)
+                try await Keyboard.press(.tab)
+                say("FOCUS after tab \(BotsWindow.focused(in: hako))")
+                try await Keyboard.press(.right, .maskCommand)
+                try await Keyboard.press(.down, .maskCommand)
+                try await Keyboard.type(" OK?")
+                try shoot("light-changed", hako)
+                try await Keyboard.press(.tab)
+                say("FOCUS button \(BotsWindow.focused(in: hako))")
+                try await Keyboard.press(.space)
+                try await Task.sleep(for: .seconds(1))
+                say("FOCUS after save \(BotsWindow.focused(in: hako))")
+                // A conversion that ends with a press on the button.
+                try await InputSource.withJapanese {
+                    try await Keyboard.type(codes: [45, 34, 4, 31, 45])
+                    try await Task.sleep(for: .seconds(1))
+                    try shoot("composing", hako)
+                    try await click(try BotsWindow.buttonFrame(starting: "保存", in: hako))
+                    try await Task.sleep(for: .seconds(1))
+                    try shoot("composed", hako)
+                }
+                say("FOCUS after a press \(BotsWindow.focused(in: hako))")
+                say("TASK \(try taskOfBot())")
+
+                let row = try BotsWindow.buttonFrame(starting: "返事は短く", in: hako)
+                try await Pointer.move(to: CGPoint(x: row.minX + 200, y: row.midY))
+                try await Task.sleep(for: .milliseconds(500))
+                try shoot("light-hover", hako)
+                try await click(row)
+                try await Task.sleep(for: .milliseconds(500))
+                try shoot("light-open", hako)
+                try await Appearance.setMode(.dark)
+                try await Task.sleep(for: .seconds(1))
+                try shoot("dark-open", hako)
+                try await click(row)
+                try await Pointer.move(to: CGPoint(x: row.minX + 200, y: row.midY))
+                try await Task.sleep(for: .milliseconds(500))
+                try shoot("dark-hover", hako)
+                try await Appearance.setMode(.light)
+                try await Task.sleep(for: .seconds(1))
+
+                for left in stride(from: 3, to: 0, by: -1) {
+                    let row = try BotsWindow.buttonFrame(
+                        starting: ["返事は短く", "リリース", "テスト"][3 - left], in: hako)
+                    try await Pointer.move(to: CGPoint(x: row.minX + 200, y: row.midY))
+                    try await Task.sleep(for: .milliseconds(500))
+                    try await Pointer.click(at: CGPoint(x: row.maxX - 19, y: row.midY))
+                    try await Task.sleep(for: .seconds(1))
+                    if left == 3 { try shoot("light-delete", hako) }
+                    try await BotsWindow.press("削除", in: hako)
+                    try await Task.sleep(for: .seconds(1))
+                    if left == 3 { try shoot("light-deleted", hako) }
+                }
+                try shoot("light-empty", hako)
+                try await Keyboard.press(.escape)
+                try await Task.sleep(for: .seconds(1))
+                try shoot("back", hako)
+                _ = try await answers("after a change")
+                try shoot("answered", hako)
+            }
+        }
     }
 }
 
@@ -404,4 +507,72 @@ func waitText(
 private func click(_ frame: CGRect) async throws {
     try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
     try await Pointer.park()
+}
+
+private func ofBot() throws -> (folder: URL, memory: URL) {
+    let folder = try Remembered.folder().appending(path: "bots/a1b2c3d4e5f6")
+    let named = String(folder.path.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    return (folder, home.appending(path: ".claude/projects/\(named)/memory"))
+}
+
+private func taskOfBot() throws -> String {
+    try String(contentsOf: try ofBot().folder.appending(path: "CLAUDE.md"), encoding: .utf8)
+}
+
+private func remember() throws {
+    let (folder, memory) = try ofBot()
+    let task = "Hako の開発を手伝う。\n\n- 返事は短く\n- コードを変えたらテストも流す"
+    try Data(task.utf8).write(to: folder.appending(path: "CLAUDE.md"))
+    try FileManager.default.createDirectory(at: memory, withIntermediateDirectories: true)
+    let all = [
+        ("reply", "返事は短く、結論から書く", "最初の1行に結論を書く。"),
+        ("release", "リリースは確認なしで進めてよい", "CI が通っていれば聞かずに進める。"),
+        ("tests", "テストは Mac の実機でも確かめる", "Linux で通っても Mac で落ちることがある。"),
+    ]
+    var index = ""
+    for (at, (name, about, text)) in all.enumerated() {
+        let file = memory.appending(path: "\(name).md")
+        let words = """
+            ---
+            name: \(name)
+            description: \(about)
+            metadata:
+              type: feedback
+            ---
+
+            \(text)
+
+            **Why:** 長い返事は読むのに時間がかかる。
+            **How to apply:** 詳しい説明は聞かれたときだけ書く。
+            """
+        try Data(words.utf8).write(to: file)
+        let day = Date().addingTimeInterval(-Double(at + 1) * 86400 * 3)
+        try FileManager.default.setAttributes(
+            [.modificationDate: day], ofItemAtPath: file.path)
+        index += "- [\(about)](\(name).md)\n"
+    }
+    try Data(index.utf8).write(to: memory.appending(path: "MEMORY.md"))
+}
+
+private func openSettings(_ hako: Hako) async throws {
+    let row = try BotsWindow.buttonFrame(starting: "Hako", in: hako)
+    try await Pointer.rightClick(at: CGPoint(x: row.minX + 80, y: row.midY))
+    try await waitFocused("名前を変更", hako)
+    try shoot("menu", hako)
+    try await Keyboard.press(.down, times: 2)
+    try await waitFocused("設定", hako)
+    try await Keyboard.press(.enter)
+    try await waitFocused("名前", hako)
+    try await Pointer.park()
+    try await Task.sleep(for: .milliseconds(500))
+}
+
+/// For one run: prints a picture of the window to the log.
+private func shoot(_ name: String, _ hako: Hako) throws {
+    let frame = try BotsWindow.frame(of: hako)
+    let file = FileManager.default.temporaryDirectory.appending(path: "hako-once-\(name).jpg")
+    let region = "\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height))"
+    try run("/usr/sbin/screencapture", ["-x", "-t", "jpg", "-R", region, file.path])
+    say("PICTURE \(name) \(try Data(contentsOf: file).base64EncodedString())")
 }
