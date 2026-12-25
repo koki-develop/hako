@@ -514,14 +514,23 @@ extension Checks {
                 try await Keyboard.press(.down, .maskCommand)
                 try run("/usr/bin/open", ["-a", "Preview", trip.photo.path])
                 try await pause(.seconds(4))
+                // Without its toolbar Preview goes as narrow as half of this screen.
+                try osascript(
+                    "tell application \"System Events\" to keystroke \"t\""
+                        + " using {command down, option down}")
+                try await pause(.seconds(1))
                 try await Keyboard.press(.right, [.maskControl, .maskAlternate])
                 try await pause(.seconds(1))
                 try await Pointer.park()
                 for number in 1...4 {
+                    try run("/usr/bin/open", ["-b", "com.apple.TextEdit"])
+                    try await pause(.seconds(1))
+                    try shot("f-halves-\(number)-\(mode.rawValue)", as: "png")
+                    try run("/usr/bin/open", ["-a", "Preview"])
+                    try await pause(.seconds(1))
                     try osascript(
                         "tell application \"System Events\" to keystroke \"+\" using command down")
                     try await pause(.seconds(1))
-                    try shot("f-halves-\(number)-\(mode.rawValue)", as: "png")
                 }
             }
             _ = try? run("/usr/bin/pkill", ["-x", "Preview"])
