@@ -1,12 +1,13 @@
 import { type KeyboardEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { isComposing, selectionStep } from "../../keys";
+import { ENTER, ESCAPE } from "../../shortcuts";
 import { usePointAt } from "../../usePointAt";
 import { type Action, Actions } from "../Actions";
 import { Back } from "../Back";
 import type { Came, ExtensionAction, OpenedExtension } from "../backend";
 import { Footer } from "../Footer";
-import { ENTER, ESCAPE, isPressed, OPEN_ACTIONS } from "../keys";
+import { isPressed, OPEN_ACTIONS } from "../keys";
 import { placeOfActions } from "../list";
 import { Listbox } from "../Listbox";
 import { NothingFound } from "../NothingFound";

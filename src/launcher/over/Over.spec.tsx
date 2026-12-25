@@ -141,8 +141,8 @@ test("offers no paste of the text alone, which Shift+Enter does not do either", 
   await act(async () => void press({ key: "k", metaKey: true }));
 
   const offered = screen.queryAllByRole("menuitem").map((item) => item.textContent);
-  expect(offered.some((name) => name?.startsWith("貼り付け"))).toBe(true);
-  expect(offered.some((name) => name?.startsWith("文字だけ貼り付け"))).toBe(false);
+  expect(offered.some((name) => name?.startsWith("ペースト"))).toBe(true);
+  expect(offered.some((name) => name?.startsWith("プレーンテキストでペースト"))).toBe(false);
   expect(callsOf("take_clip")).toEqual([]);
 });
 

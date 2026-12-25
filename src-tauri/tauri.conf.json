@@ -37,7 +37,7 @@
         "visible": false,
         "windowEffects": {
           "effects": ["liquidGlassRegular"],
-          "radius": 22
+          "radius": 16
         }
       },
       {
@@ -110,9 +110,24 @@
         "label": "permissions",
         "create": false,
         "url": "permissions.html",
-        "title": "macOS の許可を設定",
+        "title": "macOS の権限を設定",
         "width": 800,
         "height": 408,
+        "visible": false,
+        "focus": false,
+        "resizable": false,
+        "minimizable": false,
+        "maximizable": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      },
+      {
+        "label": "install",
+        "create": false,
+        "url": "install.html",
+        "title": "拡張機能をインストール",
+        "width": 520,
+        "height": 296,
         "visible": false,
         "focus": false,
         "resizable": false,
@@ -125,7 +140,7 @@
         "label": "steps",
         "create": false,
         "url": "steps.html",
-        "title": "Hako の許可",
+        "title": "Hako の権限",
         "width": 440,
         "height": 340,
         "visible": false,
@@ -178,6 +193,20 @@
   },
   "bundle": {
     "active": true,
+    "fileAssociations": [
+      {
+        "ext": ["hakoext"],
+        "contentTypes": ["me.koki.hako.extension"],
+        "name": "Hako の拡張機能",
+        "description": "Hako の拡張機能",
+        "role": "Viewer",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "me.koki.hako.extension",
+          "conformsTo": ["public.data"]
+        }
+      }
+    ],
     "targets": ["app", "dmg"],
     "icon": ["icons/Hako.icon", "icons/icon.icns", "icons/icon.png"],
     "macOS": {

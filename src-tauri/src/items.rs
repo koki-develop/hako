@@ -93,13 +93,15 @@ pub enum Action {
     ForceQuit,
     /// Asks first, on a screen of its own.
     Uninstall,
+    /// The same, for an extension, which is a folder of the user's own.
+    UninstallExtension,
 }
 
 impl Action {
     /// What the user has to give Hako for it.
     pub fn needs(self) -> &'static [Permission] {
         match self {
-            Action::Quit | Action::ForceQuit => &[],
+            Action::Quit | Action::ForceQuit | Action::UninstallExtension => &[],
             Action::Uninstall => &[Permission::ControlFinder],
         }
     }
@@ -975,12 +977,21 @@ mod tests {
             (Action::Quit, "quit"),
             (Action::ForceQuit, "forceQuit"),
             (Action::Uninstall, "uninstall"),
+            (Action::UninstallExtension, "uninstallExtension"),
         ] {
             assert_eq!(serde_json::to_value(action).unwrap(), name);
             assert_eq!(
                 serde_json::from_value::<Action>(name.into()).unwrap(),
                 action
             );
+        }
+    }
+
+    #[test]
+    fn needs_the_finder_for_an_app_alone() {
+        assert_eq!(Action::Uninstall.needs(), [Permission::ControlFinder]);
+        for action in [Action::Quit, Action::ForceQuit, Action::UninstallExtension] {
+            assert!(action.needs().is_empty(), "{action:?}");
         }
     }
 

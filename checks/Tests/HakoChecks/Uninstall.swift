@@ -366,7 +366,7 @@ extension Checks {
 private func askForThePermission(_ hako: Hako) async throws {
     _ = try await showAgain(hako)
     try await openActions(hako, of: "Obsidian") {
-        $0.count == 3 && $0[2].hasPrefix(uninstall) && $0[2].hasSuffix("許可が必要")
+        $0.count == 3 && $0[2].hasPrefix(uninstall) && $0[2].hasSuffix("権限が必要")
     }
     try await Keyboard.press(.down, times: 2)
     try await Keyboard.press(.enter)
@@ -432,7 +432,7 @@ private func openFilesOfOneThatRests(
     return Accessibility.words(in: hako)
 }
 
-private func countInTrash() throws -> Int {
+func countInTrash() throws -> Int {
     let count = try osascript("tell application \"Finder\" to count (items of trash)")
     guard let count = Int(count) else { throw CheckFailure("the Trash has \(count) things") }
     return count

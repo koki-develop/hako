@@ -29,7 +29,7 @@ test.each<[Came | undefined, string | undefined]>([
   [list(), "見つかりません"],
   [{ came: "nothing" }, undefined],
   [{ came: "failed", said: "npm につながりません" }, "npm につながりません"],
-  [{ came: "failed", said: null }, "エラーが起きました"],
+  [{ came: "failed", said: null }, "エラーが発生しました"],
   [{ came: "timedOut" }, "タイムアウトしました"],
 ])("says of %j: %s", (came, said) => {
   expect(saidOf(fresh(came))).toBe(said);

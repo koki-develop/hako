@@ -104,7 +104,7 @@ body,
   box-sizing: border-box;
   height: var(--row-height);
   padding: 0 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   color: CanvasText;
   font-size: 15px;
 }
@@ -184,7 +184,7 @@ body,
   height: 19px;
   padding: 0 5px;
   border: 1px solid color-mix(in srgb, CanvasText var(--key-line), transparent);
-  border-radius: 5px;
+  border-radius: var(--radius-small);
   color: color-mix(in srgb, CanvasText var(--key), transparent);
   font: inherit;
   font-size: 11px;
@@ -264,7 +264,7 @@ body,
    history in light mode and as light as it in dark mode: there the window is darker. */
 @media (prefers-color-scheme: dark) {
   .launcher[data-covered] {
-    border-radius: 16px;
+    border-radius: var(--radius-window);
     background: rgb(0 0 0 / 80%);
   }
 }

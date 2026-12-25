@@ -17,13 +17,14 @@ use std::time::Duration;
 
 use tauri::utils::config::WindowConfig;
 use tauri::{
-    AppHandle, Manager, Webview, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
+    AppHandle, LogicalPosition, LogicalSize, Manager, Webview, WebviewWindow, WebviewWindowBuilder,
+    Window, WindowEvent,
 };
 
 use crate::permissions::steps;
 use crate::{clipboard, displays, launcher, placement, switcher, toast};
 use opening::{Ask, Opening, Openings};
-pub use platform::once_drawn;
+pub use platform::{keep_running, let_go, once_drawn};
 
 /// How long a window waits for its page to draw what it has to show, before it
 /// shows as it is. The first page of a Hako just installed is the slowest there
@@ -127,6 +128,29 @@ fn try_make(app: &AppHandle, label: &str) -> tauri::Result<()> {
     }
     let window = builder.build()?;
     AsRef::<Webview>::as_ref(&window).set_focus()
+}
+
+/// Hides the buttons macOS draws, of a window that has its own to close it. ⌘W still does.
+pub fn hide_buttons(app: &AppHandle, label: &str) {
+    let Some(window) = app.get_webview_window(label) else {
+        return;
+    };
+    if let Err(error) = platform::hide_buttons(&window) {
+        log::error!("failed to hide the buttons of a window: {error}");
+    }
+}
+
+/// Makes the window this tall in points, with its middle where it was.
+pub fn fit(window: &WebviewWindow, height: f64) -> tauri::Result<()> {
+    let scale = window.scale_factor()?;
+    let size = window.inner_size()?.to_logical::<f64>(scale);
+    if size.height == height {
+        return Ok(());
+    }
+    let place = window.outer_position()?.to_logical::<f64>(scale);
+    window.set_size(LogicalSize::new(size.width, height))?;
+    let y = place.y - ((height - size.height) / 2.0).round();
+    window.set_position(LogicalPosition::new(place.x, y))
 }
 
 /// Brings the window forward when it is open.

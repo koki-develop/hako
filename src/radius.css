@@ -1,0 +1,19 @@
+/* How round a corner is goes by what a part is for, and not by its size. A part whose edge lies on
+   a line or on the next part has no round corner there. */
+:root {
+  /* What is small, such as a key or code in a line of text, and a picture shown whole. */
+  --radius-small: 4px;
+  /* What is pressed, chosen or typed in: a button, a row, a field. */
+  --radius-control: 6px;
+  /* What frames a part of a page. */
+  --radius-frame: 8px;
+  /* What floats over a page: a menu, a dialog. Rows that lie 6px inside follow its corners. */
+  --radius-float: 12px;
+  /* A window of glass, which gets the same corners from `src-tauri/tauri.conf.json`. */
+  --radius-window: 16px;
+  /* A shape of its own, for a switch, a dot of a state or a radio button, and not for what is only
+     to look softer. */
+  --radius-pill: 999px;
+  /* The share of its side that macOS rounds of the icon of an app. */
+  --radius-icon: 23%;
+}
