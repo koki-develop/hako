@@ -230,6 +230,44 @@ pub fn ask_by_reading() {
     platform::read_any();
 }
 
+/// Not for merge: reads what is copied again and again, to count how often the
+/// process that reads does not read it whole.
+pub fn storm_if_asked() {
+    if !std::env::args().any(|argument| argument == "--probe-storm") {
+        return;
+    }
+    let executable = std::env::current_exe().expect("Hako has an executable");
+    for _ in 0..6 {
+        let executable = executable.clone();
+        std::thread::spawn(move || {
+            let mut times = 0;
+            loop {
+                let count = platform::count();
+                let mut process = recorder::this_executable(&executable, count)
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .expect("it starts");
+                let received = message::receive(process.stdout.take().expect("it has a pipe"));
+                let status = process.wait();
+                times += 1;
+                let whole = matches!(received.end, Some(message::End::Whole));
+                if !whole && !matches!(received.end, Some(message::End::Replaced)) {
+                    log::info!(
+                        "probe: storm bad at {} count {count} {:?} {status:?} {:?}",
+                        crate::usage::now(),
+                        received.end,
+                        received.notes
+                    );
+                }
+                if times % 50 == 0 {
+                    log::info!("probe: storm 50 more");
+                }
+            }
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
