@@ -57,6 +57,12 @@ fn kept_told(ids: &[&str], text: &str) -> String {
     .to_string()
 }
 
+fn said(id: &str, text: &str) -> String {
+    json!({"type": "user", "uuid": id, "timestamp": "t", "origin": {"kind": "human"},
+        "message": {"content": text}})
+    .to_string()
+}
+
 fn waited(text: &str) -> String {
     json!({"type": "queue-operation", "operation": "enqueue", "content": text}).to_string()
 }
@@ -155,6 +161,16 @@ fn shows_what_a_bot_is_told_the_same_while_it_works_and_after_hako_was_opened_ag
     live.take(&echo.to_string());
     assert_eq!(live.tell("2", None, &two), []);
     live.take(&answer("b"));
+    let compacted = [
+        json!({"type": "system", "subtype": "compact_boundary",
+            "compactMetadata": {"trigger": "auto", "duration_ms": 1}}),
+        json!({"type": "user", "uuid": "c", "isSynthetic": true, "isCompactSummary": true,
+            "message": {"content": "Summary:\na"}}),
+    ]
+    .map(|line| line.to_string());
+    for line in &compacted {
+        live.take(line);
+    }
     live.tell("3", None, &two);
     live.tell("4", None, &three);
 
@@ -166,6 +182,8 @@ fn shows_what_a_bot_is_told_the_same_while_it_works_and_after_hako_was_opened_ag
         answer("a"),
         absorbed.to_string(),
         answer("b"),
+        compacted[0].clone(),
+        compacted[1].clone(),
         waited(&two),
         waited(&three),
         kept_told(&["3", "4"], &format!("{two}\n{three}")),
@@ -176,6 +194,7 @@ fn shows_what_a_bot_is_told_the_same_while_it_works_and_after_hako_was_opened_ag
         ("a", "a"),
         ("2/0", "w2 Done"),
         ("b", "b"),
+        ("c", "compacted Some(1)"),
         ("3/0", "w2 Done"),
         ("4/0", "w2 Done"),
     ];
@@ -202,22 +221,27 @@ fn what_a_bot_is_told_is_above_what_it_reads_after_that() {
         panic!("{changes:?}");
     };
     assert_eq!(before.as_deref(), Some("u1"));
-    let said = |id: &str, text: &str| {
-        json!({"type": "user", "uuid": id, "timestamp": "t", "origin": {"kind": "human"},
-            "message": {"content": text}})
-        .to_string()
-    };
     talk.take(&said("u1", "一"));
     talk.tell("2", None, &report(2, DONE, "x"));
     talk.take(&said("u2", "二"));
     talk.tell("3", None, &report(3, DONE, "x"));
-    let shown = ["a", "w1 Done", "> 一", "w2 Done", "> 二", "w3 Done"];
+    // In the middle of an answer it comes with what was said around it.
+    for line in [
+        said("u3", "三"),
+        kept_told(&["4"], &report(4, DONE, "x")),
+        said("u4", "四"),
+    ] {
+        talk.take(&line);
+    }
+    let shown = [
+        "a", "w1 Done", "> 一", "w2 Done", "> 二", "w3 Done", "> 三", "w4 Done", "> 四",
+    ];
     assert_eq!(words(&talk.items), shown);
 }
 
 #[test]
 fn a_worker_changes_nothing_of_what_the_user_can_do_about_a_trouble() {
-    for error in ["authentication_failed", "rate_limit"] {
+    for error in ["authentication_failed", "rate_limit", "server_error"] {
         let mut talk = Conversation::default();
         talk.say("u1", &["一".into()]);
         talk.tell("0", None, &report(1, DONE, "x"));
@@ -241,4 +265,24 @@ fn a_worker_changes_nothing_of_what_the_user_can_do_about_a_trouble() {
             assert_eq!(shown.len(), 6);
         }
     }
+}
+
+/// What the Bot did itself shows that it read what the user said.
+#[test]
+fn what_the_bot_did_with_a_worker_is_not_done_again_once_the_user_signed_in() {
+    let task = json!({"title": "a", "folder": "/a", "prompt": "直して"});
+    let started = "w1 was started. Its reply comes to you as a message after your turn.";
+    let mut talk = Conversation::default();
+    talk.take(&said("u1", "一"));
+    talk.take(&called("a", "start_worker", &task));
+    talk.take(&gave("a", started, false));
+    talk.take(&trouble("e", "authentication_failed"));
+    assert_eq!(talk.unread(), None);
+    // It goes on after that, without a word.
+    talk.tell("1", None, &report(1, DONE, "x"));
+    talk.take(&called("b", "stop_worker", &json!({"worker": "w1"})));
+    talk.take(&gave("b", "w1 was stopped.", false));
+    assert_eq!(talk.trouble(), None);
+    let shown = ["> 一", "w1 Started", "w1 Done", "w1 Finished"];
+    assert_eq!(words(&talk.items), shown);
 }

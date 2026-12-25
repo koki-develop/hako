@@ -1249,6 +1249,7 @@ fn shows_what_a_bot_is_told_of_its_workers_when_it_gets_to_it() {
     assert_eq!(shown(), [row("t2/0"), row("t4/0")]);
     // It is the answer of the Bot that is new.
     assert!(!hako.the_row().unread);
+    assert_eq!(hako.notices(), Vec::<String>::new());
 
     // The next Claude Code gets none of it.
     tells("t3");

@@ -91,9 +91,16 @@ impl What {
         )
     }
 
-    /// Whether it can come at any time, and is no answer to what is above it.
+    /// Whether it can come at any time, and is no answer to what is above it. What the Bot
+    /// did with a worker is one.
     fn is_aside(&self) -> bool {
-        matches!(self, What::Worker { .. })
+        matches!(
+            self,
+            What::Worker {
+                did: Did::Done | Did::Failed | Did::NotAllowed,
+                ..
+            }
+        )
     }
 }
 
@@ -1067,7 +1074,7 @@ impl Conversation {
         }
     }
 
-    /// Where the last item before `end` is that is not of the workers.
+    /// Where the last item before `end` is that is not from a worker.
     fn last_before(&self, end: usize) -> Option<usize> {
         self.items[..end]
             .iter()

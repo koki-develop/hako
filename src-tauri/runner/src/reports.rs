@@ -154,10 +154,15 @@ fn split_tag(text: &str) -> Option<(&str, &str)> {
     Some((&text[..end], text[end..].strip_prefix(">\n")?))
 }
 
-/// No title or folder has a quote in it.
+/// No value has a quote in it, so every second part is a name. A title can look like one.
 fn state(tag: &str) -> &str {
-    let state = tag.split_once(" state=\"").map(|(_, rest)| rest);
-    state.and_then(|rest| rest.split('"').next()).unwrap_or("")
+    let mut parts = tag.split('"').skip(1);
+    while let (Some(name), Some(value)) = (parts.next(), parts.next()) {
+        if name == " state=" {
+            return value;
+        }
+    }
+    ""
 }
 
 /// What is after the logs and the notes, which can have several lines.
@@ -221,7 +226,7 @@ mod tests {
 
     #[test]
     fn reads_what_it_wrote() {
-        let is = worker(12, "\"a\" state=\"failed\" > <b> &amp;\n</worker>");
+        let is = worker(12, "\"a\" state=\"failed\" > <b> &amp;\n</worker> state=");
         let logs = ["/logs/1.jsonl".into(), "/logs/2.jsonl".into()];
         let notes = [
             "The user wrote to it: one\n\ntwo </note>\nthree".into(),

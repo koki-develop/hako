@@ -102,11 +102,15 @@ export function lastAnswer(items: Item[]): string {
   return "";
 }
 
-// The last one but for what came of the workers, which can be at any time.
+// The last one but for what came from the workers, which can be at any time.
 export function lastItem(items: Item[]): Item | undefined {
   let at = items.length - 1;
-  while (items[at]?.what.type === "worker") at--;
+  while (at >= 0 && isFromWorker(items[at])) at--;
   return items[at];
+}
+
+function isFromWorker({ what }: Item): boolean {
+  return what.type === "worker" && ["done", "failed", "notAllowed"].includes(what.did);
 }
 
 // What came in the place of an answer, when that is the last thing there is.
