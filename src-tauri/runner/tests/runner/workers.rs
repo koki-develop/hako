@@ -614,10 +614,7 @@ fn tells_the_bot_that_a_hook_kept_from_a_worker_what_it_said() {
         text.contains("state=\"message blocked by a hook of the user\""),
         "{text}"
     );
-    assert!(
-        text.contains("did not read this of yours: do it") && wakes,
-        "{text}"
-    );
+    assert!(text.contains("did not get to it.") && wakes, "{text}");
     assert!(text.ends_with("\nwhy\n</worker>"), "{text}");
     assert!(!text.contains("SECRET"), "{text}");
 }
@@ -682,6 +679,37 @@ fn tells_the_bot_nothing_of_what_a_hook_gave_back_also_when_the_worker_ends_then
         text.contains("w1 was stopped.") && !text.contains("SECRET"),
         "{text}"
     );
+
+    // It does not say yet which text that was.
+    let ends = format!(
+        r#"{HOOKS}; hears; answers done
+        reads; state running; blocks "it has SECRET"; exit 1"#
+    );
+    let host = Hako::with(&[("a", &ends)], &format!("answers ok; {LISTENS}"));
+    assert!(host.letter().0.contains("done"));
+    host.say_to("bot/w1", "u2", "SECRET one");
+    let (text, _) = host.letter();
+    assert!(
+        text.contains("state=\"cut off\"") && !text.contains("SECRET"),
+        "{text}"
+    );
+}
+
+/// It was to hear that a command is done, and has more to do.
+#[test]
+fn does_not_say_that_a_worker_stopped_that_goes_on_without_what_a_hook_kept() {
+    let host = Hako::with(
+        &[(
+            "a",
+            &format!("{HOOKS}; hears; blocks why; answers more; stay"),
+        )],
+        &format!("answers ok; {LISTENS}"),
+    );
+    let (text, _) = host.letter();
+    assert!(
+        text.contains("state=\"done\"") && text.contains("more"),
+        "{text}"
+    );
 }
 
 /// The reason can be that of what the user said.
@@ -701,7 +729,7 @@ fn tells_the_bot_no_reason_when_a_hook_kept_its_text_and_one_of_the_user() {
     host.line("bot/w1", "running");
     host.say_to("bot/w1", "u2", "SECRET one");
     let (text, _) = host.letter();
-    assert!(text.contains("did not read this of yours: do it"), "{text}");
+    assert!(text.contains("did not get to it."), "{text}");
     assert!(!text.contains("SECRET") && !text.contains("why"), "{text}");
     // It went on with something else.
     let (text, _) = host.letter();

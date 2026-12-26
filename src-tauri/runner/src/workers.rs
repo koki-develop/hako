@@ -131,13 +131,6 @@ struct Words {
     read: bool,
 }
 
-impl Words {
-    /// What the Bot is told of what it said and the worker did not read.
-    fn unread(&self) -> String {
-        format!("It did not read this of yours: {}", self.text)
-    }
-}
-
 struct Reply {
     worker: u64,
     /// The ID of the question that the worker waits with, if this tells of one.
@@ -901,7 +894,8 @@ impl Team {
         };
         let is_held = held.is_some();
         if let Some(held) = held {
-            self.held(at, &held);
+            let goes_on = !matches!(news, News::Says(Says::Answered(Answered::Not(..))));
+            self.held(at, &held, goes_on);
         }
         let hand = &mut self.workers[at];
         match news {
@@ -990,21 +984,23 @@ impl Team {
 
     /// A hook of the user held something back from a worker. What the user said to it goes
     /// back to them, and nothing of that is for the Bot, nor the reason, which can quote it.
-    /// The Bot is to know when what it said was not read, or when nothing more comes.
-    fn held(&mut self, at: usize, held: &Held) {
+    /// The Bot is to know when what it said was not read, or when nothing more comes. It is
+    /// not told which words those were: the same hook would keep that from it too.
+    fn held(&mut self, at: usize, held: &Held, goes_on: bool) {
         let hand = &mut self.workers[at];
         let is_it = |words: &mut Words| held.texts.contains(&words.id);
-        let unread: Vec<_> = hand.begun.extract_if(.., is_it).collect();
+        let unread = hand.begun.extract_if(.., is_it).count() > 0;
         let own = hand.said.extract_if(.., is_it).count() > 0;
-        if own && unread.is_empty() {
+        // Or it was not told that a command is done, and goes on without that.
+        if !unread && (own || goes_on) {
             return;
         }
         hand.owes = hand.said.iter().any(|words| words.of_bot);
-        let (state, notes) = if held.kept || unread.is_empty() {
+        let (state, notes) = if held.kept || !unread {
             (HALTED, Vec::new())
         } else {
-            let unread = unread.iter().map(Words::unread);
-            (BLOCKED, unread.collect())
+            let unread = "What you said to it last did not get to it.";
+            (BLOCKED, vec![unread.to_string()])
         };
         let why = if own {
             String::new()
@@ -1138,7 +1134,7 @@ impl Team {
         }
         for words in hand.said.drain(..) {
             notes.push(if words.of_bot {
-                words.unread()
+                format!("It did not read this of yours: {}", words.text)
             } else {
                 format!("The user wrote to it: {}", words.text)
             });
@@ -1222,14 +1218,10 @@ impl Team {
 }
 
 impl Hand {
-    /// It ends, and what a hook of the user just held back goes back to the user. The Bot
-    /// hears of what it said itself with the rest.
+    /// It ends, and what a hook of the user just held back goes back to the user.
     fn take_out_held(&mut self) {
         if let Some(held) = self.hooks.end() {
-            let is_it = |words: &Words| held.texts.contains(&words.id);
-            self.said.retain(|words| !is_it(words));
-            self.said
-                .extend(self.begun.extract_if(.., |words| is_it(words)));
+            self.said.retain(|words| !held.texts.contains(&words.id));
         }
     }
 

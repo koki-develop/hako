@@ -1896,7 +1896,7 @@ button.line {
 }
 
 /* It is about what is in the box, not about what waits. */
-.queue + .held {
+.queue + div > .held {
   border-top: 1px solid var(--line);
 }
 

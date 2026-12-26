@@ -179,6 +179,19 @@ fn gives_back_what_a_hook_kept_also_when_the_answer_or_claude_code_ends_then() {
     }
 }
 
+#[test]
+fn gives_back_what_a_hook_kept_when_claude_code_ends_before_it_says_what_that_was() {
+    let (hako, hear) = running();
+    hako.say("a");
+    let (said, _) = hako.sent();
+    hako.state(&hear, "running", "s");
+    hako.line(&hear, &began(&said));
+    hako.line(&hear, &blocks("だめ"));
+    hako.happens(&hear, ENDED);
+    assert_eq!(hako.back().unwrap().1, "a");
+    assert_eq!(hako.items(), []);
+}
+
 /// Claude Code left a command running, and Claude was to hear that it is done.
 #[test]
 fn says_in_the_conversation_that_a_hook_kept_what_nobody_said() {

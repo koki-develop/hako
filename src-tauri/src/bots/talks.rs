@@ -1313,6 +1313,10 @@ impl Talks {
         let held = talk.held.iter().map(|held| (held.id(bot), sees(bot)));
         // It goes back to the conversation with the worker.
         let of_each = workers.iter().filter_map(|(id, _, talk)| {
+            // One that is stopped is not in the list any more.
+            if talk.is_over() {
+                return None;
+            }
             let held = talk.held.as_ref()?;
             Some((held.id(id), sees(id)))
         });

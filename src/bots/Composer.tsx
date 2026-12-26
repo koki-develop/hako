@@ -178,10 +178,7 @@ export function Composer({
   // selected.
   const onPress = (event: MouseEvent) => {
     const target = event.target as Element;
-    if (
-      place.current!.contains(target) ||
-      target.closest("button, li, dialog, [role=status], [role=menu]")
-    )
+    if (place.current!.contains(target) || target.closest("button, li, dialog, .held, [role=menu]"))
       return;
     event.preventDefault();
     editor.current!.focus();

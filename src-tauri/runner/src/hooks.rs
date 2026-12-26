@@ -40,6 +40,8 @@ pub struct Held {
 /// Follows the lines of one Claude Code.
 #[derive(Default)]
 pub struct Hooks {
+    /// The IDs of what it got to since the last answer ended.
+    began: Vec<String>,
     /// The IDs of what it was done with, and the notices, since Claude last went on.
     done: Vec<String>,
     notices: Vec<Notice>,
@@ -51,6 +53,7 @@ impl Hooks {
     pub fn take(&mut self, says: &Says) -> Option<Held> {
         match says {
             Says::Hook(notice) => self.notices.push(notice.clone()),
+            Says::Began(id) => self.began.push(id.clone()),
             Says::Done(id) => self.done.push(id.clone()),
             Says::Writes(None)
             | Says::Wrote(None, _)
@@ -58,7 +61,10 @@ impl Hooks {
             | Says::MakesWay
             | Says::Is(_)
             | Says::Has { .. } => {
-                let mut held = self.end();
+                if matches!(says, Says::Answered(_) | Says::MakesWay) {
+                    self.began.clear();
+                }
+                let mut held = self.resolve();
                 if let (Some(held), Says::Answered(Answered::Not(_, said))) = (&mut held, says) {
                     held.texts.clone_from(said);
                 }
@@ -69,8 +75,18 @@ impl Hooks {
         None
     }
 
-    /// What was held back, when there is nothing more to come of this Claude Code.
+    /// What was held back, when there is nothing more to come of this Claude Code. It can
+    /// end before it says which texts that was, and then it is all that it got to.
     pub fn end(&mut self) -> Option<Held> {
+        let began = mem::take(&mut self.began);
+        let mut held = self.resolve()?;
+        if held.texts.is_empty() {
+            held.texts = began;
+        }
+        Some(held)
+    }
+
+    fn resolve(&mut self) -> Option<Held> {
         let done = mem::take(&mut self.done);
         let notices = mem::take(&mut self.notices);
         let first = notices.first()?.clone();
