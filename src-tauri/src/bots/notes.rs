@@ -313,8 +313,8 @@ mod tests {
         carry_over(&from, &to).unwrap();
         assert_eq!(seen(&to), []);
 
-        for (file, text) in [("a.md", "1"), ("b.md", "2"), ("x/c.md", "3")] {
-            write(&from, file, text, 9);
+        for (file, text, days) in [("a.md", "1", 9), ("b.md", "2", 9), ("x/c.md", "3", 10)] {
+            write(&from, file, text, days);
         }
         for file in ["MEMORY.md", "Memory.md", "a.txt"] {
             write(&from, file, "- [a](a.md)", 0);
@@ -333,7 +333,7 @@ mod tests {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
             (now.as_millis() as u64 - note.at) / 86_400_000
         };
-        assert_eq!(notes.iter().map(days).collect::<Vec<_>>(), [3, 9, 9]);
+        assert_eq!(notes.iter().map(days).collect::<Vec<_>>(), [3, 9, 10]);
         // What it was copied from stays, and nothing half written is left.
         assert_eq!(fs::read_to_string(from.join("a.md")).unwrap(), "1");
         assert_eq!(fs::read_dir(&to).unwrap().count(), 3);
