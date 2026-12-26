@@ -244,6 +244,9 @@ pub fn end(app: &AppHandle) {
     if let Some(notices) = state.notices.get() {
         notices.end();
     }
+    if let Some(talks) = app.state::<State>().talks.get() {
+        talks.end();
+    }
 }
 
 /// Hako started. The conversations are to last while it does so once a year, and what broke
@@ -414,13 +417,6 @@ pub async fn set_up_bot(app: AppHandle, id: String, changes: Changes) -> Result<
     row.map_err(|error| record(format!("failed to change something about a Bot: {error}")))
 }
 
-/// Deletes what a Bot remembers in the file with this name.
-#[tauri::command]
-pub async fn forget_memory(app: AppHandle, id: String, file: String) -> Result<(), String> {
-    let forgot = talks(&app)?.forget(&id, &file);
-    forgot.map_err(|error| record(format!("failed to have a Bot forget something: {error}")))
-}
-
 /// Deletes a Bot. It is gone for the page at once, and the rest takes some seconds.
 #[tauri::command]
 pub async fn delete_bot(app: AppHandle, id: String) -> Result<(), String> {
@@ -483,6 +479,39 @@ pub async fn answer_bot(
     Ok(())
 }
 
+/// Keeps what the user filled in so far for an MCP server, as long as it asks.
+#[tauri::command]
+pub async fn keep_filled(
+    app: AppHandle,
+    id: String,
+    question: String,
+    filled: serde_json::Value,
+) -> Result<(), String> {
+    talks(&app)?.fill(&id, &question, &filled);
+    Ok(())
+}
+
+/// Opens the page that an MCP server asks the user to open.
+#[tauri::command]
+pub async fn open_page_of_question(
+    app: AppHandle,
+    id: String,
+    question: String,
+) -> Result<(), String> {
+    let talks = talks(&app)?;
+    // It can be over since.
+    let Some(page) = talks.page(&id, &question) else {
+        return Ok(());
+    };
+    // The error has the address in it, which is not for the record.
+    if system::open_address(&page).is_err() {
+        let error = "macOS could not open the page of an MCP server";
+        return Err(record(error.into()));
+    }
+    talks.opened(&id, &question);
+    Ok(())
+}
+
 /// What came out of a step in the conversation, none when there is nothing to show.
 #[tauri::command]
 pub async fn output_of_step(
@@ -514,7 +543,13 @@ pub async fn keep_draft(
     draft: Option<Vec<Part>>,
     took: Option<u64>,
 ) -> Result<(), String> {
-    talks(&app)?.write_draft(&id, draft.unwrap_or_default(), took);
+    let talks = talks(&app)?;
+    let draft = draft.unwrap_or_default();
+    let is_empty = draft.is_empty();
+    talks.write_draft(&id, draft, took);
+    if is_empty {
+        talks.is_empty(&id);
+    }
     Ok(())
 }
 

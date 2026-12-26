@@ -65,7 +65,7 @@ pub struct Back {
 
 impl Waiting {
     /// With what was said before Hako was opened again, as it is after a Claude Code ended.
-    pub fn held(queue: Vec<Text>) -> Waiting {
+    pub fn left_over(queue: Vec<Text>) -> Waiting {
         Waiting {
             queue,
             held: true,
@@ -180,6 +180,13 @@ impl Waiting {
     /// What is in the conversation, and Claude Code did not begin to read.
     pub fn shown(&self) -> impl Iterator<Item = &Text> {
         self.left.iter().chain(&self.shown)
+    }
+
+    /// A hook of the user kept these from Claude, which began to read them. The ones of the
+    /// user come back.
+    pub fn held(&mut self, ids: &[String]) -> Back {
+        let is_it = |text: &mut Text| ids.contains(&text.id);
+        joined(self.begun.extract_if(.., is_it).collect())
     }
 
     /// Hako Bots ended.
@@ -571,6 +578,18 @@ mod tests {
         let mut waiting = self::waiting(&["a", "b"]);
         waiting.ended();
         assert_eq!(ids(&give(&mut waiting)), ["a", "b"]);
+    }
+
+    #[test]
+    fn what_a_hook_kept_from_claude_comes_back() {
+        let mut waiting = waiting(&["a", "b", "c"]);
+        for id in ["a", "b", "c"] {
+            waiting.began(id);
+        }
+        let ids = ["c", "a", "of a worker"].map(String::from);
+        assert_eq!(waiting.held(&ids), got("a\nc", &["a", "c"]));
+        assert_eq!(waiting.held(&ids), Back::default());
+        assert!(waiting.at_work_on("b").is_some());
     }
 
     #[test]

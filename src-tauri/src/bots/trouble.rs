@@ -39,6 +39,8 @@ pub struct Error {
     pub message: String,
 }
 
+const HALTED: &str = "Claude Code の hook が処理を停止しました。";
+
 const AGAIN: Option<&str> = Some("再試行");
 const GO_ON: Option<&str> = Some("再開");
 const SIGN_IN: Option<&str> = Some("サインイン");
@@ -167,6 +169,28 @@ impl Trouble {
         }
     }
 
+    /// A hook of the user kept something from Claude that the user did not write, or cannot
+    /// get back.
+    pub fn blocked(whys: &[String]) -> Trouble {
+        Trouble {
+            says: "Claude Code の hook がメッセージをブロックしました。",
+            short: "ブロックされました。",
+            why: said(whys.join("\n")),
+            ..Trouble::default()
+        }
+    }
+
+    /// A hook of the user stopped the Bot in the middle of what it did, or before it
+    /// answered.
+    pub fn halted(whys: &[String]) -> Trouble {
+        Trouble {
+            says: HALTED,
+            short: "処理が停止しました。",
+            why: said(whys.join("\n")),
+            ..Trouble::default()
+        }
+    }
+
     fn used_up() -> Trouble {
         Trouble {
             says: "Claude のプランの上限に達しました。",
@@ -178,6 +202,11 @@ impl Trouble {
     /// Whether the Bot was at something, which it does not go on with by itself.
     pub fn is_in_the_middle(&self) -> bool {
         self.goes_on == GO_ON
+    }
+
+    /// Whether a hook of the user stopped the Bot.
+    pub fn is_halt(&self) -> bool {
+        self.says == HALTED
     }
 
     /// Whether the user has to sign in to Claude, before what they said gets there.

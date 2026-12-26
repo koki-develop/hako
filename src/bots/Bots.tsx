@@ -94,9 +94,8 @@ export function Bots() {
             ref={box}
             row={setup.row}
             task={setup.task}
-            memories={setup.memories}
+            notes={setup.notes}
             onSave={(changes) => bots.onSetUp(setup.row.id, changes)}
-            onForget={(file) => void bots.onForget(setup.row.id, file)}
             onClose={bots.onBack}
           />
         )}

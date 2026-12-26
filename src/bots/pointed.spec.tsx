@@ -68,13 +68,14 @@ const runs: Runs = {
 const allows: Question = {
   id: "w",
   item: null,
+  filled: null,
   sentence: "許可しますか？",
   description: null,
   shown: { type: "code", text: "ls" },
 };
 const asks = (shown: Question["shown"]): State => ({
   type: "asks",
-  value: { id: "q", item: null, sentence: "進めますか？", description: null, shown },
+  value: { id: "q", item: null, filled: null, sentence: "進めますか？", description: null, shown },
 });
 
 /** The style sheet, with an attribute in the place of the pointer: jsdom has none. */
@@ -116,12 +117,14 @@ beforeEach(() => {
     }
     if (command === "open_bot") {
       const title = id === worker.id ? worker.title : null;
-      const value = { title, items, writing: "", compacting: null, state, queue, runs };
+      const value = { title, items, writing: "", compacting: null, state, queue, held: null, runs };
       const known = [{ number: 1, worker: "a/9", title: "調べた", worked: 1000 }];
       tell({ bot: id, type: "opened", value: { ...value, asking, known } });
     }
     if (command === "setup_of_bot") {
-      return { task: "", memories: [{ file: "a.md", about: "短く", text: "短く。", at: 0 }] };
+      const [when, source] = [null, "https://a.example/b"];
+      const note = { file: "a.md", about: "短く", when, source, text: "短く。", at: 0 };
+      return { task: "", notes: [note] };
     }
     return [];
   });
@@ -227,6 +230,14 @@ test.each<{
     act: async () => {
       await choose("設定");
       fireEvent.change(screen.getByRole("textbox", { name: "名前" }), { target: { value: "x" } });
+    },
+  },
+  {
+    has: "検索を消去",
+    act: async () => {
+      await choose("設定");
+      await press(/^短く/);
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: "短" } });
     },
   },
   { has: "キャンセル", act: () => choose("削除…") },

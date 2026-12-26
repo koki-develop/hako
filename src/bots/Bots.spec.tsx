@@ -5,13 +5,15 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import { named } from "./asks";
 import type {
+  Became,
   Did,
   Begin,
   Change,
   Changes,
   Command,
+  Field,
   Item,
-  Memory,
+  Note,
   News,
   OfBot,
   Output,
@@ -23,6 +25,7 @@ import type {
   Tool,
   Trouble,
   Waiting,
+  Wanted,
   What,
   WorkerAsks,
   WorkerRow,
@@ -77,10 +80,12 @@ let takes: boolean | Promise<boolean>;
 // What the Bots are to do, and whether changes to them are kept.
 let tasks: Record<string, string>;
 let keeps: boolean;
-let memories: Memory[];
+let notes: Note[];
 // When what there is to change is there.
 let answers: Promise<void> | undefined;
 let opens: Promise<void> | undefined;
+// Whether macOS has a browser that opens a page.
+let opensPage: boolean;
 let earlier: Item[][];
 let news: Channel<News>;
 // What Rust finds for what is typed after a slash, and when.
@@ -105,9 +110,10 @@ beforeEach(() => {
   takes = true;
   tasks = { b: "短く。" };
   keeps = true;
-  memories = [];
+  notes = [];
   answers = undefined;
   opens = undefined;
+  opensPage = true;
   outputs = {};
   earlier = [];
   commands = () => [];
@@ -137,6 +143,7 @@ beforeEach(() => {
       return opens ? opens.then(tells) : tells();
     }
     if (command === "say_to_bot") return takes;
+    if (command === "open_page_of_question" && !opensPage) throw new Error("no browser");
     if (command === "commands_of_bot") {
       const { typed, first } = args as { typed: string; first: boolean };
       return commands(typed, first);
@@ -148,10 +155,9 @@ beforeEach(() => {
       return name === "\u200b" ? null : row("c", name, { mark });
     }
     if (command === "setup_of_bot") {
-      const setup = { task: tasks[id] ?? "", memories };
+      const setup = { task: tasks[id] ?? "", notes };
       return answers ? answers.then(() => setup) : setup;
     }
-    if (command === "forget_memory" && !keeps) throw new Error("no permission");
     if (command === "set_up_bot") {
       if (!keeps) throw new Error("no room");
       const { name = "", mark } = (args as { changes: Changes }).changes;
@@ -174,6 +180,7 @@ function tell(bot: string, type: "opened", items: Item[]) {
       compacting: null,
       state: states[bot] ?? { type: "idle" },
       queue: [],
+      held: null,
       runs: begins,
       asking: [],
       known: [],
@@ -490,6 +497,19 @@ test("a press beside the text gives the box the keyboard", async () => {
   expect(document.activeElement).toBe(box());
 });
 
+test("says above the box why a hook held back what is in it again", async () => {
+  await start();
+  const says = () => document.querySelector(".composer [role=status]")?.textContent;
+  expect(says()).toBe("");
+  await act(async () => news.onmessage({ bot: "a", type: "held", value: ["だめ", "ほか"] }));
+  await returns("a", 1, "一");
+  expect(says()).toBe("Claude Code の hook がメッセージをブロックしました。だめほか");
+  // The reasons can be selected, which a press does.
+  expect(fireEvent.mouseDown(screen.getByText("ほか"))).toBe(true);
+  await act(async () => news.onmessage({ bot: "a", type: "held", value: null }));
+  expect(says()).toBe("");
+});
+
 test("a press on empty space leaves the keyboard where the user writes", async () => {
   begin.rows = [row("a", "Hako", { expanded: true }), row("b", "ghasec")];
   kept.a = [answer("a1", "一つ目")];
@@ -511,11 +531,11 @@ test("a press on empty space leaves the keyboard where the user writes", async (
   expect(fireEvent.mouseDown(nameField())).toBe(true);
 });
 
-test("so does one in the setup of a Bot, but for the text of what it remembers", async () => {
-  memories = [memory("a.md", "一")];
+test("so does one in the setup of a Bot, but for the text of its notes", async () => {
+  notes = [note("a.md", "一")];
   await start();
   await menuOf(/^ghasec$/, "設定");
-  for (const space of [document.querySelector(".setup")!, screen.getByText("メモリー")]) {
+  for (const space of [document.querySelector(".setup")!, screen.getByText("メモ")]) {
     expect(fireEvent.mouseDown(space)).toBe(false);
   }
   fireEvent.click(screen.getByRole("button", { name: "一 2025/12/24" }));
@@ -1104,6 +1124,7 @@ test("tells Rust whether the user looks at it", async () => {
 const command: Question = {
   id: "q1",
   item: null,
+  filled: null,
   sentence: "このコマンドの実行を許可しますか？",
   description: "push する",
   shown: { type: "code", text: "git push\nls" },
@@ -1111,6 +1132,7 @@ const command: Question = {
 const plan: Question = {
   id: "q2",
   item: null,
+  filled: null,
   sentence: "この計画で進めますか？",
   description: null,
   shown: { type: "plan", text: "# 計画\n\n1. 読む\n\n```sh\nls\n```" },
@@ -1317,6 +1339,7 @@ test("says why the conversation is not shorter, and that it was cleared", async 
 const choices: Question = {
   id: "q3",
   item: "asked",
+  filled: null,
   sentence: "色は？",
   description: null,
   shown: {
@@ -1704,7 +1727,7 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   await menuOf(/ghasec停止中/, "削除…");
   expect(dialog()!.textContent).toContain("「ghasec」を削除しますか？");
   expect(dialog()!.textContent).toContain(
-    "会話とメモリーが削除されます。\nこの操作は取り消せません。\n実行中のワーカーも停止します。",
+    "会話とメモが削除されます。\nこの操作は取り消せません。\n実行中のワーカーも停止します。",
   );
   // Return is for no button, and Escape does not stop the Bot too.
   expect(document.activeElement).toBe(dialog());
@@ -2003,95 +2026,176 @@ test("a notice closes the setup of a Bot, and so does deleting that one", async 
   expect(box("ghasec")).toBeTruthy();
 });
 
-const memory = (file: string, about: string, at = new Date(2025, 11, 24).getTime()): Memory => ({
+const note = (file: string, about: string, more: Partial<Note> = {}): Note => ({
   file,
   about,
+  when: null,
+  source: null,
   text: `${about}。\n\n**Why:** 遅い  \n**How to apply:** 足さない\n使わない\n\n- 一\n  二`,
-  at,
+  at: new Date(2025, 11, 24).getTime(),
+  ...more,
 });
-const remembered = () => {
-  const list = within(screen.getByRole("region", { name: "メモリー" }));
+const noted = () => {
+  const list = within(screen.getByRole("region", { name: "メモ" }));
   return list.queryAllByRole("button", { expanded: false }).map(({ textContent }) => textContent);
 };
+const search = () => screen.getByRole<HTMLInputElement>("searchbox", { name: "メモを検索" });
 
-test("shows what a Bot remembers, and opens each on its own", async () => {
-  memories = [memory("a.md", "短く書く"), memory("b.md", "b.md")];
+test("shows what a Bot noted down, and opens each on its own", async () => {
+  notes = [note("a.md", "短く書く"), note("b.md", "b.md")];
   await start();
   await menuOf(/^ghasec$/, "設定");
-  expect(screen.getByRole("region", { name: "メモリー" })).toBeTruthy();
-  expect(remembered()).toEqual(["短く書く 2025/12/24", "b.md 2025/12/24"]);
+  expect(noted()).toEqual(["短く書く 2025/12/24", "b.md 2025/12/24"]);
   const first = screen.getByRole("button", { name: "短く書く 2025/12/24" });
   fireEvent.click(first);
   expect(first.getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByText("Why:").tagName).toBe("STRONG");
   // Each line is on one of its own, as in the file.
-  const shown = [...document.querySelectorAll(".memories .answer :is(p, li)")];
+  const shown = [...document.querySelectorAll(".notes .answer :is(p, li)")];
   expect(shown.map((it) => it.querySelectorAll("br").length)).toEqual([0, 2, 1]);
-  expect(remembered()).toEqual(["b.md 2025/12/24"]);
+  expect(document.querySelector(".notes dl")).toBeNull();
+  expect(noted()).toEqual(["b.md 2025/12/24"]);
   fireEvent.click(first);
   expect(screen.queryByText("Why:")).toBeNull();
-  expect(screen.queryByText("メモリーはありません")).toBeNull();
+  // The user writes above it first, and changes nothing here.
+  expect(document.activeElement).not.toBe(search());
+  expect(screen.queryByRole("button", { name: /削除/ })).toBeNull();
 });
 
-test("asks before it deletes something that a Bot remembers", async () => {
-  memories = [memory("a.md", "一"), memory("b.md", "二"), memory("c.md", "三")];
+test("says of a note when it is of use, where it is from and where it is", async () => {
+  notes = [
+    note("x/y/a.md", "一", { when: "公開するとき", source: "https://docs.a.example/b?c=d" }),
+    note("b.md", "二", { source: "会議" }),
+  ];
   await start();
   await menuOf(/^ghasec$/, "設定");
-  const row = (name: string) => screen.getByRole("button", { name: `${name} 2025/12/24` });
-  fireEvent.click(screen.getByRole("button", { name: "「二」を削除" }));
-  expect(dialog()!.textContent).toContain("「二」を削除しますか？この操作は取り消せません。");
-  fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
-  row("二").focus();
-  fireEvent.keyDown(row("二"), { key: "Backspace" });
-  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  expect(dialog()).toBeNull();
-  // Escape closed that alone.
-  expect(document.activeElement).toBe(row("二"));
-  expect(callsOf("forget_memory")).toEqual([]);
+  const facts = () => {
+    const parts = document.querySelectorAll(".notes dl > *");
+    return [...parts].map(({ textContent }) => textContent);
+  };
+  fireEvent.click(screen.getByRole("button", { name: /^一/ }));
+  const all = ["Bot が使う場面", "公開するとき", "出典", "docs.a.example", "フォルダ", "x/y"];
+  expect(facts()).toEqual(all);
+  fireEvent.click(screen.getByRole("link", { name: "docs.a.example" }));
+  expect(callsOf("open_link")).toEqual([{ address: "https://docs.a.example/b?c=d" }]);
 
-  // The pointer leaves the keyboard where the user writes.
-  taskField().focus();
-  expect(fireEvent.mouseDown(screen.getByRole("button", { name: "「二」を削除" }))).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "「二」を削除" }));
+  fireEvent.click(screen.getByRole("button", { name: /^一/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^二/ }));
+  expect(facts()).toEqual(["出典", "会議"]);
+  expect(screen.queryByRole("link")).toBeNull();
+});
+
+test("finds the notes that have each of the words, however they are written", async () => {
+  notes = [
+    note("a.md", "タグは Ｖ1", { text: "メモ" }),
+    note("rules/b.md", "二", { text: "タグ", when: "公開" }),
+    note("c.md", "三", { text: "なし" }),
+  ];
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  const find = (typed: string) => {
+    fireEvent.change(search(), { target: { value: typed } });
+    return noted().map((row) => row?.split(" 2025")[0]);
+  };
+  const [a, b, c] = ["タグは Ｖ1", "二", "三"];
+  expect(find("たぐ")).toEqual([a, b]);
+  expect(find("ﾀｸﾞ v1")).toEqual([a]);
+  expect(find("めも")).toEqual([a]);
+  expect(find("　公開　RULES ")).toEqual([b]);
+  // No word is in two of them.
+  expect(find("二タグ")).toEqual([]);
+  expect(screen.getByRole("status").textContent).toBe("見つかりません");
+  fireEvent.click(screen.getByRole("button", { name: "検索を消去" }));
+  expect(document.activeElement).toBe(search());
+  expect(noted()).toHaveLength(3);
+  expect(find(" ")).toEqual([a, b, c]);
+});
+
+test("Escape takes back what was typed to find a note, and then goes back", async () => {
+  notes = [note("a.md", "一")];
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  const escape = (more = {}) => fireEvent.keyDown(search(), { key: "Escape", ...more });
+  search().focus();
+  fireEvent.change(search(), { target: { value: "に" } });
+  escape({ isComposing: true });
+  escape({ keyCode: 229 });
+  expect(search().value).toBe("に");
+  escape();
+  expect(search().value).toBe("");
+  // It was held down.
+  escape({ repeat: true });
+  expect(noted()).toHaveLength(1);
+  escape();
+  await settle();
+  expect(box()).toBeTruthy();
+});
+
+test("says that there are no notes yet, and has nothing to find then", async () => {
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  expect(screen.getByText("Bot が保存したメモはありません")).toBeTruthy();
+  expect(screen.queryByRole("searchbox")).toBeNull();
+});
+
+test("shows what a Bot changed once it is done, and leaves what the user writes", async () => {
+  notes = [note("a.md", "一")];
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  const works = (atWork: boolean, id = "b") =>
+    act(async () => news.onmessage({ bot: id, type: "row", value: row(id, "ghasec", { atWork }) }));
+  fireEvent.change(nameField(), { target: { value: "新" } });
+  await works(true);
+  notes = [note("b.md", "二"), ...notes];
+  tasks.b = "英語で。";
+  await settle();
+  expect(noted()).toHaveLength(1);
+  await works(false);
+  await settle();
+  expect(noted()).toHaveLength(2);
+  expect(taskField().value).toBe("英語で。");
+  expect(nameField().value).toBe("新");
+
+  // Another one is no reason to read it again.
+  calls = [];
+  await works(true, "a");
+  await works(false, "a");
+  expect(callsOf("setup_of_bot")).toEqual([]);
+});
+
+test("the first note of a Bot leaves the user where they write", async () => {
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  const works = (atWork: boolean) =>
+    act(async () =>
+      news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { atWork }) }),
+    );
+  await works(true);
+  const field = taskField();
+  field.focus();
+  fireEvent.change(field, { target: { value: "書きかけ" } });
+  notes = [note("a.md", "一")];
+  tasks.b = "英語で。";
+  await works(false);
+  await settle();
+  expect(search()).toBeTruthy();
+  expect(document.activeElement).toBe(field);
+  expect(taskField()).toBe(field);
+  expect(field.value).toBe("書きかけ");
+});
+
+test("does not read what a Bot is once its settings are closed", async () => {
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  await act(async () =>
+    news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { atWork: true }) }),
+  );
+  calls = [];
+  await menuOf(/^ghasec実行中/, "削除…");
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
   await settle();
-  expect(document.activeElement).toBe(taskField());
-  memories = [memory("a.md", "一"), memory("b.md", "二"), memory("c.md", "三")];
-  await menuOf(/^ghasec$/, "設定");
-  calls = [];
-
-  // What is written above stays, and the keyboard goes to the one that is there now.
-  fireEvent.change(taskField(), { target: { value: "x" } });
-  for (const [name, key, next] of [
-    ["二", "Backspace", "三"],
-    ["三", "Delete", "一"],
-  ]) {
-    row(name).focus();
-    fireEvent.keyDown(row(name), { key });
-    fireEvent.click(screen.getByRole("button", { name: "削除" }));
-    await settle();
-    expect(document.activeElement).toBe(row(next));
-  }
-  expect(callsOf("forget_memory")).toEqual([
-    { id: "b", file: "b.md" },
-    { id: "b", file: "c.md" },
-  ]);
-  expect(taskField().value).toBe("x");
-
-  keeps = false;
-  const forgetLast = async () => {
-    row("一").focus();
-    fireEvent.keyDown(row("一"), { key: "Delete" });
-    fireEvent.click(screen.getByRole("button", { name: "削除" }));
-    await settle();
-  };
-  await forgetLast();
-  expect(remembered()).toHaveLength(1);
-  keeps = true;
-  await forgetLast();
-  expect(remembered()).toEqual([]);
-  expect(screen.getByText("メモリーはありません")).toBeTruthy();
-  expect(document.activeElement).toBe(screen.getByRole("region", { name: "メモリー" }));
+  expect(callsOf("delete_bot")).toEqual([{ id: "b" }]);
+  expect(callsOf("setup_of_bot")).toEqual([]);
 });
 
 test("opens the menu of a Bot with the keyboard too", async () => {
@@ -3012,6 +3116,7 @@ test("asks whether a Bot may change another one with the lines that change", asy
   const question: Question = {
     id: "q",
     item: "i",
+    filled: null,
     sentence: "Bot「ghasec」の更新を許可しますか？",
     description: null,
     shown: { type: "change", path: null, renamed: null, lines: [" 一", "+二"] },
@@ -3027,6 +3132,7 @@ test("asks whether a Bot may get another name with both of them", async () => {
   const question: Question = {
     id: "q",
     item: "i",
+    filled: null,
     sentence: "Bot「ghasec」の名前の変更を許可しますか？",
     description: null,
     shown: { type: "change", path: null, renamed: ["ghasec", "調べもの"], lines: [] },
@@ -3035,4 +3141,340 @@ test("asks whether a Bot may get another name with both of them", async () => {
   const form = screen.getByRole("form", { name: question.sentence });
   expect(form.textContent).toContain("ghasec → 調べもの");
   expect(form.querySelector("figure")).toBeNull();
+});
+
+type Shows = Extract<Question["shown"], { type: "form" | "link" }>;
+const ofServer = (shown: Shows, sentence = "どれにしますか？", id = "s1"): Question => ({
+  id,
+  item: null,
+  filled: null,
+  sentence,
+  description: null,
+  shown,
+});
+const field = { label: null, description: null, required: true };
+const tag: Field = {
+  ...field,
+  type: "text",
+  format: null,
+  min: null,
+  max: null,
+  value: null,
+  key: "tag",
+  label: "タグ",
+};
+const memo: Field = { ...tag, key: "memo", label: "メモ", required: false };
+const count: Field = {
+  ...field,
+  type: "number",
+  key: "count",
+  label: "台数",
+  whole: true,
+  min: 1,
+  max: 10,
+  value: 2,
+};
+const picks = (...labels: string[]) => labels.map((label) => ({ value: label[0], label }));
+const zone: Field = {
+  ...field,
+  type: "one",
+  key: "zone",
+  label: "場所",
+  options: picks("東京", "大阪", "福岡"),
+  value: null,
+};
+const release = ofServer({ type: "form", server: "deploy", fields: [zone, tag, count, memo] });
+const key = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+const given = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
+const fillIn = (label: string, value: string) =>
+  fireEvent.change(given(label), { target: { value } });
+const inForm = (name: string) =>
+  within(screen.getAllByRole("form")[0]).getByRole<HTMLButtonElement>("button", { name });
+
+test("says which MCP server asks, and sends what is filled in as it is", async () => {
+  await start();
+  await asks(release);
+  await later();
+  const name = "MCP サーバー「deploy」からの質問 どれにしますか？";
+  expect(screen.getByRole("form", { name })).toBeTruthy();
+  expect(inForm("送信").disabled).toBe(true);
+  fireEvent.click(screen.getByRole("radio", { name: "大阪" }));
+  fillIn("タグ", "v1");
+  expect(inForm("送信").disabled).toBe(false);
+  fillIn("台数", "20");
+  expect(inForm("送信").disabled).toBe(true);
+  // Not while the user is at it, and what it takes was there before.
+  expect(screen.getByText("1〜10 の整数を入力してください")).toBeTruthy();
+  expect(given("台数").getAttribute("aria-invalid")).toBe("true");
+  fillIn("台数", "3");
+  fireEvent.click(inForm("送信"));
+  await settle();
+  const answer = { type: "filled", value: { zone: "大", tag: "v1", count: 3 } };
+  expect(callsOf("answer_bot")).toEqual([{ id: "a", question: "s1", answer }]);
+});
+
+test("says what is wrong with a text once the user left it, or when it was there", async () => {
+  await start();
+  const short: Field = { ...tag, min: 3 };
+  const there: Field = { ...tag, key: "b", label: "名前", max: 2, value: "abc" };
+  await asks(ofServer({ type: "form", server: "deploy", fields: [short, there] }));
+  expect(screen.getByRole("alert").textContent).toBe("2文字以内で入力してください");
+  fillIn("タグ", "a");
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  fireEvent.blur(given("タグ"));
+  expect(given("タグ").getAttribute("aria-describedby")).toContain(
+    screen.getByText("3文字以上で入力してください").id,
+  );
+});
+
+test("goes through what an MCP server asks with the keyboard, and sends nothing on the way", async () => {
+  await start();
+  await asks(release);
+  await later();
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  // Not all of it is there yet.
+  expect(active()).toBe("東京");
+  key("ArrowRight");
+  key("ArrowRight");
+  key("ArrowRight");
+  expect(active()).toBe("福岡");
+  key("ArrowLeft");
+  fireEvent.click(document.activeElement!);
+  key("ArrowDown");
+  expect(document.activeElement).toBe(given("タグ"));
+  fireEvent.keyDown(given("タグ"), { key: "Enter", isComposing: true });
+  expect(document.activeElement).toBe(given("タグ"));
+  key("Enter");
+  key("Enter");
+  expect(document.activeElement).toBe(given("メモ"));
+  // It would say no.
+  key("Enter");
+  expect(document.activeElement).toBe(given("メモ"));
+  key("ArrowDown");
+  expect(active()).toBe("回答しない");
+  key("ArrowUp");
+  fillIn("タグ", "v1");
+  key("Enter");
+  expect(active()).toBe("送信");
+  // Return is still down from the field before.
+  expect(fireEvent.keyDown(inForm("送信"), { key: "Enter", repeat: true })).toBe(false);
+  key("ArrowLeft");
+  expect(active()).toBe("回答しない");
+  key("ArrowDown");
+  expect(document.activeElement).toBe(box());
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  expect(active()).toBe("送信");
+  key("ArrowUp");
+  key("ArrowUp");
+  key("ArrowUp");
+  key("ArrowUp");
+  expect(active()).toBe("大阪");
+  key("Escape");
+  expect(document.activeElement).toBe(box());
+  expect(callsOf("answer_bot").concat(callsOf("say_to_bot"), callsOf("stop_bot"))).toEqual([]);
+});
+
+test("goes from one form into the one below it", async () => {
+  const waits = (id: string): WorkerAsks => ({
+    worker: `a/${id}`,
+    title: id,
+    wish: "のワーカーが MCP サーバー「deploy」からの質問への回答を求めています",
+    question: ofServer({ type: "form", server: "deploy", fields: [tag, memo] }, "タグは？", id),
+  });
+  await start();
+  news.onmessage({ bot: "a", type: "asking", value: [waits("w2"), waits("w1")] });
+  await settle();
+  await later();
+  const [first, second] = screen.getAllByRole("form");
+  expect(first.textContent).toContain("「w2」のワーカーが使う MCP サーバー「deploy」からの質問");
+  const of = (form: HTMLElement) => within(form);
+  of(first).getByLabelText("メモ").focus();
+  key("ArrowDown");
+  key("ArrowDown");
+  expect(document.activeElement).toBe(of(second).getByLabelText("タグ"));
+
+  const written = of(second).getByLabelText<HTMLInputElement>("タグ");
+  fireEvent.change(written, { target: { value: "v1" } });
+  // Something else that comes does not take it back.
+  news.onmessage({ bot: "a", type: "asking", value: [waits("w1")] });
+  await settle();
+  await later();
+  const [left] = screen.getAllByRole("form");
+  expect(of(left).getByLabelText<HTMLInputElement>("タグ").value).toBe("v1");
+  fireEvent.click(inForm("送信"));
+  await settle();
+  const answer = { type: "filled", value: { tag: "v1" } };
+  expect(callsOf("answer_bot")).toEqual([{ id: "a/w1", question: "w1", answer }]);
+  const filled = { tag: ["v1"], memo: [] };
+  expect(callsOf("keep_filled")).toEqual([{ id: "a/w1", question: "w1", filled }]);
+});
+
+test("has what was filled in when the user comes back, but not for the next question", async () => {
+  states.a = { type: "asks", value: release };
+  await start();
+  fillIn("タグ", "v1");
+  await menuOf(/^ghasec$/, "設定");
+  await menuOf(/^Hako$/, "設定");
+  fireEvent.click(pressed("閉じる"));
+  await settle();
+  expect(given("タグ").value).toBe("v1");
+
+  states.a = { type: "asks", value: { ...release, id: "s2" } };
+  await now(states.a, false);
+  expect(given("タグ").value).toBe("");
+  // Rust has it when the window opens again.
+  cleanup();
+  const filled = { zone: [], tag: ["v2"], count: ["2"], memo: [] };
+  states.a = { type: "asks", value: { ...release, filled } };
+  await start();
+  expect(given("タグ").value).toBe("v2");
+});
+
+test("answers a yes or a no with one press, and a confirmation without a form", async () => {
+  await start();
+  const go: Field = { ...field, type: "yesNo", key: "go", value: null };
+  await asks(ofServer({ type: "form", server: "deploy", fields: [go] }));
+  await later();
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  expect(active()).toBe("いいえ");
+  fireEvent.click(inForm("はい"));
+  await asks(ofServer({ type: "form", server: "deploy", fields: [] }, "始めます。", "s2"));
+  await later();
+  const name = "MCP サーバー「deploy」からの確認 始めます。";
+  expect(screen.getByRole("form", { name })).toBeTruthy();
+  fireEvent.click(inForm("承認"));
+  await asks(ofServer({ type: "form", server: "deploy", fields: [] }, "始めます。", "s3"));
+  await later();
+  fireEvent.click(inForm("拒否"));
+  await settle();
+  expect(callsOf("answer_bot").map(({ answer }) => answer)).toEqual([
+    { type: "filled", value: { go: true } },
+    { type: "yes" },
+    { type: "no" },
+  ]);
+});
+
+test("has a menu for many options, and takes no more of several than there can be", async () => {
+  await start();
+  const options = picks("1", "2", "3", "4", "5", "6", "7");
+  const many: Field = { ...zone, label: "どれ", options, required: false };
+  const two: Field = {
+    ...field,
+    type: "several",
+    key: "s",
+    label: "色",
+    required: false,
+    options,
+    min: null,
+    max: 2,
+    value: [],
+  };
+  await asks(ofServer({ type: "form", server: "deploy", fields: [many, two] }));
+  await later();
+  const menu = screen.getByRole<HTMLSelectElement>("combobox", { name: "どれ" });
+  const last = within(menu).getByRole<HTMLOptionElement>("option", { name: "7" });
+  fireEvent.change(menu, { target: { value: last.value } });
+  expect(screen.getByRole("group", { name: "色 任意" })).toBeTruthy();
+  const box = (name: string) => screen.getByRole<HTMLButtonElement>("checkbox", { name });
+  fireEvent.click(box("3"));
+  fireEvent.click(box("1"));
+  expect(box("2").disabled).toBe(true);
+  expect(screen.getByText("2つまで")).toBeTruthy();
+  fireEvent.click(inForm("送信"));
+  await settle();
+  expect(callsOf("answer_bot")).toMatchObject([
+    { answer: { value: { zone: "7", s: ["1", "3"] } } },
+  ]);
+});
+
+const link = (looks: string | null, opened = false): Question => {
+  const host = looks === null ? "github.com" : "xn--gthub-n4a.com";
+  const page = { url: `https://${host}/login?to=${host}`, host, looks };
+  return ofServer({ type: "link", server: "github", page, opened }, "接続してください", "l1");
+};
+
+test("opens a page in the browser, and goes on when the user says so", async () => {
+  await start();
+  await asks(link(null));
+  const name = "MCP サーバー「github」からのリンク 接続してください";
+  expect(screen.getByRole("form", { name })).toBeTruthy();
+  expect(screen.getByText("github.com").tagName).toBe("B");
+  // It just came.
+  fireEvent.click(inForm("ブラウザで開く"));
+  await later();
+  opensPage = false;
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  fireEvent.click(inForm("ブラウザで開く"));
+  await settle();
+  expect(screen.getByRole("alert").textContent).toBe("ブラウザで開けませんでした");
+  opensPage = true;
+  // A double click opens it once.
+  fireEvent.click(inForm("ブラウザで開く"));
+  fireEvent.click(inForm("ブラウザで開く"));
+  await asks(link(null, true));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(active()).toBe("続行");
+  // The second press of two is for none of them.
+  for (const second of ["続行", "拒否", "再度開く"]) fireEvent.click(inForm(second));
+  await later();
+  fireEvent.click(inForm("再度開く"));
+  fireEvent.click(inForm("再度開く"));
+  fireEvent.click(inForm("続行"));
+  await settle();
+  const page = { id: "a", question: "l1" };
+  expect(callsOf("open_page_of_question")).toEqual([page, page, page]);
+  expect(callsOf("answer_bot")).toEqual([{ ...page, answer: { type: "yes" } }]);
+});
+
+test("warns of an address that can look like another one", async () => {
+  await start();
+  await asks(link("gıthub.com"));
+  await later();
+  const says = "「gıthub.com（xn--gthub-n4a.com）」は別のサイトに似せたドメインの可能性があります";
+  expect(screen.getByText(says)).toBeTruthy();
+  expect(inForm("ブラウザで開く").className).toBe("");
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  expect(active()).toBe("拒否");
+});
+
+test("shows what became of what MCP servers asked", async () => {
+  const was = (id: string, became: Became, wanted: Wanted = "answer"): Item => ({
+    id,
+    at: null,
+    what: { type: "server", server: "deploy", message: "**どこ**？", wanted, became },
+  });
+  const all = [
+    { label: "場所", value: "東京" },
+    { label: "タグ", value: "v1" },
+  ];
+  kept.a = [
+    was("1", { type: "answered", value: all }),
+    was("2", { type: "answered", value: all.slice(0, 1) }),
+    was("3", { type: "answered", value: [] }),
+    was("4", { type: "declined" }),
+    was("5", { type: "declined" }, "confirmation"),
+    was("6", { type: "accepted" }, "confirmation"),
+    was("7", { type: "opened", value: "github.com" }, "visit"),
+    was("8", { type: "skipped" }, "visit"),
+    was("9", { type: "takenBack" }),
+    was("10", { type: "unknown" }),
+  ];
+  await start();
+  const said = [...document.querySelector(".column")!.children].map((item) => item.textContent);
+  const from = "MCP サーバー「deploy」からの";
+  expect(said).toEqual([
+    `${from}質問に回答**どこ**？場所東京タグv1`,
+    `${from}質問に回答**どこ**？東京`,
+    `${from}質問に回答**どこ**？入力なし`,
+    `${from}質問に回答しませんでした`,
+    `${from}確認を拒否しました`,
+    `${from}確認を承認しました`,
+    "github.com をブラウザで開きました",
+    `${from}リンクをスキップしました`,
+    `${from}質問が取り消されました`,
+    `${from}質問は Hako が対応していない形式です`,
+  ]);
+  fireEvent.click(pressed(`${from}質問が取り消されました`));
+  // Nothing of it is Markdown.
+  expect([...screen.getAllByText("**どこ**？")].pop()?.tagName).toBe("P");
 });

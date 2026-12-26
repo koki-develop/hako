@@ -34,6 +34,7 @@ function work(
       compacting,
       state: { type: "idle" },
       queue: [],
+      held: null,
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
       offers: 0,
       asking: [],
@@ -139,6 +140,7 @@ test("says the name of what it works on", () => {
     return `${code} ${rest}`;
   };
   expect(words({ type: "run", command: "cargo test \\\n  --lib" })).toBe("cargo test \\ ");
+  expect(words({ type: "note", path: "/k/a.md" })).toBe(" メモを更新しています");
   expect(words({ type: "memory", path: "/m/rule.md" })).toBe(" メモリーを更新しています");
   expect(words({ type: "edit", path: "/a/launcher.rs" })).toBe("launcher.rs を編集しています");
   expect(words({ type: "write", path: "b.md" })).toBe("b.md を作成しています");

@@ -1,10 +1,13 @@
 //! What the window shows of a conversation with Claude Code: a list of items,
 //! made from the lines of Claude Code. The same items come of the lines it says
 //! while it works and of the ones it keeps, so that a conversation looks the
-//! same after Hako was opened again. Of what Hako does not know, only what Claude
-//! said gets out of here (`unknown.rs`). No Tauri types.
+//! same after Hako was opened again. What became of what an MCP server asked is in
+//! none of these lines, and is put in between them ([`super::asked`]). Of what Hako
+//! does not know, only what Claude said gets out of here (`unknown.rs`). No Tauri
+//! types.
 
 pub mod diff;
+pub mod form;
 mod line;
 pub mod question;
 mod tool;
@@ -14,20 +17,21 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader};
 use std::mem;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
+use super::asked::{Asked, OfServer};
 use super::markdown;
 use super::picture::{About, Line as Where, Place};
 use super::said::{self, Image, Part};
 use super::trouble::Trouble;
 use hako_runner::reports::{self, How};
 use line::{
-    Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Origin, Status, Unreadable,
-    When,
+    Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Origin, Status, Text,
+    Unreadable, When,
 };
 pub use tool::{Hunk, Outcome, Output, PlanReply, Tool};
 
@@ -100,6 +104,8 @@ pub enum What {
         /// Whether there are any ([`Conversation::output`]).
         output: bool,
     },
+    /// An MCP server asked the user something, and that is over.
+    Server(OfServer),
     /// Claude Code could not go on, for the reason it gives.
     Trouble(Trouble),
 }
@@ -178,6 +184,16 @@ pub enum Reply {
     Skipped,
 }
 
+/// What a hook of the user kept from Claude that is not theirs.
+#[derive(Clone, Debug)]
+pub struct Held {
+    pub id: String,
+    pub at: Option<String>,
+    pub whys: Vec<String>,
+    /// What a Bot said to its worker, by its ID.
+    pub told: Vec<(String, String)>,
+}
+
 /// What a line changes in what is shown.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
@@ -242,9 +258,14 @@ pub struct Conversation {
     waited: Vec<String>,
     /// The IDs of what the user said in Hako, until Claude Code says it too.
     sent: HashSet<String>,
+    /// Why hooks of the user stopped the answer that is read, as it is kept, with the ID and
+    /// the time of the first. Tools that ran together can each have one.
+    halts: Option<(String, Option<String>, Vec<String>)>,
     /// Whether it is the one of a worker, and shows what the Bot says there. The one of a
     /// Bot shows what it is told of its workers.
     of_worker: bool,
+    /// The folder that the Bot works in. None in the one of a worker.
+    folder: Option<PathBuf>,
     /// Where the line that is read is kept. None for one that Claude Code says.
     line: Option<Where>,
     /// Where the images in the lines that are kept are, by their IDs.
@@ -267,12 +288,14 @@ impl Conversation {
     /// Reads what Claude Code keeps. `/clear` starts a new file, so there can be
     /// several, the oldest first. When one is gone, the conversation starts after
     /// it. What was on its way when Claude Code ended is so still, until `end_all`.
-    /// None is one that is gone.
+    /// None is one that is gone. `folder` is the one that the Bot works in, and None for the
+    /// conversation of a worker.
     ///
     /// It takes a moment when it is long, so it is not for the main thread.
-    pub fn kept(files: &[Option<PathBuf>], of_worker: bool) -> io::Result<Conversation> {
+    pub fn kept(files: &[Option<PathBuf>], folder: Option<&Path>) -> io::Result<Conversation> {
         let new = || Conversation {
-            of_worker,
+            of_worker: folder.is_none(),
+            folder: folder.map(Path::to_path_buf),
             ..Conversation::default()
         };
         let mut conversation = new();
@@ -300,6 +323,7 @@ impl Conversation {
                 line.clear();
             }
         }
+        conversation.halts(&mut Vec::new());
         conversation.waited.clear();
         conversation.line = None;
         Ok(conversation)
@@ -514,6 +538,40 @@ impl Conversation {
         self.did(id, at, what, output, changes);
     }
 
+    /// What an MCP server asked is over.
+    pub fn asked(&mut self, asked: &Asked) -> Vec<Change> {
+        let mut changes = Vec::new();
+        let (id, at) = (asked.id.clone(), Some(asked.at.clone()));
+        let what = What::Server(asked.what.clone());
+        self.did(id, at, what, None, &mut changes);
+        changes
+    }
+
+    /// Puts in what became of what MCP servers asked, the oldest first, as it is not in
+    /// what Claude Code keeps. Each is below what there was then. With nothing before it,
+    /// it is of a part that is gone.
+    pub fn put_in(&mut self, asked: &[Asked]) {
+        for asked in asked {
+            let was = |item: &Item| item.at.as_ref().is_some_and(|at| *at <= asked.at);
+            let Some(last) = self.items.iter().rposition(was) else {
+                continue;
+            };
+            // What the user said while the tool ran is read after it.
+            let is_said = |item: &Item| matches!(item.what, What::Said { .. });
+            let before = self.items[..=last].iter().rposition(|item| !is_said(item));
+            let ran = |item: &Item| matches!(item.what, What::Step { .. } | What::Server(_));
+            let at = before.filter(|at| ran(&self.items[*at])).unwrap_or(last);
+            if self.ids.insert(asked.id.clone()) {
+                let item = Item {
+                    id: asked.id.clone(),
+                    at: Some(asked.at.clone()),
+                    what: What::Server(asked.what.clone()),
+                };
+                self.items.insert(at + 1, item);
+            }
+        }
+    }
+
     /// What the Bot had done, or what became of that.
     fn did(
         &mut self,
@@ -531,6 +589,68 @@ impl Conversation {
             self.outputs.insert(id.clone(), output);
         }
         self.insert(Some(id), at, what, before, changes);
+    }
+
+    /// A hook of the user kept something from Claude that does not go back to the box, which
+    /// says so where it happened: what a Bot said to its worker, or that a command is done.
+    /// Claude Code keeps none of it with whom it was from, so it is said again each time that
+    /// the conversation is read, until Hako Bots ends.
+    pub fn hold(&mut self, held: &Held) -> Vec<Change> {
+        let mut changes = Vec::new();
+        let is_later = |item: &Item| held.at.is_some() && item.at > held.at;
+        let later = self.items.iter().position(is_later);
+        let before = later.map(|at| self.items[at].id.clone());
+        for (id, text) in &held.told {
+            let (id, at) = (Some(id.clone()), held.at.clone());
+            let what = What::Told { text: text.clone() };
+            self.insert(id, at, what, before.clone(), &mut changes);
+        }
+        let what = What::Trouble(Trouble::blocked(&held.whys));
+        let id = Some(held.id.clone());
+        self.insert(id, held.at.clone(), what, before, &mut changes);
+        changes
+    }
+
+    /// A hook of the user stopped Claude, with this notice.
+    pub fn halt(&mut self, id: String, at: Option<String>, whys: &[String]) -> Vec<Change> {
+        let mut changes = Vec::new();
+        self.halted(id, at, whys, &mut changes);
+        changes
+    }
+
+    fn halted(
+        &mut self,
+        id: String,
+        at: Option<String>,
+        whys: &[String],
+        changes: &mut Vec<Change>,
+    ) {
+        let what = What::Trouble(Trouble::halted(whys));
+        self.add(Some(id), at, what, changes);
+    }
+
+    /// The answer ended that hooks stopped.
+    fn halts(&mut self, changes: &mut Vec<Change>) {
+        if let Some((id, at, whys)) = self.halts.take() {
+            self.halted(id, at, &whys, changes);
+        }
+    }
+
+    /// The last that says that a hook stopped Claude, for one that does not have it yet:
+    /// Claude Code gives no reason in what it says, and only keeps it.
+    pub fn last_halt(&self, of: &Conversation) -> Option<Item> {
+        let is_halt = |item: &&Item| match &item.what {
+            What::Trouble(trouble) => trouble.is_halt() && !of.ids.contains(&item.id),
+            _ => false,
+        };
+        self.items.iter().rev().find(is_halt).cloned()
+    }
+
+    /// Has an item that was read elsewhere.
+    pub fn have(&mut self, item: Item) -> Vec<Change> {
+        let mut changes = Vec::new();
+        self.add(Some(item.id), item.at, item.what, &mut changes);
+        changes
     }
 
     /// What the user said with these IDs never gets to Claude.
@@ -554,7 +674,7 @@ impl Conversation {
                     | "result",
                     _,
                 )
-                | ("system", Some("local_command")) => {
+                | ("system", Some("local_command" | "informational")) => {
                     let read = serde_json::from_str(text)
                         .and_then(|line| self.read(&kind.r#type, line, &mut changes));
                     if read.is_err() && kind.r#type == "assistant" {
@@ -620,6 +740,16 @@ impl Conversation {
             ("user", Some(message)) => self.user(&line, message.content()?, changes),
             ("assistant", Some(message)) => self.assistant(line, &message, changes)?,
             ("stream_event", _) => self.piece(line, changes),
+            // Not with a command that the user typed, which goes back to them.
+            ("system", _) if line.prevents => {
+                let text = line.content.as_ref().map(Content::text).unwrap_or_default();
+                if let Some(why) = text.strip_prefix(HALTED)
+                    && self.asked
+                    && let Some(id) = line.uuid
+                {
+                    self.halted(id, line.timestamp, &[why.into()], changes);
+                }
+            }
             ("system", _) => {
                 let text = line.content.as_ref().map(Content::text).unwrap_or_default();
                 if line.submitted.is_some() {
@@ -650,6 +780,19 @@ impl Conversation {
                 let Some(said) = line.attachment else {
                     return Ok(());
                 };
+                // What Claude had to say is there when it is one that runs at the end of it.
+                if said.r#type == "hook_stopped_continuation"
+                    && said.event.as_deref() != Some("Stop")
+                    && let (Some(id), Some(Text(why))) = (&line.uuid, &said.message)
+                {
+                    let new = || (id.clone(), line.timestamp.clone(), Vec::new());
+                    let (_, _, whys) = self.halts.get_or_insert_with(new);
+                    let why = why.trim().to_string();
+                    if !whys.contains(&why) {
+                        whys.push(why);
+                    }
+                    return Ok(());
+                }
                 if said.r#type == "queued_command"
                     && said.mode.as_deref() == Some("prompt")
                     && let Some(prompt) = said.prompt
@@ -700,6 +843,9 @@ impl Conversation {
             }
         }
         // Also what no person says, such as that a command is done that was left running.
+        if line.origin.is_some() {
+            self.halts(changes);
+        }
         self.asked |= line.origin.is_some();
         // The next thing that Claude Code says to Claude has the images of a skill.
         if line.companion
@@ -743,6 +889,10 @@ impl Conversation {
 
     /// Texts that waited together are kept as one, as the ones of the user are.
     fn told(&mut self, line: &Line, text: &str, changes: &mut Vec<Change>) {
+        // It tells Claude so as well.
+        if text.starts_with(HALTED) {
+            return;
+        }
         let text = text.strip_prefix(NOT_OF_USER).unwrap_or(text);
         let texts = find(text, line.merged.len() + 1, &self.waited);
         let ids = line.merged.iter().chain(&line.uuid);
@@ -941,7 +1091,7 @@ impl Conversation {
                             reply: None,
                         },
                         _ => What::Step {
-                            tool: tool::tool(name, &block),
+                            tool: tool::tool(name, &block, self.folder.as_deref()),
                             end: None,
                         },
                     };
@@ -1334,6 +1484,9 @@ const INTERRUPTED: [&str; 2] = [
     "[Request interrupted by user for tool use]",
 ];
 
+/// What is before the reason when a hook has Claude not answer to what was said.
+const HALTED: &str = "Operation stopped by hook: ";
+
 /// What Claude Code puts before what no person said, in what it keeps.
 const NOT_OF_USER: &str = "[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]\n";
 
@@ -1453,10 +1606,13 @@ fn between<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     mod bots;
+    mod hooks;
     mod unknown;
     mod workers;
 
+    use super::super::asked::Became;
     use super::super::picture::Pictures;
+    use super::question::Wanted;
     use super::*;
     use crate::testing::Folder;
 
@@ -1472,7 +1628,53 @@ mod tests {
     fn kept(names: &[&str]) -> Conversation {
         let files: Vec<_> = names.iter().map(|name| fixture(name)).collect();
         let files: Vec<_> = files.into_iter().map(Some).collect();
-        Conversation::kept(&files, false).unwrap()
+        Conversation::kept(&files, Some(Path::new("/bot"))).unwrap()
+    }
+
+    #[test]
+    fn puts_what_a_server_asked_below_what_there_was_then() {
+        let at = |second: u32| format!("2026-12-24T03:07:{second:02}.000Z");
+        let item = |second: u32, what| Item {
+            id: second.to_string(),
+            at: Some(at(second)),
+            what,
+        };
+        let tool = Tool::Other { name: "a".into() };
+        let step = What::Step { tool, end: None };
+        let answer = What::Answer {
+            text: "a".into(),
+            cut: false,
+        };
+        let said = What::Said {
+            parts: vec!["a".into()],
+        };
+        let asked = |second: u32| Asked {
+            of: "a".into(),
+            id: format!("asked {second}"),
+            at: at(second),
+            what: OfServer {
+                server: "a".into(),
+                message: "b".into(),
+                wanted: Wanted::Confirmation,
+                became: Became::Accepted,
+            },
+        };
+        let mut conversation = Conversation {
+            items: vec![
+                item(10, answer.clone()),
+                item(20, step),
+                item(25, said),
+                item(30, answer),
+            ],
+            ..Default::default()
+        };
+        conversation.put_in(&[asked(5), asked(15), asked(26), asked(27), asked(31)]);
+        let ids: Vec<_> = conversation.items.iter().map(|item| &*item.id).collect();
+        // The first was before all that is left of it.
+        let expected = [
+            "10", "asked 15", "20", "asked 26", "asked 27", "25", "30", "asked 31",
+        ];
+        assert_eq!(ids, expected);
     }
 
     /// The conversation, and the items of a page that only followed the changes.
@@ -1544,6 +1746,7 @@ mod tests {
                 }
                 What::Asked { questions, reply } => format!("{questions:?} {reply:?}"),
                 What::Plan { text, reply } => format!("plan {text:?} {reply:?}"),
+                What::Server(of) => format!("{:?}", of.became),
                 What::Worker { worker, did, .. } => format!("w{worker} {did:?}"),
                 What::Bot {
                     name,
@@ -1862,7 +2065,7 @@ mod tests {
             let read = |kind| std::fs::read_to_string(fixture(&format!("{name}.{kind}"))).unwrap();
             let (file, lines) = (read("kept"), read("live"));
             let file: Vec<_> = file.lines().collect();
-            let whole = Conversation::kept(&[Some(fixture(&format!("{name}.kept")))], true);
+            let whole = Conversation::kept(&[Some(fixture(&format!("{name}.kept")))], None);
             let whole = whole.unwrap().items;
             // Not of what Claude Code itself says to Claude, such as a skill.
             let is_told = |item: &Item| matches!(item.what, What::Told { .. });
@@ -1909,7 +2112,7 @@ mod tests {
     #[test]
     fn a_worker_shows_what_its_bot_says_to_it() {
         let file = [Some(fixture("worker.kept"))];
-        let kept = Conversation::kept(&file, true).unwrap();
+        let kept = Conversation::kept(&file, None).unwrap();
         let shown = [
             ">> ログインを直してください",
             "ok 5faf",
@@ -1959,7 +2162,7 @@ mod tests {
         assert_eq!(ids(&live), ids(&kept));
 
         // A Bot is only told of its workers.
-        let of_bot = Conversation::kept(&file, false).unwrap();
+        let of_bot = Conversation::kept(&file, Some(Path::new("/bot"))).unwrap();
         assert!(!format!("{:?}", of_bot.items).contains("ひとつ目"));
     }
 
@@ -1986,11 +2189,21 @@ mod tests {
         // Without the one before, there is nothing to part.
         let files = [Some("work.kept"), None, Some("clear-2.kept")].map(|name| name.map(fixture));
         assert_eq!(
-            words(&Conversation::kept(&files, false).unwrap().items),
+            words(
+                &Conversation::kept(&files, Some(Path::new("/bot")))
+                    .unwrap()
+                    .items
+            ),
             after
         );
         let files = [Some(fixture("clear-1.kept")), None];
-        assert_eq!(Conversation::kept(&files, false).unwrap().items.len(), 2);
+        assert_eq!(
+            Conversation::kept(&files, Some(Path::new("/bot")))
+                .unwrap()
+                .items
+                .len(),
+            2
+        );
     }
 
     #[test]
@@ -2374,7 +2587,11 @@ mod tests {
         std::fs::write(&files[0], first.join("\n")).unwrap();
         std::fs::write(&files[1], say("4", &merged, r#""a\nb\nc""#)).unwrap();
         assert_eq!(
-            words(&Conversation::kept(&files.map(Some), false).unwrap().items),
+            words(
+                &Conversation::kept(&files.map(Some), Some(Path::new("/bot")))
+                    .unwrap()
+                    .items
+            ),
             ["> a", "> b|c", "> a|b", "> c"]
         );
     }
@@ -2586,17 +2803,80 @@ mod tests {
         }
     }
 
+    /// The Bot writes the path from its folder too.
+    #[test]
+    fn tells_what_a_bot_notes_down_from_what_a_worker_writes() {
+        let used = |folder: Option<&str>, name: &str, path: &str| {
+            let mut conversation = Conversation {
+                of_worker: folder.is_none(),
+                folder: folder.map(PathBuf::from),
+                ..Conversation::default()
+            };
+            let input = serde_json::json!({ "file_path": path });
+            let call = serde_json::json!({"type": "assistant", "uuid": "1", "message": {"content":
+                [{"type": "tool_use", "id": "2", "name": name, "input": input}]}});
+            conversation.take(&call.to_string());
+            match &conversation.items(None, 9)[0].what {
+                What::Step { tool, .. } => tool.clone(),
+                what => panic!("{what:?}"),
+            }
+        };
+        let bot = Some("/data/bots/a b");
+        for path in [
+            "/data/bots/a b/knowledge/a.md",
+            "/data/bots/a b/knowledge/x/y/a.md",
+            "knowledge/a.md",
+            "./knowledge/x/a.md",
+        ] {
+            let path = path.to_string();
+            for name in ["Write", "Edit"] {
+                assert_eq!(used(bot, name, &path), Tool::Note { path: path.clone() });
+            }
+            assert_eq!(used(None, "Edit", &path), Tool::Edit { path: path.clone() });
+            assert_eq!(used(bot, "Read", &path), Tool::Read { path });
+        }
+        let home = std::env::home_dir().unwrap().join("bots/a b");
+        let path = "~/bots/a b/knowledge/a.md".to_string();
+        let is = Tool::Note { path: path.clone() };
+        assert_eq!(used(home.to_str(), "Write", &path), is);
+        for path in [
+            "/data/bots/b/knowledge/a.md",
+            "/repository/knowledge/a.md",
+            "x/knowledge/a.md",
+            "knowledge/../CLAUDE.md",
+            "knowledge/a.txt",
+            "knowledge.md",
+            "CLAUDE.md",
+        ] {
+            let path = path.to_string();
+            assert_eq!(used(bot, "Edit", &path), Tool::Edit { path });
+        }
+    }
+
     /// As Claude Code 2.1.352 says it.
     #[test]
-    fn shows_what_was_written_to_a_memory() {
-        let (conversation, _) = followed([
-            r#"{"type":"assistant","uuid":"1","message":{"content":[{"type":"tool_use","id":"2","name":"Write","input":{"file_path":"~/.claude/projects/-a/memory/rule.md","content":"a"}}]}}"#,
-            r#"{"type":"user","uuid":"3","message":{"content":[{"type":"tool_result","tool_use_id":"2","content":"File created successfully"}]},"tool_use_result":{"type":"create","filePath":"/a/rule.md","content":"---\nname: a\n---\n","structuredPatch":[],"originalFile":null,"userModified":false,"memdirStamped":true}}"#,
-        ]);
-        let What::Step { end: Some(end), .. } = &conversation.items(None, 9)[0].what else {
-            panic!();
-        };
-        assert_eq!((end.created, end.added, end.output), (true, 3, true));
+    fn shows_what_was_written_to_a_note_or_a_memory() {
+        for path in [
+            "~/.claude/projects/-a/memory/rule.md",
+            "/bot/knowledge/rule.md",
+        ] {
+            let mut conversation = Conversation {
+                folder: Some("/bot".into()),
+                ..Conversation::default()
+            };
+            for line in [
+                &*format!(
+                    r#"{{"type":"assistant","uuid":"1","message":{{"content":[{{"type":"tool_use","id":"2","name":"Write","input":{{"file_path":"{path}","content":"a"}}}}]}}}}"#
+                ),
+                r#"{"type":"user","uuid":"3","message":{"content":[{"type":"tool_result","tool_use_id":"2","content":"File created successfully"}]},"tool_use_result":{"type":"create","filePath":"/a/rule.md","content":"---\nname: a\n---\n","structuredPatch":[],"originalFile":null,"userModified":false,"memdirStamped":true}}"#,
+            ] {
+                conversation.take(line);
+            }
+            let What::Step { end: Some(end), .. } = &conversation.items(None, 9)[0].what else {
+                panic!();
+            };
+            assert_eq!((end.created, end.added, end.output), (true, 3, true));
+        }
     }
 
     #[test]

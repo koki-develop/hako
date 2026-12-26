@@ -80,7 +80,7 @@ beforeEach(() => {
     }
     if (command === "open_bot") tellOfTalk(id);
     if (command === "say_to_bot") return true;
-    if (command === "setup_of_bot") return { task: "", memories: [] };
+    if (command === "setup_of_bot") return { task: "", notes: [] };
     if (command === "commands_of_bot") return commands;
     if (["pasted_files", "dropped_files", "choose_files"].includes(command)) return urls;
     if (command === "attach_file") return there[url] ?? null;
@@ -106,6 +106,7 @@ function tellOfTalk(bot: string) {
       compacting: null,
       state: { type: "idle" },
       queue: [],
+      held: null,
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
       asking: [],
       known: [],
@@ -305,6 +306,7 @@ async function askNow(id: string) {
   const question: Question = {
     id,
     item: null,
+    filled: null,
     sentence: "このコマンドの実行を許可しますか？",
     description: null,
     shown: { type: "code", text: "ls" },

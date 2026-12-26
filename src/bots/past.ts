@@ -63,7 +63,7 @@ const SEARCHES = { and: "検索し", done: "検索しました" };
 const USE = { and: "を使用し", done: "を使用しました" };
 
 // Of which file it is in matters only below a line that has several.
-const MEMORY = "メモリー";
+const KEPT = { note: "メモ", memory: "メモリー" };
 
 // What all of them did together. What was only read goes unsaid where something changed.
 export function title(steps: Step[]): Words {
@@ -83,7 +83,10 @@ export function title(steps: Step[]): Words {
   const runs = tools.filter(({ type }) => type === "run").length;
   say(edited, "件のファイル", EDIT);
   if (runs > 0) said.push({ what: [{ text: `${runs}件のコマンド` }], verb: RUN });
-  if (tools.some(isMemory)) said.push({ what: [{ text: MEMORY }], verb: UPDATE });
+  for (const [type, name] of Object.entries(KEPT)) {
+    if (tools.some((tool) => tool.type === type))
+      said.push({ what: [{ text: name }], verb: UPDATE });
+  }
   if (said.length === 0) {
     const fetched = distinct(tools.flatMap((tool) => (tool.type === "fetch" ? [tool.url] : [])));
     say(
@@ -126,12 +129,14 @@ export function titleOfOne({ what: { tool, end } }: Step, all: Step[]): Words {
   switch (tool.type) {
     case "run":
       return [firstLine(tool.command)];
+    case "note":
+    case "memory":
+      if (all.filter(({ what }) => what.tool.type === tool.type).length <= 1) {
+        return [{ text: KEPT[tool.type] + UPDATE.done }];
+      }
+      return done(named(tool.path, all), end.created ? CREATE : EDIT);
     case "write":
     case "edit":
-    case "memory":
-      if (isMemory(tool) && all.filter(({ what }) => isMemory(what.tool)).length <= 1) {
-        return [{ text: MEMORY + UPDATE.done }];
-      }
       return done(named(tool.path, all), end.created ? CREATE : EDIT);
     case "read":
       return done(named(tool.path, all), READ);
@@ -157,10 +162,6 @@ function searched(tool: Search): { what: Words; verb: Verb } {
 
 function isSearch(tool: Tool): tool is Search {
   return tool.type === "search" || tool.type === "searchWeb";
-}
-
-function isMemory({ type }: Tool): boolean {
-  return type === "memory";
 }
 
 function isEdit(tool: Tool): boolean {

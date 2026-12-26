@@ -91,6 +91,7 @@ function start() {
       compacting: null,
       state: { type: "working" },
       queue: [],
+      held: null,
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
       asking: [],
       known: [],
@@ -115,6 +116,9 @@ function start() {
       onAnswer={nothing}
       choosings={{}}
       onChoosing={nothing}
+      filled={{}}
+      onFill={nothing}
+      onOpenPage={async () => {}}
       onRevise={nothing}
       onOpenWorker={nothing}
       onSetup={nothing}

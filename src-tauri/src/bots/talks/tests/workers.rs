@@ -1,5 +1,8 @@
 use hako_runner::reports::{self, DONE};
 
+use serde_json::json;
+
+use super::hooks::{blocks, over};
 use super::*;
 
 const IDLE: &str = "idle";
@@ -154,6 +157,7 @@ fn words(items: &[Item]) -> Vec<String> {
         Shown::Said { parts } => format!("> {}", said::text(parts)),
         Shown::Told { text } => format!(">> {text}"),
         Shown::Answer { text, .. } => text.clone(),
+        Shown::Server(of) => format!("{:?}", of.became),
         other => format!("{other:?}"),
     };
     items.iter().map(word).collect()
@@ -880,6 +884,64 @@ fn what_a_worker_asks_is_done_with_in_both_conversations() {
 }
 
 #[test]
+fn has_what_a_server_asked_a_worker_when_the_user_goes_to_it_after_that() {
+    let step = r#"{"type":"assistant","uuid":"of 1","timestamp":"2026-12-24T03:07:04.599Z","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__a__b","input":{}}]}}"#;
+    let (hako, hear) = running();
+    hako.is(&hear, 1, RUNNING);
+    hako.says(&hear, 2, step);
+    hako.says(
+        &hear,
+        3,
+        r#"{"type":"control_request","request_id":"q","request":{"subtype":"elicitation","mcp_server_name":"a","message":"いい？","mode":"form","requested_schema":{"properties":{}},"property_order":[]}}"#,
+    );
+    let Told::Asking(asking) = hako.told() else {
+        panic!();
+    };
+    let expected = "のワーカーが MCP サーバー「a」からの確認への回答を求めています";
+    assert_eq!(asking[0].wish, expected);
+    let filled = serde_json::json!({ "a": "b" });
+    hako.talks.fill(&hako.worker(), "q", &filled);
+    let listed = hako.talks.lock().list[&hako.bot.id].asking[0]
+        .question
+        .clone();
+    assert_eq!(listed.filled, Some(filled));
+    hako.talks.answer(&hako.worker(), "q", &Answer::Yes);
+    assert_eq!(hako.told(), Told::Asking(vec![]));
+    hako.open_worker();
+    let kept = output(2, step.into());
+    let after = output(4, answer("a1", "終わり").replace("2026", "2999"));
+    hako.catches_up(&hear, vec![kept, after]);
+    let shown = hako.opened().0;
+    assert_eq!(
+        shown[shown.len() - 2..],
+        ["Accepted", "終わり"],
+        "{shown:?}"
+    );
+    // It is of the worker, and not of its Bot.
+    let kept = hako.bots.asked(&hako.bot.id).unwrap();
+    assert_eq!((kept.len(), &kept[0].of), (1, &hako.worker()));
+}
+
+#[test]
+fn says_that_the_user_opened_the_page_of_a_worker() {
+    let (hako, hear) = running();
+    hako.is(&hear, 1, RUNNING);
+    hako.says(
+        &hear,
+        2,
+        r#"{"type":"control_request","request_id":"q","request":{"subtype":"elicitation","mcp_server_name":"a","message":"接続","mode":"url","url":"https://a.b"}}"#,
+    );
+    for opened in [false, true] {
+        let Told::Asking(asking) = hako.told() else {
+            panic!();
+        };
+        assert_eq!(asking.len(), 1);
+        assert_eq!(asking[0].question.page().unwrap().1, opened);
+        hako.talks.opened(&hako.worker(), "q");
+    }
+}
+
+#[test]
 fn shows_a_worker_that_was_cleared_with_what_was_before() {
     let mut worker = first();
     worker.sessions.push("s2".into());
@@ -1335,4 +1397,75 @@ fn shows_what_a_bot_is_told_of_its_workers_when_it_gets_to_it() {
     hako.happens(&hear, ENDED);
     hako.line(&hear, &begins("t3"));
     assert_eq!(shown(), [row("t2/0"), row("t4/0")]);
+}
+
+#[test]
+fn gives_back_what_a_hook_kept_from_a_worker_and_shows_what_the_bot_said() {
+    let (hako, hear) = running();
+    hako.open_worker();
+    hako.catches_up(&hear, vec![]);
+    hako.settle(&hear);
+    hako.notices();
+    hako.talks.in_front(false);
+    let id = hako.worker();
+    let own = |text: &str| {
+        assert!(hako.talks.say(&id, &[text.into()], false).unwrap());
+        let sent = hako
+            .asked_of_worker()
+            .into_iter()
+            .find_map(|ask| match ask {
+                Ask::Send { line } => Some(line),
+                _ => None,
+            });
+        let sent: serde_json::Value = serde_json::from_str(&sent.unwrap()).unwrap();
+        sent["uuid"].as_str().unwrap().to_string()
+    };
+    let shown = || {
+        let short = |text: String| {
+            if text.contains("ブロックしました") {
+                "x".into()
+            } else {
+                text
+            }
+        };
+        hako.shown().into_iter().map(short).collect::<Vec<_>>()
+    };
+    let is_new = || hako.the_row().says == "ワーカーに送信できませんでした。";
+
+    let said = own("SECRET");
+    hako.is(&hear, 1, RUNNING);
+    hako.says(&hear, 2, &began(&said));
+    hako.says(&hear, 3, &blocks("だめ"));
+    hako.says(&hear, 4, &over(&[&said]));
+    hako.is(&hear, 5, IDLE);
+    let returned = hako.talks.returned().remove(&id).unwrap();
+    assert_eq!(said::text(&returned[0].parts), "SECRET");
+    assert_eq!(shown(), [">> ログインを直してください"]);
+    assert!(is_new() && hako.the_row().unread && !hako.of_file().unread);
+    assert_eq!(hako.notices(), ["ワーカーに送信できませんでした。"]);
+    // It says so in its own conversation.
+    hako.talks.in_front(true);
+    assert!(!is_new() && !hako.the_row().unread);
+
+    // What the Bot says does not go back to the user.
+    let tells = |number, id: &str| {
+        let (id, text) = (id.into(), "頼む".into());
+        hako.of_worker(&hear, number, Event::Said { id, text });
+    };
+    tells(6, "t1");
+    hako.is(&hear, 7, RUNNING);
+    hako.says(&hear, 8, &began("t1"));
+    hako.says(&hear, 9, &blocks("だめ"));
+    hako.says(&hear, 10, &over(&["t1"]));
+    hako.is(&hear, 11, IDLE);
+    assert_eq!(shown()[1..], [">> 頼む", "x"]);
+    // Claude Code does not keep it, and Hako does while Hako Bots runs. What went back is in
+    // the lines that Hako Bots has.
+    hako.open();
+    hako.log("s1", &answer("x", "はい"));
+    hako.open_worker();
+    let again = json!({"type": "user", "uuid": said, "isReplay": true,
+        "origin": {"kind": "human"}, "message": {"content": "SECRET"}});
+    hako.catches_up(&hear, vec![output(1, again.to_string())]);
+    assert_eq!(shown(), ["はい", ">> 頼む", "x"]);
 }
