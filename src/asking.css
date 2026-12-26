@@ -79,7 +79,7 @@ button {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 32px;
+  height: var(--control);
   margin: 0;
   padding: 0 12px;
   border: 0;

@@ -48,6 +48,15 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - Two pixels of room around a button show that the ring is no edge of it, on a black button and on a blue switch alike. A field and a row that reach an edge have it inside, where it is not cut off.
 - A box that is the one place to type has none: the caret says it.
 
+## The question before something is lost
+
+- The settings and the window of the Bots ask it over the page, in one way (`question.css`), so that the place to press and what the red button means are learnt once. The launcher has no page to ask over: there it is asked in the list of actions, or on a screen of its own as for uninstalling, where the keys are.
+- What is asked and the note under it are one thing, 4px apart. The answer is another, 24px away.
+- The text starts at the left and the answers are at the bottom right, as when an app is uninstalled, an extension is installed or a Bot asks: the eye goes down from the question to the act, which is the last thing it meets. Not chosen: all of it centred, with two buttons of half the width. They are easier to hit, but only this question would then be answered in another place. An Enter or a click too many is not kept away by the place, but by no button being chosen at first.
+- 380px with 24px inside holds 25 letters of 13px in a line, which is the longest note there is.
+- A button is 32px high, as those that answer for uninstalling and installing are, and 80px wide at least: 「削除」 alone would be too small to hit.
+- The page behind is darker, as it cannot be used until this is answered.
+
 ## Shadow
 
 - A shadow says how near a thing is, and there are three relations: always there with the page passing below, opened by the part that was pressed, and over the whole window. More steps would tell of an order that is not there. [Atlassian](https://atlassian.design/foundations/elevation) ties each step to a kind of surface as well.
