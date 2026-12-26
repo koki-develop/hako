@@ -5,9 +5,12 @@
 //! A Claude Code runs from when the conversation is first opened until Hako
 //! quits, also while the window is closed. All that it says is taken in here as
 //! it comes, so that a window that is opened again gets all of it.
+//!
+//! What Hako cuts off as it ends, however that happens, goes on once it is opened again
+//! and the user says so ([`Bot::unfinished`], `drafts.rs`).
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io;
 use std::mem;
@@ -16,6 +19,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use hako_runner::app::Why;
 use hako_runner::claude::{self, Model, Says, State as Doing, session};
 use hako_runner::keep::{self, KEEPS_ALL};
 use hako_runner::messages::{
@@ -31,6 +35,7 @@ use super::bot::{self, Bot, Bots};
 use super::commands::Commands;
 use super::conversation::question::{Answer, Question};
 use super::conversation::{Change, Conversation, Item, Output, said_at};
+use super::drafts::Drafts;
 use super::holdup::Holdup;
 use super::memories::{self, Memory};
 use super::news::{self, Came, News};
@@ -70,6 +75,9 @@ const FIRST: &str = "Hako";
 /// of files in the folder of each Bot.
 const ATTACHED: &str = "attached";
 
+/// The name of the folder of what the user wrote and is not done with, in the data folder.
+const DRAFTS: &str = "drafts";
+
 /// What there is to tell of a Bot or a worker, in order. All but what is of the list is
 /// only of the one whose conversation is open.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -106,7 +114,7 @@ pub enum Told {
     /// What there is to offer after a `/` is not the same any more ([`Talks::commands`]).
     Commands,
     /// The user gets this back in the box to write in. It is of any of them, and comes
-    /// until the page took it ([`Talks::took_back`]).
+    /// until the page took it ([`Talks::write_draft`]).
     Returned(Returned),
     /// What its workers wait for answers to is now this, the newest first.
     Asking(Vec<WorkerAsks>),
@@ -240,6 +248,7 @@ struct Inner {
     tell: Tell,
     notify: Notify,
     pictures: Pictures,
+    drafts: Drafts,
     all: Mutex<All>,
     /// Something of a Bot stopped that is being deleted, or all of them did.
     stopped: Condvar,
@@ -321,6 +330,9 @@ struct Talk {
     conversation: Option<Conversation>,
     stage: Stage,
     failure: Option<Trouble>,
+    /// Whether it was in the middle of something when the failure came, which it is to go
+    /// on with after that.
+    cut_off: bool,
     busy: bool,
     held_up: Option<Holdup>,
     /// Whether commands that it left running still do.
@@ -411,18 +423,18 @@ impl Talks {
             logs: home.join(".claude/projects"),
             worktrees: home.join(".hako/worktrees"),
         };
-        let pictures = Pictures::new(data.join(ATTACHED));
-        let (tell, notify) = (Box::new(tell), Box::new(notify));
-        Talks::with(Bots::new(data), means, pictures, tell, notify)
+        Talks::with(data, means, Box::new(tell), Box::new(notify))
     }
 
-    fn with(bots: Bots, means: Means, pictures: Pictures, tell: Tell, notify: Notify) -> Talks {
+    fn with(data: &Path, means: Means, tell: Tell, notify: Notify) -> Talks {
+        let drafts = Drafts::new(data.join(DRAFTS));
         Talks(Arc::new(Inner {
-            bots,
+            bots: Bots::new(data),
             means,
             tell,
             notify,
-            pictures,
+            pictures: Pictures::new(data.join(ATTACHED), &drafts.pictures()),
+            drafts,
             all: Mutex::default(),
             stopped: Condvar::new(),
         }))
@@ -507,6 +519,19 @@ impl Talks {
                 if let Err(error) = keep::keep(&self.0.means.logs, session) {
                     log::error!("failed to keep the conversation {session}: {error}");
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Tells the user of what broke off when Hako ended the last time, without them opening
+    /// the window for it. Nothing goes on by itself.
+    pub fn tell_of_unfinished(&self) -> io::Result<()> {
+        for bot in self.0.bots.all()?.unwrap_or_default() {
+            if bot.unfinished.values().any(|knows| !knows)
+                && let Err(error) = self.read(&bot.id)
+            {
+                log::error!("failed to read the conversation of a Bot: {error}");
             }
         }
         Ok(())
@@ -640,7 +665,8 @@ impl Talks {
         let said = new_uuid()?;
         self.act(id, |talk, ask| {
             talk.waiting.go_on();
-            let broke_off = talk.failure.as_ref().is_some_and(Trouble::is_in_the_middle);
+            let failure = talk.failure.as_ref();
+            let broke_off = talk.cut_off || failure.is_some_and(Trouble::is_in_the_middle);
             let changes = if broke_off && !talk.waiting.is_any_next() {
                 talk.waiting.say(&said, vec![GO_ON.into()], false);
                 talk.says(&said, &[GO_ON.into()])
@@ -841,6 +867,7 @@ impl Talks {
                 return Vec::new();
             }
             is_said = true;
+            self.0.drafts.sent(id, parts);
             let answered = if answers {
                 mem::take(&mut talk.asks)
             } else {
@@ -960,21 +987,39 @@ impl Talks {
         Ok(())
     }
 
-    /// What the user gets back and the page did not take yet, by the IDs of the Bots.
-    pub fn returned(&self) -> HashMap<String, Vec<Returned>> {
+    /// What the user has written to each Bot and not sent, and what goes back there. No
+    /// change of either is between the two.
+    pub fn written(&self) -> (HashMap<String, Vec<Part>>, HashMap<String, Vec<Returned>>) {
         let all = self.lock();
-        let talks = all.talks.iter();
-        let talks = talks.filter(|(_, talk)| !talk.returned.is_empty());
-        talks
-            .map(|(id, talk)| (id.clone(), talk.returned.clone()))
-            .collect()
+        (self.0.drafts.all(), returned(&all))
     }
 
-    /// The page took all back up to the one with this number.
-    pub fn took_back(&self, id: &str, number: u64) {
-        if let Some(talk) = self.lock().talks.get_mut(id) {
-            talk.returned.retain(|returned| returned.number > number);
+    /// Keeps what the user has written and not sent. The page took back all up to the one
+    /// with the number `took`, which is in it now.
+    pub fn write_draft(&self, id: &str, draft: Vec<Part>, took: Option<u64>) {
+        let mut all = self.lock();
+        // It can be gone by now, and would leave a file.
+        let bot = bot_of(id);
+        if all.deleting.contains_key(bot) || !self.0.bots.has(bot) {
+            return;
         }
+        self.0.drafts.write(id, draft);
+        if let (Some(number), Some(talk)) = (took, all.talks.get_mut(id)) {
+            talk.returned.retain(|returned| returned.number > number);
+            self.keep(id, talk);
+        }
+    }
+
+    /// Hako quits.
+    pub fn write_drafts(&self) {
+        self.0.drafts.write_all();
+    }
+
+    /// Has the file hold what is lost otherwise when Hako ends now.
+    fn keep(&self, id: &str, talk: &Talk) {
+        let (said, back) = talk.waiting.if_it_ended();
+        let returned = talk.returned.iter().map(|returned| returned.parts.clone());
+        self.0.drafts.keep(id, said, returned.chain(back).collect());
     }
 
     /// The user chooses what a Bot or a worker runs with, from now on.
@@ -1039,8 +1084,8 @@ impl Talks {
             .cloned()
     }
 
-    /// What was found of something that the user attaches, as a part of what they say. An
-    /// image is kept until Hako quits. None when it is no image and has no file.
+    /// What was found of something that the user attaches, as a part of what they say. None
+    /// when it is no image and has no file.
     pub fn attach(&self, Found { path, image }: Found) -> io::Result<Option<Part>> {
         if let Some(image) = image {
             let id = new_uuid()?;
@@ -1091,11 +1136,7 @@ impl Talks {
     pub fn is_any_busy(&self) -> bool {
         let all = self.lock();
         let is_busy = |talk: &Talk| {
-            talk.runs_something()
-                || talk.stage == Stage::Preparing
-                // It is only in here.
-                || !talk.is_over()
-                    && (talk.waiting.is_any_next() || !talk.waiting.queue().is_empty())
+            talk.runs_something() || talk.stage == Stage::Preparing || talk.is_at_work()
         };
         let signs_in = |signing_in: &SignIn| signing_in.since.elapsed() < SIGN_IN_TIME;
         !all.deleting.is_empty()
@@ -1115,6 +1156,12 @@ impl Talks {
         }
         let bot = self.bot(id)?;
         let mut conversation = self.kept(&bot.sessions, false)?;
+        // Only what was said to a worker has to be looked for in its conversation.
+        let of_workers: HashMap<_, _> = (bot.workers.iter())
+            .map(|worker| (workers::name(id, worker), worker))
+            .filter(|(id, _)| !self.0.drafts.said(id).is_empty())
+            .filter_map(|(id, worker)| Some((id, self.kept(&worker.sessions, true).ok()?)))
+            .collect();
         conversation.end_all(&bot.unanswered);
         self.0.pictures.add(conversation.take_pictures());
         let words = conversation.words();
@@ -1130,10 +1177,12 @@ impl Talks {
             return Ok(());
         }
         if let Entry::Vacant(place) = all.list.entry(id.into()) {
+            // As it is now: that took a moment.
+            let now = self.bot(id)?;
+            let knows = now.unfinished.get(id) == Some(&true);
             place.insert(Listed {
-                // As it is now: that took a moment.
-                row: row(&self.bot(id)?),
-                news: News::new(words, bot.unread),
+                row: row(&now),
+                news: News::new(words, bot.unread, knows),
                 asking: Vec::new(),
                 known: Vec::new(),
             });
@@ -1142,9 +1191,60 @@ impl Talks {
                 let (id, talk) = Talk::of_worker(id, worker, &bot.unanswered);
                 all.talks.insert(id, talk);
             }
+            self.pick_up(&mut all, &now, &of_workers);
             self.list(&mut all, id);
         }
         Ok(())
+    }
+
+    /// Has the Bot, which was just read, and its workers as they were when Hako ended. What
+    /// was in the middle of something broke off, and what nobody read is in the queue, but
+    /// nothing goes on until the user says so.
+    fn pick_up(&self, all: &mut All, bot: &Bot, of_workers: &HashMap<String, Conversation>) {
+        let mut unfinished = BTreeMap::new();
+        for id in workers::with(&bot.id, &all.talks) {
+            let Some(talk) = all.talks.get_mut(&id) else {
+                continue;
+            };
+            let conversation = talk.conversation.as_ref().or(of_workers.get(&id));
+            let mut said = self.0.drafts.said(&id);
+            said.retain(|text| conversation.is_none_or(|kept| !kept.has(&text.id)));
+            talk.waiting = Waiting::held(said);
+            if bot.unfinished.contains_key(&id) && !talk.is_over() {
+                talk.failure = Some(Trouble::stopped());
+                talk.cut_off = true;
+            } else {
+                // The user stopped it, or nobody is there to read that any more.
+                let back = talk.waiting.take_all();
+                talk.get_back(back);
+                for returned in &talk.returned {
+                    (self.0.tell)(&id, Told::Returned(returned.clone()));
+                }
+            }
+            self.keep(&id, talk);
+            unfinished.extend(talk.unfinished().map(|knows| (id, knows)));
+        }
+        if unfinished != bot.unfinished {
+            self.write(&bot.id, |bot| bot.unfinished.clone_from(&unfinished));
+        }
+
+        // The user hears of the Bot itself as of any that broke off, and else of a worker.
+        let is_new =
+            |id: &str| unfinished.contains_key(id) && bot.unfinished.get(id) != Some(&true);
+        let workers = workers::of(&bot.id, &all.talks);
+        let worker = workers.iter().find(|(id, ..)| is_new(id));
+        if let Some((_, hand, _)) = worker
+            && !is_new(&bot.id)
+            && let Some(listed) = all.list.get_mut(&bot.id)
+        {
+            listed.news.broke_off();
+            let short = Trouble::stopped().short;
+            (self.0.notify)(notices::Told::New(Notice {
+                id: notices::of_words(&bot.id),
+                title: bot.name.clone(),
+                body: format!("「{}」{short}", hand.is.title),
+            }));
+        }
     }
 
     /// What Claude Code keeps of these conversations, as one.
@@ -1185,7 +1285,7 @@ impl Talks {
         let (state, returns) = (talk.state(), talk.returns);
         let (queue, runs) = (talk.waiting.queue().to_vec(), talk.runs.clone());
         let commands = talk.commands.clone();
-        let unanswered = talk.unanswered();
+        let (unanswered, unfinished) = (talk.unanswered(), talk.unfinished());
         let changes = change(talk, &|what| {
             if let Some((_, ask)) = &hako_bots {
                 ask(request(id, what));
@@ -1212,6 +1312,14 @@ impl Talks {
                 bot.unanswered.extend(now);
             });
         }
+        let now = talk.unfinished();
+        if now != unfinished {
+            self.write(bot, |bot| match now {
+                Some(knows) => drop(bot.unfinished.insert(id.into(), knows)),
+                None => drop(bot.unfinished.remove(id)),
+            });
+        }
+        self.keep(id, talk);
         let now = talk.state();
         if shows {
             if talk.waiting.queue() != queue {
@@ -1292,8 +1400,10 @@ impl Talks {
         for told in listed.notices(&came, talk) {
             (self.0.notify)(told);
         }
-        if let Some(talk) = talks.get_mut(bot) {
-            talk.stopped &= at_work;
+        for id in workers::with(bot, talks) {
+            if let Some(talk) = talks.get_mut(&id) {
+                talk.stopped &= talk.is_at_work();
+            }
         }
         if listed.row.unread != row.unread {
             let unread = listed.row.unread;
@@ -1374,7 +1484,7 @@ impl Talks {
             for id in workers::with(&id, &all.talks) {
                 talks.change(&mut all, &id, |talk, _| match talk.stage {
                     Stage::Preparing if let Some(trouble) = &trouble => {
-                        let trouble = talk.failure.take().unwrap_or(trouble.clone());
+                        let trouble = talk.failure.clone().unwrap_or(trouble.clone());
                         talk.off(Some(trouble))
                     }
                     Stage::Preparing => talk.end_for_now(),
@@ -1561,6 +1671,8 @@ impl Talks {
 
     /// Hako Bots ended, and nobody asked it to.
     fn broke_off(&self, all: &mut All, over: &Over) {
+        // It did nothing yet, as the one of the Hako before still runs.
+        let is_late = *over == Over::Itself(Why::NotAlone);
         // A Bot before its workers, as it broke off when one of them did.
         for id in in_order(all) {
             let of_bot = workers::of(&id, &all.talks);
@@ -1571,6 +1683,15 @@ impl Talks {
                 talk.forget();
                 let of_worker = talk.worker.as_mut().is_some_and(Hand::over);
                 let is_new = any_worker && talk.failure.is_none();
+                if is_late {
+                    return match talk.stage {
+                        Stage::On => {
+                            let trouble = || Trouble::not_started(over.to_string());
+                            talk.off(Some(talk.failure.clone().unwrap_or_else(trouble)))
+                        }
+                        _ => Vec::new(),
+                    };
+                }
                 if talk.stage == Stage::On || talk.stage == Stage::Off && is_new {
                     // Else the next one starts once there is something to do.
                     let broke_off = was_at_work || any_worker || of_worker;
@@ -1619,6 +1740,17 @@ impl Talks {
                 talk.end_for_now()
             });
             self.caught_up(all, &id, Vec::new());
+        }
+        // Nor do the ones that were not read yet go on with anything.
+        let bots = self.0.bots.all();
+        let bots = bots.inspect_err(|error| log::error!("failed to read the Bots: {error}"));
+        for bot in bots.ok().flatten().unwrap_or_default() {
+            if !all.list.contains_key(&bot.id) {
+                self.0.drafts.take_back(&bot.id);
+                if !bot.unfinished.is_empty() {
+                    self.write(&bot.id, |bot| bot.unfinished.clear());
+                }
+            }
         }
     }
 
@@ -1720,7 +1852,9 @@ impl Talks {
                 match Says::read(&line) {
                     Some(Says::Is(doing)) => {
                         let idle = doing == Doing::Idle;
-                        talk.busy = !idle;
+                        if mem::replace(&mut talk.busy, !idle) && idle {
+                            talk.waiting.rests();
+                        }
                         if talk.worker.is_none()
                             && let Some(session) = session(&line)
                         {
@@ -1812,6 +1946,15 @@ impl Talks {
     }
 }
 
+/// What the user gets back and the page did not take yet, by the IDs of the Bots.
+fn returned(all: &All) -> HashMap<String, Vec<Returned>> {
+    let talks = all.talks.iter();
+    let talks = talks.filter(|(_, talk)| !talk.returned.is_empty());
+    talks
+        .map(|(id, talk)| (id.clone(), talk.returned.clone()))
+        .collect()
+}
+
 impl Listed {
     /// What the notices say of what came. The Bot itself is the `talk`.
     fn notices(&self, came: &Came, talk: &Talk) -> Vec<notices::Told> {
@@ -1863,6 +2006,7 @@ impl Talk {
             conversation: None,
             stage: Stage::Off,
             failure: None,
+            cut_off: false,
             busy: false,
             held_up: None,
             background: false,
@@ -1897,6 +2041,21 @@ impl Talk {
             (None, _) if self.is_at_work() => State::Working,
             (None, _) => State::Idle,
         }
+    }
+
+    /// Whether it is in the middle of something that is to go on, if all ended now. Not
+    /// when the user stopped it, nor when only a command that it left running still runs:
+    /// there is nothing to go on with then.
+    fn is_in_the_middle(&self) -> bool {
+        let is_cut_off = self.cut_off && self.failure.is_some();
+        let is_at_it = self.busy || self.waiting.is_any_begun() || self.is_told();
+        !self.is_over() && (is_cut_off || is_at_it && !self.stopped || self.waiting.is_any_left())
+    }
+
+    /// What the file of the Bot has of that ([`Bot::unfinished`]).
+    fn unfinished(&self) -> Option<bool> {
+        let knows = self.cut_off && self.failure.is_some();
+        self.is_in_the_middle().then_some(knows)
     }
 
     /// Whether it answers, or is about to. It is idle for a moment before it gets
@@ -1982,6 +2141,9 @@ impl Talk {
 
     /// The user had it end. They get back what was not read, for when they go on.
     fn end_for_now(&mut self) -> Vec<Change> {
+        if mem::take(&mut self.cut_off) {
+            self.failure = None;
+        }
         let back = self.waiting.take_all();
         let mut changes = self.get_back(back);
         if self.stage != Stage::Off {
@@ -1995,7 +2157,11 @@ impl Talk {
         if let Some(hand) = &mut self.worker {
             hand.running = false;
         }
-        self.failure = failure;
+        let is_in_the_middle = self.is_in_the_middle();
+        // What broke off before is still to go on.
+        let before = self.failure.take().filter(|_| self.cut_off);
+        self.failure = failure.or(before);
+        self.cut_off = is_in_the_middle;
         self.busy = false;
         self.held_up = None;
         self.background = false;
@@ -2151,6 +2317,7 @@ mod tests {
     use crate::testing::Folder;
 
     mod bots;
+    mod unfinished;
     mod workers;
 
     const LIMIT: Duration = Duration::from_secs(30);
@@ -2169,6 +2336,12 @@ mod tests {
         hears: Receiver<Hear>,
         logs: PathBuf,
         folder: Folder,
+    }
+
+    impl Talks {
+        fn returned(&self) -> HashMap<String, Vec<Returned>> {
+            self.written().1
+        }
     }
 
     struct GivenUp(Sender<bool>);
@@ -2194,9 +2367,18 @@ mod tests {
         let bot = bots.make("Hako", 0, "").unwrap();
         let sessions = sessions.iter().copied().map(String::from).collect();
         bots.change(&bot.id, |bot| bot.sessions = sessions).unwrap();
-        let logs = folder.join("logs");
-        fs::create_dir_all(logs.join("-a")).unwrap();
+        fs::create_dir_all(folder.join("logs/-a")).unwrap();
+        opened(folder, bot, claude_code)
+    }
 
+    /// Hako is opened with what there is in the folder.
+    fn opened(
+        folder: Folder,
+        bot: Bot,
+        claude_code: impl Fn(&dyn Fn(u64, u64)) -> Result<Got, No> + Send + Sync + 'static,
+    ) -> Outside {
+        let bots = Bots::new(folder.path());
+        let logs = folder.join("logs");
         let (ask, asked) = channel();
         let (to_sign_in, sign_ins) = channel();
         let to_sign_in = Mutex::new(to_sign_in);
@@ -2231,9 +2413,8 @@ mod tests {
         let (notify, notified) = channel();
         let notify = Mutex::new(notify);
         let talks = Talks::with(
-            Bots::new(folder.path()),
+            folder.path(),
             means,
-            Pictures::new(folder.join("attached")),
             Box::new(move |_, what| {
                 let _ = tell.lock().unwrap().send(what);
             }),
@@ -3175,7 +3356,7 @@ mod tests {
         };
         assert_eq!(hako.told(), Told::Returned(returned.clone()));
         assert_eq!(hako.talks.returned()[&hako.bot.id], [returned]);
-        hako.talks.took_back(&hako.bot.id, 1);
+        hako.talks.write_draft(&hako.bot.id, vec![], Some(1));
         assert!(hako.talks.returned().is_empty());
         hako.state(&hear, "idle", "s");
         assert!(!hako.talks.is_any_busy());
@@ -3254,8 +3435,8 @@ mod tests {
         let (hear, _) = busy(&hako, &["やあ", "一", "二"]);
         hako.happens(&hear, cut_off());
         assert_eq!(hako.told(), Told::Now(broke_off()));
-        // An update would lose it.
-        assert!(hako.talks.is_any_busy());
+        // It is there after an update too.
+        assert!(!hako.talks.is_any_busy());
         hako.open();
         assert!(matches!(hako.told(), Told::Opened { state, .. } if state == broke_off()));
         assert_eq!(hako.queue(), ["一", "二"]);
@@ -3724,8 +3905,7 @@ mod tests {
         assert!(matches!(hako.told(), Told::Changed(_)));
         assert_eq!(hako.told(), Told::Now(State::Preparing));
         assert_eq!(hako.told(), failed);
-        // What was said is only in here.
-        assert!(hako.talks.is_any_busy());
+        assert!(!hako.talks.is_any_busy());
     }
 
     #[test]

@@ -47,13 +47,20 @@ pub struct Came {
 }
 
 impl News {
-    /// Of a Bot that said this much in the conversations before.
-    pub fn new(words: usize, unread: bool) -> News {
+    /// Of a Bot that said this much in the conversations before. `failed` is whether the
+    /// user knows already that it broke off.
+    pub fn new(words: usize, unread: bool, failed: bool) -> News {
         News {
             known: words,
             unread,
+            failed,
             ..News::default()
         }
+    }
+
+    /// Something of it broke off that is not its own conversation.
+    pub fn broke_off(&mut self) {
+        self.unread = true;
     }
 
     /// The user goes elsewhere, and is to come back to what still waits for an answer.

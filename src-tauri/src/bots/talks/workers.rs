@@ -58,7 +58,7 @@ pub struct Heard {
 }
 
 /// The name of a worker in Hako Bots.
-fn name(bot: &str, worker: &Worker) -> String {
+pub fn name(bot: &str, worker: &Worker) -> String {
     format!("{bot}/w{}", worker.number)
 }
 

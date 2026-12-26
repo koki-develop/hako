@@ -160,6 +160,7 @@ impl Talks {
         }
         // With what it remembers, and what it said while it stopped.
         delete_folder(&kept)
+            .and_then(|()| self.0.drafts.remove(id))
             .and_then(|()| self.0.bots.remove(id))
             .map_err(|error| error.to_string())
     }

@@ -6,6 +6,7 @@
 //!
 //! It is not in `hako.db`, which never holds what the user typed. No Tauri types.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -47,6 +48,11 @@ pub struct Bot {
     /// IDs of the items. Claude Code notes them down as if they were cut off.
     #[serde(default)]
     pub unanswered: Vec<String>,
+    /// The conversations of it and its workers that are in the middle of something, by
+    /// their names, and whether the user knows that they were cut off. As Hako can end at
+    /// any time, one is in here from when it begins.
+    #[serde(default)]
+    pub unfinished: BTreeMap<String, bool>,
     /// What another part of Hako, or a newer Hako, has in the file.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -159,6 +165,7 @@ impl Bots {
             expanded: false,
             runs: Choice::default(),
             unanswered: Vec::new(),
+            unfinished: BTreeMap::new(),
             rest: Map::new(),
         };
         fs::create_dir_all(self.folder(&bot.id))?;
@@ -230,6 +237,11 @@ impl Bots {
     pub fn remove(&self, id: &str) -> io::Result<()> {
         let _changes = self.changes();
         fs::remove_file(self.file(id))
+    }
+
+    /// Whether there is one with this ID.
+    pub fn has(&self, id: &str) -> bool {
+        self.file(id).exists()
     }
 
     fn file(&self, id: &str) -> PathBuf {
@@ -446,7 +458,7 @@ mod tests {
             serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap(),
             serde_json::json!({
                 "name": "ghasec", "mark": 2, "sessions": ["s1"], "unread": false,
-                "workers": [], "expanded": false, "runs": {"model": null, "effort": null}, "unanswered": [], "others": [{"name": "w1"}], "later": null,
+                "workers": [], "expanded": false, "runs": {"model": null, "effort": null}, "unanswered": [], "unfinished": {}, "others": [{"name": "w1"}], "later": null,
             })
         );
     }
