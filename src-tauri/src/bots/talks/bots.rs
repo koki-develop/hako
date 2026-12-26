@@ -21,10 +21,20 @@ const NOT_SEEN: &str = "Nothing was changed, as its instructions are not what yo
 /// What the Bot is told, or why nothing was done.
 type Done = Result<String, String>;
 
+/// What the Claude Code of a Bot has of it from when it started.
 #[derive(PartialEq)]
 pub(super) struct Look {
     name: String,
     task: String,
+}
+
+impl Look {
+    pub(super) fn new(bot: &Bot, task: &str) -> Look {
+        Look {
+            name: bot.name.clone(),
+            task: task.into(),
+        }
+    }
 }
 
 /// What became of a change of a Bot.
@@ -164,26 +174,18 @@ impl Talks {
         id: &str,
         change: impl FnOnce(&mut Bot, &mut String) -> T,
     ) -> io::Result<Put<T>> {
-        let look = |bot: &Bot, task: &String| Look {
-            name: bot.name.clone(),
-            task: task.clone(),
-        };
         let written = self.0.bots.set_up(id, |bot, task| {
-            let before = look(bot, task);
+            let before = Look::new(bot, task);
             let done = change(bot, task);
             // Without a text, there is no file.
             if task.trim().is_empty() {
                 task.clear();
             }
-            (done, before, look(bot, task))
+            (done, before, Look::new(bot, task))
         });
         // One of the two can be written also when the other could not.
         let bot = self.bot(id)?;
-        let is_same = matches!(&written, Ok((_, before, after)) if before == after);
         let mut all = self.lock();
-        if !is_same {
-            all.outdate(id);
-        }
         let row = match all.list.get_mut(id) {
             Some(listed) => {
                 listed.row.name = bot.name;

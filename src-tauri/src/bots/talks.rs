@@ -35,8 +35,8 @@ use super::conversation::form;
 use super::conversation::question::{Answer, Question, Unasked};
 use super::conversation::{Change, Conversation, Held, Item, Output, said_at};
 use super::holdup::Holdup;
-use super::memories::{self, Memory};
 use super::news::{self, Came, News};
+use super::notes::{self, Note};
 use super::notices::{self, Notice};
 use super::picture::{About as Size, Pictures};
 use super::said::{self, Image, Part};
@@ -45,6 +45,7 @@ use super::waiting::{self, Back, Text, Waiting};
 use super::{hako_bots, instructions, login_shell, words};
 use crate::ai::{Got, No};
 use crate::trash::trash;
+use bots::Look;
 use workers::{Hand, Heard, WorkerRow};
 
 pub use workers::bot_of;
@@ -247,6 +248,8 @@ struct Inner {
     tell: Tell,
     notify: Notify,
     pictures: Pictures,
+    /// Nothing else waits for it, unlike for `all`.
+    preparing_notes: Mutex<()>,
     all: Mutex<All>,
     /// Something of a Bot stopped that is being deleted, or all of them did.
     stopped: Condvar,
@@ -271,16 +274,6 @@ struct All {
     signing_in: Option<SignIn>,
     /// How often the user was to sign in.
     sign_ins: u64,
-}
-
-impl All {
-    /// What the Claude Code of a Bot reads when it starts is another one now. One that is
-    /// on its way reads it.
-    fn outdate(&mut self, bot: &str) {
-        if let Some(talk) = self.talks.get_mut(bot) {
-            talk.is_outdated = talk.stage == Stage::On;
-        }
-    }
 }
 
 /// The user signs in to Claude in their browser.
@@ -345,9 +338,9 @@ struct Talk {
     is_needed: bool,
     /// Whether the user signed in to Claude since it was last at work.
     is_signed_in: bool,
-    /// Whether its Claude Code goes by something that is not so any more: it reads the
-    /// name of the Bot, its `CLAUDE.md` and what it remembers only when it starts.
-    is_outdated: bool,
+    /// What the Claude Code of a Bot goes by, as it reads that only when it starts. None
+    /// when it does not run, or that could not be read.
+    goes_by: Option<Look>,
     /// What each Bot was to do when this one last got to see that, by their IDs.
     seen: HashMap<String, String>,
     /// Whether its Claude Code was asked to stop, so that the next one gets what waits.
@@ -397,8 +390,8 @@ enum Stage {
 pub struct Setup {
     /// What the user has it do.
     task: String,
-    /// What it remembers, the newest first.
-    memories: Vec<Memory>,
+    /// What it noted down, the newest first.
+    notes: Vec<Note>,
 }
 
 /// What the user changed about a Bot. The rest can have changed since they saw it.
@@ -447,6 +440,7 @@ impl Talks {
             tell,
             notify,
             pictures,
+            preparing_notes: Mutex::default(),
             all: Mutex::default(),
             stopped: Condvar::new(),
         }))
@@ -485,19 +479,49 @@ impl Talks {
 
     /// What there is to change about a Bot, besides what its row shows.
     pub fn setup(&self, id: &str) -> io::Result<Setup> {
-        self.bot(id)?;
+        self.is_there(id)?;
+        self.prepare_notes(id);
         Ok(Setup {
             task: self.0.bots.task(id)?,
-            memories: memories::all(&self.memory_of(id))?,
+            notes: notes::all(&self.notes_of(id))?,
         })
     }
 
-    /// Deletes what a Bot remembers in the file with this name.
-    pub fn forget(&self, id: &str, file: &str) -> io::Result<()> {
-        self.is_there(id)?;
-        memories::forget(&self.memory_of(id), file)?;
-        self.lock().outdate(id);
-        Ok(())
+    /// Makes the folder for the notes of a Bot, or its first search in it fails. The first
+    /// time, what Claude Code remembered for the Bot goes in there. It can take a moment, so
+    /// nothing else is to wait for it.
+    fn prepare_notes(&self, id: &str) {
+        // The settings can be opened as it starts.
+        let preparing = &self.0.preparing_notes;
+        let _one = preparing.lock().unwrap_or_else(PoisonError::into_inner);
+        let folder = self.notes_of(id);
+        let prepare = || {
+            match fs::create_dir(&folder) {
+                Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+                _ => {}
+            }
+            if self.bot(id)?.carried_over {
+                return Ok(());
+            }
+            notes::carry_over(&self.kept_of(id).join("memory"), &folder)?;
+            self.0.bots.change(id, |bot| bot.carried_over = true)
+        };
+        // The Bot does without, and the next time it is tried again.
+        if let Err(error) = prepare() {
+            log::error!("failed to prepare the notes of a Bot: {error}");
+        }
+    }
+
+    fn notes_of(&self, id: &str) -> PathBuf {
+        self.0.bots.folder(id).join(notes::FOLDER)
+    }
+
+    /// What the Claude Code of a Bot would go by if it started now.
+    fn look(&self, id: &str) -> Option<Look> {
+        let look = || Ok::<_, io::Error>(Look::new(&self.bot(id)?, &self.0.bots.task(id)?));
+        look()
+            .inspect_err(|error| log::error!("failed to read what a Bot is to do: {error}"))
+            .ok()
     }
 
     /// Fails for a Bot that nothing can be asked of any more.
@@ -773,7 +797,7 @@ impl Talks {
             hand.map(|hand| hand.is.sessions.clone())
         };
         let left = left.and_then(|sessions| {
-            let kept = self.kept(&sessions, true);
+            let kept = self.kept(&sessions, None);
             kept.inspect_err(|error| log::error!("failed to read a conversation: {error}"))
                 .ok()
         });
@@ -880,6 +904,7 @@ impl Talks {
         // Claude Code reads a command only once the answer it works on is over.
         let answers = answers && !said::text(parts).starts_with('/');
         let mut is_said = false;
+        let look = (id == bot_of(id)).then(|| self.look(id)).flatten();
         self.act(id, |talk, ask| {
             if talk.is_over() || talk.worker.as_ref().is_some_and(|hand| hand.is_unread) {
                 return Vec::new();
@@ -892,7 +917,8 @@ impl Talks {
                 Vec::new()
             };
             // What is said in the middle of something is for the one that is at it.
-            let is_outdated = talk.is_outdated && !talk.has_next() && answered.is_empty();
+            let goes_by_another = look.is_some() && talk.goes_by.is_some() && talk.goes_by != look;
+            let is_outdated = goes_by_another && !talk.has_next() && answered.is_empty();
             if is_outdated || talk.is_signed_out(talk.conversation.as_ref()) {
                 talk.make_way(ask);
             }
@@ -918,15 +944,11 @@ impl Talks {
         Ok(is_said)
     }
 
-    /// Where Claude Code has the conversations of a Bot, and what it remembers.
+    /// Where Claude Code has the conversations of a Bot, and what it remembered
+    /// before a Bot had notes.
     fn kept_of(&self, id: &str) -> PathBuf {
         let folder = self.0.bots.folder(id);
         self.0.means.logs.join(keep::project_of(&folder))
-    }
-
-    /// Where it keeps what the Bot remembers.
-    fn memory_of(&self, id: &str) -> PathBuf {
-        self.kept_of(id).join("memory")
     }
 
     /// Has the Bot read all of the queue at once, and leave what it does for that.
@@ -1217,7 +1239,10 @@ impl Talks {
             return Ok(());
         }
         let bot = self.bot(id)?;
-        let mut conversation = self.kept(&bot.sessions, false)?;
+        // As Claude Code has it, which goes to where a link leads.
+        let folder = self.0.bots.folder(id);
+        let folder = folder.canonicalize().unwrap_or(folder);
+        let mut conversation = self.kept(&bot.sessions, Some(&folder))?;
         conversation.end_all(&bot.unanswered);
         let mut asked = self.0.bots.asked(id)?;
         let own: Vec<_> = asked.extract_if(.., |asked| asked.of == id).collect();
@@ -1257,9 +1282,10 @@ impl Talks {
     }
 
     /// What Claude Code keeps of these conversations, as one.
-    fn kept(&self, sessions: &[String], of_worker: bool) -> io::Result<Conversation> {
+    /// `folder` is as in [`Conversation::kept`].
+    fn kept(&self, sessions: &[String], folder: Option<&Path>) -> io::Result<Conversation> {
         let files: io::Result<Vec<_>> = sessions.iter().map(|id| self.log(id)).collect();
-        Conversation::kept(&files?, of_worker)
+        Conversation::kept(&files?, folder)
     }
 
     fn bot(&self, id: &str) -> io::Result<Bot> {
@@ -1475,6 +1501,7 @@ impl Talks {
                     path.join().unwrap_or_else(|_| Err("it panicked".into())),
                 )
             });
+            talks.prepare_notes(&id);
             // Without the tools that the user installed, there is still the rest.
             let path = path.unwrap_or_else(|error| {
                 log::error!("failed to get the PATH of the user: {error}");
@@ -1574,6 +1601,8 @@ impl Talks {
         };
         // As it is now: the user can have given it another name.
         let bot = self.bot(id).map_err(|error| error.to_string())?;
+        // Before Claude Code reads it, so that no change is missed.
+        let goes_by = self.look(id);
         let logs = &self.0.means.logs;
         ask(request(
             id,
@@ -1585,10 +1614,11 @@ impl Talks {
                 arguments: [
                     vec![
                         "--settings".into(),
-                        // Else it can be the one of a git repository above the folder, and
-                        // what the Bot remembers mixes with what is the user's.
+                        // It has notes in the place of what Claude Code remembers. The
+                        // variable wins over the setting `autoMemoryEnabled`, and the user can
+                        // have it at 0.
                         json!({
-                            "autoMemoryDirectory": self.memory_of(id),
+                            "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
                             KEEPS_ALL.0: KEEPS_ALL.1,
                         })
                         .to_string(),
@@ -1609,6 +1639,9 @@ impl Talks {
                 runs: bot.runs,
             }),
         ));
+        if let Some(talk) = talks.get_mut(id) {
+            talk.goes_by = goes_by;
+        }
         for id in workers::with(id, &all.talks) {
             self.change(all, &id, |talk, ask| {
                 if talk.stage != Stage::On {
@@ -1874,7 +1907,7 @@ impl Talks {
                     }
                     Some(Says::Dropped(said)) => changes.extend(talk.never_began(Some(&said))),
                     Some(Says::Answered(Answered::Halted)) => {
-                        changes.extend(self.halted(talk, &line));
+                        changes.extend(self.halted(id, talk, &line));
                     }
                     Some(Says::Asks(id, _)) => {
                         match Question::read(id, &line, &|id| self.look_of(id)) {
@@ -1945,12 +1978,13 @@ impl Talks {
 
     /// A hook of the user stopped it in the middle of an answer. Claude Code has kept why by
     /// now, and does not say it. A conversation that is not here is read with that in it.
-    fn halted(&self, talk: &mut Talk, line: &str) -> Vec<Change> {
+    fn halted(&self, id: &str, talk: &mut Talk, line: &str) -> Vec<Change> {
         let Some(conversation) = &mut talk.conversation else {
             return Vec::new();
         };
+        let folder = talk.worker.is_none().then(|| self.0.bots.folder(id));
         let kept = session(line).map_or(Ok(None), |session| {
-            let kept = self.kept(&[session], talk.worker.is_some())?;
+            let kept = self.kept(&[session], folder.as_deref())?;
             Ok::<_, io::Error>(kept.last_halt(conversation))
         });
         let kept = kept.unwrap_or_else(|error| {
@@ -2082,7 +2116,7 @@ impl Talk {
             heard: Vec::new(),
             is_needed: false,
             is_signed_in: false,
-            is_outdated: false,
+            goes_by: None,
             seen: HashMap::new(),
             makes_way: false,
             stopped: false,
@@ -2272,7 +2306,7 @@ impl Talk {
         self.busy = false;
         self.held_up = None;
         self.background = false;
-        self.is_outdated = false;
+        self.goes_by = None;
         let held = self.hooks.end();
         let held = held.map_or(Vec::new(), |held| self.hold(held));
         self.unanswered = self.unanswered();
@@ -2724,7 +2758,7 @@ mod tests {
         let id = &hako.bot.id;
         let setup = |task: &str| Setup {
             task: task.into(),
-            memories: vec![],
+            notes: vec![],
         };
         assert_eq!(hako.talks.setup(id).unwrap(), setup(""));
         let set_up = |changes| {
@@ -2761,7 +2795,6 @@ mod tests {
         for id in ["none", "../bots"] {
             let is = |error: io::Error| error.kind() == io::ErrorKind::NotFound;
             assert!(hako.talks.setup(id).is_err_and(is));
-            assert!(hako.talks.forget(id, "a.md").is_err_and(is));
             assert!(hako.talks.set_up(id, task("a")).is_err_and(is));
         }
     }
@@ -3881,7 +3914,7 @@ mod tests {
         hako.asks_nothing();
     }
 
-    /// What it is to do and what it remembers. The mark is only for the user to see.
+    /// The mark is only for the user to see.
     #[test]
     fn is_started_again_for_all_that_it_reads_then_but_not_for_a_mark() {
         let hako = ready(&[]);
@@ -3912,18 +3945,124 @@ mod tests {
         hako.line(&hear, &began(&said));
         hako.state(&hear, "idle", "s");
 
-        let memories = hako.talks.memory_of(&hako.bot.id);
-        fs::create_dir_all(&memories).unwrap();
-        fs::write(memories.join("a.md"), "").unwrap();
-        let remembered = || hako.talks.setup(&hako.bot.id).unwrap().memories.len();
-        assert_eq!(remembered(), 1);
-        hako.talks.forget(&hako.bot.id, "a.md").unwrap();
-        assert_eq!(remembered(), 0);
+        // The Bot wrote that itself, or the user did in another app.
+        let folder = hako.bots.folder(&hako.bot.id);
+        fs::write(folder.join("CLAUDE.md"), "短く。\n英語で。").unwrap();
         hako.say("d");
         hako.make_way(&hear, &hako.bot.id);
         hako.start();
-        assert_eq!(hako.sent().1, "d");
+        let (said, text) = hako.sent();
+        assert_eq!(text, "d");
+        hako.state(&hear, "running", "s");
+        hako.line(&hear, &began(&said));
+        hako.state(&hear, "idle", "s");
+
+        // It searches its notes each time.
+        fs::write(folder.join("knowledge/a.md"), "a").unwrap();
+        // Nobody can tell what is in this.
+        fs::write(folder.join("CLAUDE.md"), b"\xff").unwrap();
+        hako.say("e");
+        assert_eq!(hako.sent().1, "e");
         hako.asks_nothing();
+    }
+
+    /// Or it would stop in the middle of its work for what is not for it.
+    #[test]
+    fn a_worker_is_not_started_again_for_what_its_bot_goes_by() {
+        let hako = ready(&[]);
+        let (hear, _) = busy(&hako, &["a"]);
+        hako.state(&hear, "idle", "s");
+        let is = Worker {
+            working: false,
+            ..worker(1, "題名")
+        };
+        hako.happens(&hear, Event::Workers(vec![is]));
+        let worker = worker_of(&hako);
+        hako.talks.open(&worker).unwrap();
+        fs::write(hako.bots.folder(&hako.bot.id).join("CLAUDE.md"), "短く。").unwrap();
+        assert!(hako.talks.say(&worker, &["b".into()], false).unwrap());
+        let mut asked = hako.asked.iter();
+        let asked = asked.find(|asked| matches!(asked.ask, Ask::Send { .. } | Ask::StopOne));
+        let asked = asked.unwrap();
+        assert_eq!(asked.conversation, worker);
+        assert!(matches!(asked.ask, Ask::Send { .. }), "{asked:?}");
+        hako.asks_nothing();
+    }
+
+    #[test]
+    fn has_notes_in_the_place_of_what_claude_code_remembers() {
+        let hako = ready(&[]);
+        hako.open();
+        let start = hako.start();
+        assert_eq!(start.arguments[0], "--settings");
+        let settings: serde_json::Value = serde_json::from_str(&start.arguments[1]).unwrap();
+        let expected = json!({
+            "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
+            KEEPS_ALL.0: KEEPS_ALL.1,
+        });
+        assert_eq!(settings, expected);
+        // So that its first search finds a folder.
+        assert!(hako.bots.folder(&hako.bot.id).join("knowledge").is_dir());
+
+        // A repository is not only for the workers of Hako.
+        let of_workers = start.workers.unwrap().arguments.concat();
+        assert!(!of_workers.contains("AUTO_MEMORY") && !of_workers.contains("knowledge"));
+    }
+
+    #[test]
+    fn has_what_was_remembered_among_its_notes_once() {
+        let hako = ready(&[]);
+        let id = &hako.bot.id;
+        let folder = hako.bots.folder(id);
+        let carried_over = |is: Option<bool>| {
+            if let Some(is) = is {
+                let change = |bot: &mut Bot| bot.carried_over = is;
+                hako.bots.change(id, change).unwrap();
+            }
+            hako.bots.all().unwrap().unwrap()[0].carried_over
+        };
+        // There was never anything to carry over for a new one.
+        assert!(carried_over(None));
+        carried_over(Some(false));
+        let memory = hako.talks.kept_of(id).join("memory");
+        fs::create_dir_all(&memory).unwrap();
+        for file in ["MEMORY.md", "a.md", "b.md"] {
+            fs::write(memory.join(file), file).unwrap();
+        }
+        let files = || {
+            let notes = hako.talks.setup(id).unwrap().notes.into_iter();
+            let mut files: Vec<_> = notes.map(|note| note.file).collect();
+            files.sort();
+            files
+        };
+
+        // It cannot write there, and works all the same.
+        fs::write(folder.join("knowledge"), "").unwrap();
+        assert!(hako.talks.setup(id).is_err());
+        hako.open();
+        hako.start();
+        assert!(!carried_over(None));
+
+        fs::remove_file(folder.join("knowledge")).unwrap();
+        assert_eq!(files(), ["a.md", "b.md"]);
+        assert!(carried_over(None));
+        // The Bot deleted one since.
+        fs::remove_file(folder.join("knowledge/a.md")).unwrap();
+        assert_eq!(files(), ["b.md"]);
+        fs::remove_dir_all(folder.join("knowledge")).unwrap();
+        assert!(files().is_empty());
+        assert!(folder.join("knowledge").is_dir());
+    }
+
+    /// The error is the one that says so.
+    #[test]
+    fn a_folder_that_is_gone_is_not_there_again_for_the_notes() {
+        let hako = ready(&[]);
+        let folder = hako.bots.folder(&hako.bot.id);
+        fs::remove_dir(&folder).unwrap();
+        hako.open();
+        hako.start();
+        assert!(!folder.exists());
     }
 
     #[test]

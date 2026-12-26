@@ -18,6 +18,7 @@ The parts there are, and what each is for. Take one of these before you make ano
 | do anything else                                  | a grey button (`--fill`)                                                                                                  |
 | go back, close, copy, add                         | an icon, with a surface only under the pointer                                                                            |
 | take away a row, or what a field holds            | the round × of `CrossButton.tsx`; in the Bots `CrossMark`                                                                 |
+| find something in a long list                     | `SearchField.tsx`, at the end of the line of its heading                                                                  |
 | write, press a key or choose a value              | a field: `--field-edge` and the shade of the page                                                                         |
 | turn on or off                                    | the switch of macOS, which acts at once                                                                                   |
 | choose one or some of a few that are all shown    | the marks of `bots/Choices.tsx`                                                                                           |
@@ -91,7 +92,7 @@ Others go by the same: Raycast has the name of the main action white and the nex
 
 There are two kinds, and which it is decides the shade.
 
-- **It says where to write, press or choose** (`--field-edge`, 52%): the search and the values in the settings, a hotkey, 「自由に入力」, the fields and menus of what a Bot asks, an empty mark. Without the edge nobody could tell where the part is, so it is 3:1 or more, as [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks of what is needed to find a control, and as [Primer](https://primer.style/foundations/color/accessibility) asks of the border of every input. All that hold a value have it, not only the empty ones, or one kind of field would have two looks. A hotkey that is not set holds none: 「なし」 is plain in a list of hundreds of apps, where the few that are set are what someone looks for, and the edge comes with the pointer. One that cannot be pressed, as of an app that is gone, has none either.
+- **It says where to write, press or choose** (`--field-edge`, 52%): the search and the values in the settings, the search of the notes of a Bot, a hotkey, 「自由に入力」, the fields and menus of what a Bot asks, an empty mark. Without the edge nobody could tell where the part is, so it is 3:1 or more, as [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks of what is needed to find a control, and as [Primer](https://primer.style/foundations/color/accessibility) asks of the border of every input. All that hold a value have it, not only the empty ones, or one kind of field would have two looks. A hotkey that is not set holds none: 「なし」 is plain in a list of hundreds of apps, where the few that are set are what someone looks for, and the edge comes with the pointer. One that cannot be pressed, as of an app that is gone, has none either.
 - **It only parts things** (9 to 24%): around a frame, code, a plan, between rows. The page can be used without it, and a darker one would draw the eye from what is in it.
 
 The edge against what is around it and what is in it, the lower of the two:
@@ -101,7 +102,7 @@ The edge against what is around it and what is in it, the lower of the two:
 | the page of the settings, the search | 4.27  | 5.43 |
 | a row of settings                    | 3.95  | 4.80 |
 | a row of settings that is chosen     | 3.08  | 3.39 |
-| what a Bot asks                      | 3.45  | 4.83 |
+| what a Bot asks, the search there    | 3.45  | 4.83 |
 
 Not chosen: 18%, which looked calmer and is 1.4:1, 30%, at most 2.7:1, and 50%, which is 2.9:1 in the chosen row.
 

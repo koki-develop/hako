@@ -130,7 +130,7 @@ export function Sidebar(props: SidebarProps) {
       {deleted && (
         <Question
           fact={`「${deleted.name}」を削除しますか？`}
-          question={`会話とメモリーが削除されます。\nこの操作は取り消せません。${
+          question={`会話とメモが削除されます。\nこの操作は取り消せません。${
             deleted.workers.some(({ runs, asks }) => runs || asks)
               ? "\n実行中のワーカーも停止します。"
               : ""

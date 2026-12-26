@@ -12,7 +12,6 @@ import {
   earlierWithBot,
   expandBot,
   followBots,
-  forgetMemory,
   freeMark,
   goOnWithBot,
   keepChoosing,
@@ -216,12 +215,17 @@ export function useBots() {
   const back = useCallback(() => askFor(null), [askFor]);
   const askSetup = useCallback(async (id: string) => {
     const mine = ++turn.current;
-    tasks.current.clear();
-    const setup = await setupOfBot(id);
-    // It can have changed while that was on its way.
-    const task = tasks.current.get(id) ?? setup.task;
-    if (turn.current === mine) setAsks({ bot: id, ...setup, task });
+    const setup = await readSetup(id, tasks.current);
+    if (turn.current === mine) setAsks({ bot: id, ...setup });
   }, []);
+  // What it did can have changed that.
+  const readAgain = useCallback((id: string) => {
+    void readSetup(id, tasks.current).then(
+      (setup) => setAsks((asks) => withSetup(asks, id, () => setup)),
+      () => {},
+    );
+  }, []);
+  useDone(setup?.row, readAgain);
   const setUp = useCallback(async (id: string, changes: Changes) => {
     const row = await setUpBot(id, changes).catch(() => null);
     if (row === null) return false;
@@ -230,15 +234,6 @@ export function useBots() {
     const task = changes.task?.trim() === "" ? "" : changes.task;
     if (task !== undefined) setAsks((asks) => withSetup(asks, id, () => ({ task })));
     return true;
-  }, []);
-  const forget = useCallback(async (id: string, file: string) => {
-    const forgot = await forgetMemory(id, file).then(
-      () => true,
-      () => false,
-    );
-    if (!forgot) return;
-    const left = ({ memories }: Setup) => memories.filter((memory) => memory.file !== file);
-    setAsks((asks) => withSetup(asks, id, (setup) => ({ memories: left(setup) })));
   }, []);
 
   const expand = useCallback((id: string, expanded: boolean) => {
@@ -321,7 +316,6 @@ export function useBots() {
     // To the conversation that was open.
     onBack: back,
     onSetUp: setUp,
-    onForget: forget,
     onMake: make,
     onRename: rename,
     onDelete: remove,
@@ -350,6 +344,25 @@ function onlyWrites(news: News): boolean {
 function withRow(rows: Row[], row: Row): Row[] {
   if (rows.some(({ id }) => id === row.id)) return rows.map((is) => (is.id === row.id ? row : is));
   return [...rows, row].sort((one, other) => (one.id < other.id ? -1 : 1));
+}
+
+// `tasks` gets what the Bots are to do as that changes, by their IDs.
+// Tells of the Bot that is shown when it is done. It says nothing when another one is shown,
+// or none, as when it was deleted.
+function useDone(row: Row | undefined, tell: (id: string) => void) {
+  const { id, atWork = false } = row ?? {};
+  const worked = useRef<string | null>(null);
+  useEffect(() => {
+    if (id !== undefined && !atWork && worked.current === id) tell(id);
+    worked.current = (atWork && id) || null;
+  }, [id, atWork, tell]);
+}
+
+async function readSetup(id: string, tasks: Map<string, string>): Promise<Setup> {
+  tasks.delete(id);
+  const setup = await setupOfBot(id);
+  // It can have changed while that was on its way.
+  return { ...setup, task: tasks.get(id) ?? setup.task };
 }
 
 function withSetup(asks: Asks, id: string, change: (setup: Setup) => Partial<Setup>): Asks {

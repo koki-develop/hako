@@ -3,7 +3,8 @@
 //!
 //! - `<ID>.json`: what is in [`Bot`]
 //! - `<ID>.asked.jsonl`: what became of what MCP servers asked ([`asked`])
-//! - `<ID>/`: the folder it works in, with what the user has it do in `CLAUDE.md`
+//! - `<ID>/`: the folder it works in, with what the user has it do in `CLAUDE.md`, where the
+//!   Bot writes too, and what it notes down in `knowledge/` (`notes.rs`)
 //!
 //! It is not in `hako.db`, which never holds what the user typed. No Tauri types.
 
@@ -22,7 +23,7 @@ use super::asked::{self, Asked};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bot {
-    /// Lower case letters and digits, so that Claude Code has a memory of its own
+    /// Lower case letters and digits, so that Claude Code has a folder of its own
     /// for each: it makes one name of two folders that differ in Japanese alone.
     /// In the order of the IDs, the Bots are as they were made.
     #[serde(skip)]
@@ -50,6 +51,10 @@ pub struct Bot {
     /// IDs of the items. Claude Code notes them down as if they were cut off.
     #[serde(default)]
     pub unanswered: Vec<String>,
+    /// Whether what Claude Code remembered for it is among its notes, where it was before a
+    /// Bot had any. Only once, or what the Bot deletes would come back.
+    #[serde(default)]
+    pub carried_over: bool,
     /// What another part of Hako, or a newer Hako, has in the file.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -162,6 +167,7 @@ impl Bots {
             expanded: false,
             runs: Choice::default(),
             unanswered: Vec::new(),
+            carried_over: true,
             rest: Map::new(),
         };
         fs::create_dir_all(self.folder(&bot.id))?;
@@ -468,7 +474,7 @@ mod tests {
             serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap(),
             serde_json::json!({
                 "name": "ghasec", "mark": 2, "sessions": ["s1"], "unread": false,
-                "workers": [], "expanded": false, "runs": {"model": null, "effort": null}, "unanswered": [], "others": [{"name": "w1"}], "later": null,
+                "workers": [], "expanded": false, "runs": {"model": null, "effort": null}, "unanswered": [], "carried_over": false, "others": [{"name": "w1"}], "later": null,
             })
         );
     }

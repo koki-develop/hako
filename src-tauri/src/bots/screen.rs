@@ -395,13 +395,6 @@ pub async fn set_up_bot(app: AppHandle, id: String, changes: Changes) -> Result<
     row.map_err(|error| record(format!("failed to change something about a Bot: {error}")))
 }
 
-/// Deletes what a Bot remembers in the file with this name.
-#[tauri::command]
-pub async fn forget_memory(app: AppHandle, id: String, file: String) -> Result<(), String> {
-    let forgot = talks(&app)?.forget(&id, &file);
-    forgot.map_err(|error| record(format!("failed to have a Bot forget something: {error}")))
-}
-
 /// Deletes a Bot. It is gone for the page at once, and the rest takes some seconds.
 #[tauri::command]
 pub async fn delete_bot(app: AppHandle, id: String) -> Result<(), String> {

@@ -82,7 +82,7 @@ fn kept_as(lines: &[String], of_worker: bool) -> Conversation {
     let folder = Folder::new();
     let file = folder.join("a.jsonl");
     std::fs::write(&file, lines.join("\n")).unwrap();
-    Conversation::kept(&[Some(file)], of_worker).unwrap()
+    Conversation::kept(&[Some(file)], (!of_worker).then_some(Path::new("/bot"))).unwrap()
 }
 
 fn read_all(lines: &[String]) -> Conversation {

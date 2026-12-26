@@ -26,6 +26,7 @@ const step = (tool: Tool, end: Partial<End> | null = {}, from = 0): Step => {
 };
 const run = (command: string, end?: Partial<End> | null) => step({ type: "run", command }, end);
 const edit = (path: string, end?: Partial<End>) => step({ type: "edit", path }, end);
+const note = (path: string, end?: Partial<End>) => step({ type: "note", path }, end);
 const memory = (path: string, end?: Partial<End>) => step({ type: "memory", path }, end);
 const read = (path: string) => step({ type: "read", path });
 const words = (...steps: Step[]) =>
@@ -95,22 +96,26 @@ test("says what each one did", () => {
   expect(one(step({ type: "other", name: "TodoWrite" }))).toBe("`TodoWrite`");
 });
 
-test("says that the memory was updated, however many files that is", () => {
-  const [rule, index] = [memory("/m/rule.md", { created: true }), memory("/m/MEMORY.md")];
+// What Claude Code remembers is of a repository, and in what a Bot did before it had notes.
+test.each([
+  { is: "メモ", of: note },
+  { is: "メモリー", of: memory },
+])("says that the $is was updated, however many files that is", ({ is, of }) => {
+  const [rule, index] = [of("/m/rule.md", { created: true }), of("/m/index.md")];
   const one = (step: Step, ...all: Step[]) =>
     titleOfOne(step, all)
       .map((part) => ("code" in part ? `\`${part.code}\`` : part.text))
       .join("");
-  expect(words(rule)).toBe("メモリーを更新しました");
-  expect(words(rule, index)).toBe("メモリーを更新しました");
-  expect(words(read("/m/MEMORY.md"), rule, index)).toBe("メモリーを更新しました");
+  expect(words(rule)).toBe(`${is}を更新しました`);
+  expect(words(rule, index)).toBe(`${is}を更新しました`);
+  expect(words(read("/m/index.md"), rule, index)).toBe(`${is}を更新しました`);
   expect(words(rule, edit("/a/a.rs"), run("ls"), index)).toBe(
-    "`a.rs`を編集し、1件のコマンドを実行し、メモリーを更新しました",
+    `\`a.rs\`を編集し、1件のコマンドを実行し、${is}を更新しました`,
   );
   // Below that line, only several need to be told apart.
-  expect(one(rule, edit("/a/a.rs"), rule)).toBe("メモリーを更新しました");
+  expect(one(rule, edit("/a/a.rs"), rule)).toBe(`${is}を更新しました`);
   expect(one(rule, rule, index)).toBe("`rule.md`を作成しました");
-  expect(one(index, rule, index)).toBe("`MEMORY.md`を編集しました");
+  expect(one(index, rule, index)).toBe("`index.md`を編集しました");
 });
 
 test("adds up the lines, the failures and the time", () => {

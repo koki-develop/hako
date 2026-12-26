@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader};
 use std::mem;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -264,6 +264,8 @@ pub struct Conversation {
     /// Whether it is the one of a worker, and shows what the Bot says there. The one of a
     /// Bot shows what it is told of its workers.
     of_worker: bool,
+    /// The folder that the Bot works in. None in the one of a worker.
+    folder: Option<PathBuf>,
     /// Where the line that is read is kept. None for one that Claude Code says.
     line: Option<Where>,
     /// Where the images in the lines that are kept are, by their IDs.
@@ -286,12 +288,14 @@ impl Conversation {
     /// Reads what Claude Code keeps. `/clear` starts a new file, so there can be
     /// several, the oldest first. When one is gone, the conversation starts after
     /// it. What was on its way when Claude Code ended is so still, until `end_all`.
-    /// None is one that is gone.
+    /// None is one that is gone. `folder` is the one that the Bot works in, and None for the
+    /// conversation of a worker.
     ///
     /// It takes a moment when it is long, so it is not for the main thread.
-    pub fn kept(files: &[Option<PathBuf>], of_worker: bool) -> io::Result<Conversation> {
+    pub fn kept(files: &[Option<PathBuf>], folder: Option<&Path>) -> io::Result<Conversation> {
         let new = || Conversation {
-            of_worker,
+            of_worker: folder.is_none(),
+            folder: folder.map(Path::to_path_buf),
             ..Conversation::default()
         };
         let mut conversation = new();
@@ -1080,7 +1084,7 @@ impl Conversation {
                             reply: None,
                         },
                         _ => What::Step {
-                            tool: tool::tool(name, &block),
+                            tool: tool::tool(name, &block, self.folder.as_deref()),
                             end: None,
                         },
                     };
@@ -1617,7 +1621,7 @@ mod tests {
     fn kept(names: &[&str]) -> Conversation {
         let files: Vec<_> = names.iter().map(|name| fixture(name)).collect();
         let files: Vec<_> = files.into_iter().map(Some).collect();
-        Conversation::kept(&files, false).unwrap()
+        Conversation::kept(&files, Some(Path::new("/bot"))).unwrap()
     }
 
     #[test]
@@ -2054,7 +2058,7 @@ mod tests {
             let read = |kind| std::fs::read_to_string(fixture(&format!("{name}.{kind}"))).unwrap();
             let (file, lines) = (read("kept"), read("live"));
             let file: Vec<_> = file.lines().collect();
-            let whole = Conversation::kept(&[Some(fixture(&format!("{name}.kept")))], true);
+            let whole = Conversation::kept(&[Some(fixture(&format!("{name}.kept")))], None);
             let whole = whole.unwrap().items;
             // Not of what Claude Code itself says to Claude, such as a skill.
             let is_told = |item: &Item| matches!(item.what, What::Told { .. });
@@ -2101,7 +2105,7 @@ mod tests {
     #[test]
     fn a_worker_shows_what_its_bot_says_to_it() {
         let file = [Some(fixture("worker.kept"))];
-        let kept = Conversation::kept(&file, true).unwrap();
+        let kept = Conversation::kept(&file, None).unwrap();
         let shown = [
             ">> ログインを直してください",
             "ok 5faf",
@@ -2151,7 +2155,7 @@ mod tests {
         assert_eq!(ids(&live), ids(&kept));
 
         // A Bot is only told of its workers.
-        let of_bot = Conversation::kept(&file, false).unwrap();
+        let of_bot = Conversation::kept(&file, Some(Path::new("/bot"))).unwrap();
         assert!(!format!("{:?}", of_bot.items).contains("ひとつ目"));
     }
 
@@ -2178,11 +2182,21 @@ mod tests {
         // Without the one before, there is nothing to part.
         let files = [Some("work.kept"), None, Some("clear-2.kept")].map(|name| name.map(fixture));
         assert_eq!(
-            words(&Conversation::kept(&files, false).unwrap().items),
+            words(
+                &Conversation::kept(&files, Some(Path::new("/bot")))
+                    .unwrap()
+                    .items
+            ),
             after
         );
         let files = [Some(fixture("clear-1.kept")), None];
-        assert_eq!(Conversation::kept(&files, false).unwrap().items.len(), 2);
+        assert_eq!(
+            Conversation::kept(&files, Some(Path::new("/bot")))
+                .unwrap()
+                .items
+                .len(),
+            2
+        );
     }
 
     #[test]
@@ -2566,7 +2580,11 @@ mod tests {
         std::fs::write(&files[0], first.join("\n")).unwrap();
         std::fs::write(&files[1], say("4", &merged, r#""a\nb\nc""#)).unwrap();
         assert_eq!(
-            words(&Conversation::kept(&files.map(Some), false).unwrap().items),
+            words(
+                &Conversation::kept(&files.map(Some), Some(Path::new("/bot")))
+                    .unwrap()
+                    .items
+            ),
             ["> a", "> b|c", "> a|b", "> c"]
         );
     }
@@ -2778,17 +2796,80 @@ mod tests {
         }
     }
 
+    /// The Bot writes the path from its folder too.
+    #[test]
+    fn tells_what_a_bot_notes_down_from_what_a_worker_writes() {
+        let used = |folder: Option<&str>, name: &str, path: &str| {
+            let mut conversation = Conversation {
+                of_worker: folder.is_none(),
+                folder: folder.map(PathBuf::from),
+                ..Conversation::default()
+            };
+            let input = serde_json::json!({ "file_path": path });
+            let call = serde_json::json!({"type": "assistant", "uuid": "1", "message": {"content":
+                [{"type": "tool_use", "id": "2", "name": name, "input": input}]}});
+            conversation.take(&call.to_string());
+            match &conversation.items(None, 9)[0].what {
+                What::Step { tool, .. } => tool.clone(),
+                what => panic!("{what:?}"),
+            }
+        };
+        let bot = Some("/data/bots/a b");
+        for path in [
+            "/data/bots/a b/knowledge/a.md",
+            "/data/bots/a b/knowledge/x/y/a.md",
+            "knowledge/a.md",
+            "./knowledge/x/a.md",
+        ] {
+            let path = path.to_string();
+            for name in ["Write", "Edit"] {
+                assert_eq!(used(bot, name, &path), Tool::Note { path: path.clone() });
+            }
+            assert_eq!(used(None, "Edit", &path), Tool::Edit { path: path.clone() });
+            assert_eq!(used(bot, "Read", &path), Tool::Read { path });
+        }
+        let home = std::env::home_dir().unwrap().join("bots/a b");
+        let path = "~/bots/a b/knowledge/a.md".to_string();
+        let is = Tool::Note { path: path.clone() };
+        assert_eq!(used(home.to_str(), "Write", &path), is);
+        for path in [
+            "/data/bots/b/knowledge/a.md",
+            "/repository/knowledge/a.md",
+            "x/knowledge/a.md",
+            "knowledge/../CLAUDE.md",
+            "knowledge/a.txt",
+            "knowledge.md",
+            "CLAUDE.md",
+        ] {
+            let path = path.to_string();
+            assert_eq!(used(bot, "Edit", &path), Tool::Edit { path });
+        }
+    }
+
     /// As Claude Code 2.1.352 says it.
     #[test]
-    fn shows_what_was_written_to_a_memory() {
-        let (conversation, _) = followed([
-            r#"{"type":"assistant","uuid":"1","message":{"content":[{"type":"tool_use","id":"2","name":"Write","input":{"file_path":"~/.claude/projects/-a/memory/rule.md","content":"a"}}]}}"#,
-            r#"{"type":"user","uuid":"3","message":{"content":[{"type":"tool_result","tool_use_id":"2","content":"File created successfully"}]},"tool_use_result":{"type":"create","filePath":"/a/rule.md","content":"---\nname: a\n---\n","structuredPatch":[],"originalFile":null,"userModified":false,"memdirStamped":true}}"#,
-        ]);
-        let What::Step { end: Some(end), .. } = &conversation.items(None, 9)[0].what else {
-            panic!();
-        };
-        assert_eq!((end.created, end.added, end.output), (true, 3, true));
+    fn shows_what_was_written_to_a_note_or_a_memory() {
+        for path in [
+            "~/.claude/projects/-a/memory/rule.md",
+            "/bot/knowledge/rule.md",
+        ] {
+            let mut conversation = Conversation {
+                folder: Some("/bot".into()),
+                ..Conversation::default()
+            };
+            for line in [
+                &*format!(
+                    r#"{{"type":"assistant","uuid":"1","message":{{"content":[{{"type":"tool_use","id":"2","name":"Write","input":{{"file_path":"{path}","content":"a"}}}}]}}}}"#
+                ),
+                r#"{"type":"user","uuid":"3","message":{"content":[{"type":"tool_result","tool_use_id":"2","content":"File created successfully"}]},"tool_use_result":{"type":"create","filePath":"/a/rule.md","content":"---\nname: a\n---\n","structuredPatch":[],"originalFile":null,"userModified":false,"memdirStamped":true}}"#,
+            ] {
+                conversation.take(line);
+            }
+            let What::Step { end: Some(end), .. } = &conversation.items(None, 9)[0].what else {
+                panic!();
+            };
+            assert_eq!((end.created, end.added, end.output), (true, 3, true));
+        }
     }
 
     #[test]

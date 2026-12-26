@@ -464,7 +464,7 @@ fn ready() -> (Folder, Questions, Bots, String, PathBuf) {
     let (address, questions) = serve();
     let claude_code = folder.join("claude");
     let program = std::env::var("HAKO_CLAUDE_CODE").expect("HAKO_CLAUDE_CODE is its path");
-    // An agent that runs the tests can have Claude Code without what it remembers.
+    // An agent that runs the tests can have it set.
     fs::write(
         &claude_code,
         format!(
@@ -1199,27 +1199,28 @@ fn the_user_reads_what_a_worker_does_and_talks_to_it() {
     assert_eq!(last.shown(), shown);
 }
 
-/// Claude Code deletes what is older than a month as it runs, in all of the home folder.
-/// With a `~`, as the home of the Claude Code in here is not the one of the test.
+/// The Bot writes the path from its folder too. What it is to do is another thing, which it
+/// goes by from what is said next.
 #[test]
 #[ignore = "needs Claude Code"]
-fn says_that_its_memory_was_updated_and_what_was_written() {
-    let (folder, _, bots, bot, claude_code) = ready();
+fn says_that_its_notes_were_updated_and_goes_by_what_it_wrote_for_itself() {
+    let (folder, questions, bots, bot, claude_code) = ready();
     let mut hako = hako(&folder, &bot, &claude_code);
-    let project = keep::project_of(&bots.folder(&bot));
-    let path = format!("~/.claude/projects/{}/memory/a.md", project);
-    let content = "---\nname: a\ndescription: b\n---\n\nあ\n";
-    for use_it in [
+    let in_folder = bots.folder(&bot).canonicalize().unwrap();
+    let absolute = in_folder.join("knowledge/x/b.md").display().to_string();
+    let content = "---\ndescription: b\n---\n\nあ\n";
+    let write = |path: &str, content: &str| {
         format!(
             "use Write {}",
             json!({"file_path": path, "content": content})
-        ),
-        format!(
-            "use Edit {}",
-            json!({"file_path": path, "old_string": "あ", "new_string": "い"})
-        ),
-    ] {
-        hako.say(&use_it);
+        )
+    };
+    let edit = |path: &str| {
+        let input = json!({"file_path": path, "old_string": "あ", "new_string": "い"});
+        format!("use Edit {input}")
+    };
+    let mut done = |use_it: &str| {
+        hako.say(use_it);
         let mut steps = hako.items.iter().filter_map(|item| match &item.what {
             Shown::Step {
                 tool,
@@ -1228,14 +1229,69 @@ fn says_that_its_memory_was_updated_and_what_was_written() {
             _ => None,
         });
         let (tool, end) = steps.next_back().unwrap();
-        assert_eq!(tool, Tool::Memory { path: path.clone() });
         assert_eq!((end.outcome, end.output), (Outcome::Done, true));
+        tool
+    };
+    for path in ["knowledge/a.md", &absolute] {
+        let note = Tool::Note { path: path.into() };
+        assert_eq!(done(&write(path, content)), note);
+        assert_eq!(done(&edit(path)), note);
     }
-    let kept = folder
-        .join("home/.claude/projects")
-        .join(project)
-        .join("memory/a.md");
-    assert!(fs::read_to_string(kept).unwrap().ends_with("\nい\n"));
+    for file in ["a.md", "x/b.md"] {
+        let kept = fs::read_to_string(in_folder.join("knowledge").join(file));
+        assert!(kept.unwrap().ends_with("\nい\n"));
+    }
+
+    let path = in_folder.join("CLAUDE.md").display().to_string();
+    let tool = done(&write(&path, "own rule"));
+    assert_eq!(tool, Tool::Write { path });
+    // What it wrote is part of the conversation, and once more in what it reads as it starts.
+    let rules = || {
+        let questions = questions.lock().unwrap();
+        questions.last().unwrap().matches("own rule").count()
+    };
+    let before = rules();
+    hako.say("次");
+    assert_eq!(rules(), before + 1);
+}
+
+/// Nor is it told how to remember something, which would be another place than its notes.
+#[test]
+#[ignore = "needs Claude Code"]
+fn has_nothing_that_claude_code_remembers_however_the_user_has_it_set() {
+    for (of_user, variable) in [
+        (json!({}), "unset"),
+        (json!({"autoMemoryEnabled": true}), "unset"),
+        (
+            json!({"env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "0"}}),
+            "unset",
+        ),
+        (json!({}), "export CLAUDE_CODE_DISABLE_AUTO_MEMORY=0; unset"),
+    ] {
+        let (folder, questions, bots, bot, claude_code) = ready();
+        settings(&folder, &of_user);
+        let script = fs::read_to_string(&claude_code).unwrap();
+        let unset = "unset CLAUDE_CODE_DISABLE_AUTO_MEMORY";
+        assert!(script.contains(unset));
+        fs::write(&claude_code, script.replace(unset, variable)).unwrap();
+        let memory = folder
+            .join("home/.claude/projects")
+            .join(keep::project_of(&bots.folder(&bot)))
+            .join("memory");
+        fs::create_dir_all(&memory).unwrap();
+        fs::write(memory.join("MEMORY.md"), "- [a](a.md): remembered").unwrap();
+
+        let mut hako = hako(&folder, &bot, &claude_code);
+        hako.say("いち");
+        let question = questions.lock().unwrap().last().unwrap().clone();
+        assert!(question.contains("What you have learned is in knowledge/"));
+        for part in ["MEMORY.md", "remembered"] {
+            assert!(
+                !question.contains(part),
+                "{part} with {of_user} and {variable}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -1278,7 +1334,7 @@ fn deletes_nothing_old_that_the_user_has_in_claude_code() {
 #[ignore = "needs Claude Code"]
 fn deletes_a_bot_with_its_worker() {
     for is_in_repository in [false, true] {
-        let (folder, questions, bots, bot, claude_code) = ready();
+        let (folder, _, bots, bot, claude_code) = ready();
         if is_in_repository {
             let git = Command::new("git").arg("init").arg(folder.path()).output();
             assert!(git.unwrap().status.success());
@@ -1322,8 +1378,6 @@ fn deletes_a_bot_with_its_worker() {
         let own = hako.talks.log(&bots.all().unwrap().unwrap()[0].sessions[0]);
         let own = own.unwrap().unwrap();
         let memory = own.with_file_name("memory");
-        let told = |question: &String| question.contains(memory.to_str().unwrap());
-        assert!(questions.lock().unwrap().iter().any(told));
         write(&memory.join("MEMORY.md"), "a");
         let of_user = of_worker.with_file_name("of-the-user.jsonl");
         write(&of_user, "");

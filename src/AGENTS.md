@@ -36,7 +36,7 @@ For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri
 | 書き換え (of a file)       | 編集                             |
 | クリア (of a conversation) | リセット                         |
 | なしにする (a hotkey)      | 解除                             |
-| 記憶 (of a Bot)            | メモリー                         |
+| 記憶, ナレッジ (of a Bot)  | メモ (of Claude Code: メモリー)  |
 | つながらない               | 接続できない                     |
 | 更新 (of an app)           | アップデート                     |
 | 拡張機能を追加, 削除       | インストール, アンインストール   |
