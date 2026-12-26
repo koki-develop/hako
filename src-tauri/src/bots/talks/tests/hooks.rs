@@ -153,6 +153,32 @@ fn gives_back_what_a_hook_kept_in_the_middle_of_an_answer() {
     assert_eq!(hako.held().unwrap(), ["だめ", "ほか"]);
 }
 
+/// Before Claude has a word to say to it.
+#[test]
+fn gives_back_what_a_hook_kept_also_when_the_answer_or_claude_code_ends_then() {
+    let aborted = r#"{"type":"result","is_error":true,"num_turns":3,"terminal_reason":"aborted_streaming","queued_turn_count":1}"#;
+    let ends: [fn(&Outside, &Hear, &str); 2] = [
+        |hako, hear, aborted| hako.line(hear, aborted),
+        |hako, hear, _| hako.happens(hear, ENDED),
+    ];
+    for end in ends {
+        let (hako, hear) = running();
+        let said = ["a", "b"].map(|text| {
+            hako.say(text);
+            hako.sent().0
+        });
+        hako.state(&hear, "running", "s");
+        hako.line(&hear, &began(&said[0]));
+        hako.line(&hear, &began(&said[1]));
+        hako.line(&hear, &began(&said[1]).replace("started", "completed"));
+        hako.line(&hear, &blocks("だめ"));
+        end(&hako, &hear, aborted);
+        assert_eq!(hako.back().unwrap().1, "b");
+        assert_eq!(hako.held().unwrap(), ["だめ"]);
+        assert_eq!(texts(&hako.items()), ["a"]);
+    }
+}
+
 /// Claude Code left a command running, and Claude was to hear that it is done.
 #[test]
 fn says_in_the_conversation_that_a_hook_kept_what_nobody_said() {

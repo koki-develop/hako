@@ -648,6 +648,42 @@ fn tells_the_bot_nothing_of_what_a_hook_gave_back_to_the_user() {
     assert!(!text.contains("SECRET"), "{text}");
 }
 
+#[test]
+fn tells_the_bot_nothing_of_what_a_hook_gave_back_also_when_the_worker_ends_then() {
+    let worker = |ends: &str| {
+        format!(
+            r#"{HOOKS}; state running; reads; reads; lifecycle "$id" completed
+            blocks "it has SECRET"; {ends}"#
+        )
+    };
+    let host = Hako::with(
+        &[("a", &worker("exit 1"))],
+        &format!("answers ok; {LISTENS}"),
+    );
+    host.line("bot/w1", "running");
+    host.say_to("bot/w1", "u2", "SECRET one");
+    let (text, _) = host.letter();
+    assert!(
+        text.contains("state=\"cut off\"") && !text.contains("SECRET"),
+        "{text}"
+    );
+
+    let host = Hako::with(
+        &[("a", &worker("stay"))],
+        &format!(r#"awaits go; calls stop_worker '{{"worker":"w1"}}'; answers ok; {LISTENS}"#),
+    );
+    host.told();
+    host.line("bot/w1", "running");
+    host.say_to("bot/w1", "u2", "SECRET one");
+    host.line("bot/w1", "it has SECRET");
+    host.write("go", "");
+    let (text, _) = host.told();
+    assert!(
+        text.contains("w1 was stopped.") && !text.contains("SECRET"),
+        "{text}"
+    );
+}
+
 /// The reason can be that of what the user said.
 #[test]
 fn tells_the_bot_no_reason_when_a_hook_kept_its_text_and_one_of_the_user() {

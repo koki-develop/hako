@@ -47,6 +47,9 @@ pub struct Hand {
     loading: Option<Conversation>,
     /// What hooks of the user kept from it that is not theirs, as long as Hako Bots runs.
     pub held: Vec<Held>,
+    /// The IDs of what they kept and went back to the user, which the lines that are kept
+    /// here still have.
+    pub returned: Vec<String>,
 }
 
 /// What was said to a Bot or a worker that Claude Code does not always say: by its Bot, or
@@ -194,6 +197,7 @@ impl Talk {
             is_unread: false,
             loading: None,
             held: Vec::new(),
+            returned: Vec::new(),
         });
         (id, talk)
     }
@@ -308,6 +312,7 @@ impl Talk {
             }
             conversation.take(&line);
         }
+        conversation.unsay(&hand.returned);
         for text in self.waiting.shown() {
             conversation.say(&text.id, &text.parts);
         }

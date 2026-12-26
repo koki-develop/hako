@@ -622,6 +622,7 @@ impl Team {
 
     /// Ends a worker for good.
     fn end(&mut self, conversations: &mut Conversations, at: usize) -> String {
+        self.workers[at].take_out_held();
         self.forget_question(self.workers[at].is.number, None);
         let hand = &mut self.workers[at];
         hand.is.stopped = true;
@@ -1063,8 +1064,8 @@ impl Team {
         hand.asks.clear();
         hand.not_allowed.clear();
         hand.wrote = Wrote::default();
+        hand.take_out_held();
         hand.begun.clear();
-        hand.hooks = Hooks::default();
         let number = hand.is.number;
         self.forget_question(number, None);
         let hand = &mut self.workers[at];
@@ -1221,6 +1222,17 @@ impl Team {
 }
 
 impl Hand {
+    /// It ends, and what a hook of the user just held back goes back to the user. The Bot
+    /// hears of what it said itself with the rest.
+    fn take_out_held(&mut self) {
+        if let Some(held) = self.hooks.end() {
+            let is_it = |words: &Words| held.texts.contains(&words.id);
+            self.said.retain(|words| !is_it(words));
+            self.said
+                .extend(self.begun.extract_if(.., |words| is_it(words)));
+        }
+    }
+
     fn known(worker: Worker) -> Hand {
         Hand {
             is: Worker {

@@ -189,6 +189,8 @@ pub enum Says {
     Wrote(Option<String>, Wrote),
     /// How an answer ended.
     Answered(Answered),
+    /// An answer ended early, as it makes way for what the user said next.
+    MakesWay,
     /// It got to what was said with this ID, or dropped it. It also says that it
     /// dropped what it got to, when that was not answered to the end.
     Began(String),
@@ -570,24 +572,28 @@ fn wrote(line: &str) -> Wrote {
 }
 
 impl Ending {
-    /// Nothing when it makes way for what the user said next.
-    fn answered(self) -> Option<Answered> {
-        if self
-            .terminal_reason
-            .as_ref()
-            .is_some_and(|why| why.starts_with("aborted"))
-        {
-            return (self.queued_turn_count == 0).then_some(Answered::Stopped);
+    fn is_aborted(&self) -> bool {
+        let why = self.terminal_reason.as_ref();
+        why.is_some_and(|why| why.starts_with("aborted"))
+    }
+
+    fn makes_way(&self) -> bool {
+        self.is_aborted() && self.queued_turn_count > 0
+    }
+
+    fn answered(self) -> Answered {
+        if self.is_aborted() {
+            return Answered::Stopped;
         }
         if self.terminal_reason.as_deref() == Some("hook_stopped") {
-            return Some(Answered::Halted);
+            return Answered::Halted;
         }
         let text = if self.result.is_empty() {
             self.errors.join("\n")
         } else {
             self.result
         };
-        Some(if self.num_turns == 0 {
+        if self.num_turns == 0 {
             Answered::Not(text, self.said)
         } else if !self.is_error {
             Answered::Done(text)
@@ -603,7 +609,7 @@ impl Ending {
             Answered::Empty(text)
         } else {
             Answered::Failed(text)
-        })
+        }
     }
 }
 
@@ -656,9 +662,10 @@ impl Says {
             }),
             ("stream_event", _) => read::<Written>(line).map(|is| Says::Writes(is.by)),
             ("assistant", _) => read::<Written>(line).map(|is| Says::Wrote(is.by, wrote(line))),
-            ("result", _) => read::<Ending>(&mend(line))
-                .and_then(Ending::answered)
-                .map(Says::Answered),
+            ("result", _) => read::<Ending>(&mend(line)).map(|is| match is.makes_way() {
+                true => Says::MakesWay,
+                false => Says::Answered(is.answered()),
+            }),
             ("system", Some("background_tasks_changed")) => {
                 read::<Tasks>(line).map(|are| Says::Background(!are.tasks.is_empty()))
             }

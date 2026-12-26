@@ -2119,6 +2119,10 @@ impl Talk {
         let told: Vec<_> = heard
             .map(|heard| (heard.id.clone(), heard.text.clone()))
             .collect();
+        if is_own && let Some(hand) = &mut self.worker {
+            let is_own = |id: &String| !told.iter().any(|(told, _)| told == id);
+            hand.returned.extend(texts.into_iter().filter(is_own));
+        }
         if is_own && told.is_empty() {
             return changes;
         }
@@ -2160,7 +2164,8 @@ impl Talk {
         self.held_up = None;
         self.background = false;
         self.is_outdated = false;
-        self.hooks = Hooks::default();
+        let held = self.hooks.end();
+        let held = held.map_or(Vec::new(), |held| self.hold(held));
         self.unanswered = self.unanswered();
         self.asks.clear();
         let back = self.waiting.ended();
@@ -2173,7 +2178,7 @@ impl Talk {
         }
         let conversation = self.conversation.as_mut();
         let ended = conversation.map(|conversation| conversation.end_all(&self.unanswered));
-        [self.get_back(back), unread, ended.unwrap_or_default()].concat()
+        [held, self.get_back(back), unread, ended.unwrap_or_default()].concat()
     }
 
     /// There is no Claude Code. What the user said to a worker is given to the next one

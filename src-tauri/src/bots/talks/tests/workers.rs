@@ -1,5 +1,7 @@
 use hako_runner::reports::{self, DONE};
 
+use serde_json::json;
+
 use super::hooks::{blocks, over};
 use super::*;
 
@@ -1353,10 +1355,13 @@ fn gives_back_what_a_hook_kept_from_a_worker_and_shows_what_the_bot_said() {
     hako.says(&hear, 10, &over(&["t1"]));
     hako.is(&hear, 11, IDLE);
     assert_eq!(shown()[1..], [">> 頼む", "x"]);
-    // Claude Code does not keep it, and Hako does while Hako Bots runs.
+    // Claude Code does not keep it, and Hako does while Hako Bots runs. What went back is in
+    // the lines that Hako Bots has.
     hako.open();
     hako.log("s1", &answer("x", "はい"));
     hako.open_worker();
-    hako.catches_up(&hear, vec![]);
+    let again = json!({"type": "user", "uuid": said, "isReplay": true,
+        "origin": {"kind": "human"}, "message": {"content": "SECRET"}});
+    hako.catches_up(&hear, vec![output(1, again.to_string())]);
     assert_eq!(shown(), ["はい", ">> 頼む", "x"]);
 }

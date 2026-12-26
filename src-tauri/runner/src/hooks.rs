@@ -55,31 +55,38 @@ impl Hooks {
             Says::Writes(None)
             | Says::Wrote(None, _)
             | Says::Answered(_)
+            | Says::MakesWay
             | Says::Is(_)
             | Says::Has { .. } => {
-                let done = mem::take(&mut self.done);
-                let notices = mem::take(&mut self.notices);
-                let first = notices.first()?.clone();
-                let mut whys = Vec::new();
-                for why in notices.iter().filter_map(|notice| notice.why.clone()) {
-                    if !whys.contains(&why) {
-                        whys.push(why);
-                    }
+                let mut held = self.end();
+                if let (Some(held), Says::Answered(Answered::Not(_, said))) = (&mut held, says) {
+                    held.texts.clone_from(said);
                 }
-                return Some(Held {
-                    id: first.id,
-                    at: first.at,
-                    kept: first.kept,
-                    whys,
-                    texts: match says {
-                        Says::Answered(Answered::Not(_, said)) => said.clone(),
-                        _ => done,
-                    },
-                });
+                return held;
             }
             _ => {}
         }
         None
+    }
+
+    /// What was held back, when there is nothing more to come of this Claude Code.
+    pub fn end(&mut self) -> Option<Held> {
+        let done = mem::take(&mut self.done);
+        let notices = mem::take(&mut self.notices);
+        let first = notices.first()?.clone();
+        let mut whys = Vec::new();
+        for why in notices.into_iter().filter_map(|notice| notice.why) {
+            if !whys.contains(&why) {
+                whys.push(why);
+            }
+        }
+        Some(Held {
+            id: first.id,
+            at: first.at,
+            kept: first.kept,
+            whys,
+            texts: done,
+        })
     }
 }
 
