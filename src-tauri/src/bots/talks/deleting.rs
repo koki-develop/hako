@@ -80,6 +80,7 @@ impl Talks {
             .stop_all(id)
             .and_then(|workers| self.delete_files(id, &workers));
         let going = self.lock().deleting.remove(id);
+        self.0.stopped.notify_all();
         if deleted.is_err() {
             if let Some(going) = going {
                 self.write(id, |bot| bot.workers = going.workers);
@@ -118,7 +119,7 @@ impl Talks {
     fn stop_and_wait(&self, id: &str, conversations: HashSet<String>) -> Result<(), String> {
         let mut all = self.lock();
         let super::All {
-            hako_bots: Some((_, ask)),
+            hako_bots: Some((_, asks)),
             deleting,
             ..
         } = &mut *all
@@ -129,7 +130,7 @@ impl Talks {
             return Ok(());
         };
         for conversation in &conversations {
-            ask(request(conversation, Ask::Stop));
+            asks.ask(request(conversation, Ask::Stop));
         }
         going.run = conversations;
         let runs = |all: &mut super::All| {

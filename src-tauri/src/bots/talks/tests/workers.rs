@@ -468,7 +468,6 @@ fn says_in_the_list_which_workers_there_are_and_which_run() {
     tell(&workers);
     let rest = [row("二", true, false), row("十", false, false)];
     assert_eq!(rows(), [&[row("一", false, false)], &rest[..]].concat());
-    assert!(hako.talks.is_any_busy());
 
     workers[0].working = true;
     tell(&workers);
@@ -909,7 +908,7 @@ fn has_what_a_server_asked_a_worker_when_the_user_goes_to_it_after_that() {
     assert_eq!(hako.told(), Told::Asking(vec![]));
     hako.open_worker();
     let kept = output(2, step.into());
-    let after = output(4, answer("a1", "終わり").replace("2026", "2999"));
+    let after = output(3, answer("a1", "終わり").replace("2026", "2999"));
     hako.catches_up(&hear, vec![kept, after]);
     let shown = hako.opened().0;
     assert_eq!(

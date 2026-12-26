@@ -1,6 +1,7 @@
 //! Updating Hako: looking for a newer version, at the start, every few hours
 //! and when the user asks, downloading it, putting it in the place of this one
-//! and opening it, once Hako is not in use or the user wants it. What to do and
+//! and opening it, once Hako is not in use or the user wants it. It also has Hako
+//! restart when the user wants that, which is the last step alone. What to do and
 //! show when is decided in `updates/status.rs`, whether Hako is in use in
 //! `updates/in_use.rs`, and what the launcher offers of it is in
 //! `updates/offers.rs`.
@@ -15,7 +16,7 @@ mod platform;
 mod status;
 
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -25,6 +26,8 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::apps::uninstall;
 use crate::dialog::{self, Choice, Dialog};
+use crate::handover::{self, Opening, TAKES_ARG};
+use crate::system::end_this_process_after;
 use crate::{ai, bundle, clipboard, extensions, launcher, switcher, tray, windows};
 use in_use::Signs;
 use status::{Answer, Look, Release};
@@ -46,6 +49,9 @@ const WAITING_CLOCK: Duration = Duration::from_secs(10);
 /// There is no limit on the whole download, which may be slow.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long this Hako gets to quit once the next one has what works in the AI features.
+const ENDS_WITHIN: Duration = Duration::from_secs(3);
 
 /// The archive of the app, kept in memory until it is put in place.
 type Download = Arc<Vec<u8>>;
@@ -130,6 +136,27 @@ pub fn update(app: &AppHandle) {
     }
 }
 
+/// The user has Hako restart. What works in the AI features goes on.
+pub fn restart(app: &AppHandle) {
+    log::info!("restarting, as the user chose");
+    let step = {
+        let state = app.state::<State>();
+        let mut status = state.lock();
+        let before = status.shown().icon;
+        let step = status.restart();
+        // It is about to update, which the user waits for now, as in `update`.
+        if before != Icon::Updating && status.shown().icon == Icon::Updating {
+            tray::start_moving(app);
+        }
+        step
+    };
+    refresh(app);
+    if let Some(step) = step {
+        let app = app.clone();
+        thread::spawn(move || carry_out(&app, step));
+    }
+}
+
 /// Takes the steps that can be taken now without the user. Whether Hako is in
 /// use is asked before each of them.
 fn update_by_itself(app: &AppHandle) {
@@ -143,17 +170,7 @@ fn step_by_itself(app: &AppHandle) -> Option<Step> {
     if !state.lock().is_waiting() {
         return None;
     }
-    let in_use = in_use::in_use(&Signs {
-        launcher_shown: launcher::is_shown(app),
-        switching: switcher::is_in_use(app),
-        window_open: windows::is_any_open(app),
-        uninstalling: uninstall::is_busy(app),
-        installing: extensions::install::is_busy(app),
-        untouched: platform::untouched(),
-        desktop_on_screen: platform::is_desktop_on_screen(),
-        writing: clipboard::screen::is_writing(app),
-        ai_busy: ai::is_any_busy(app),
-    });
+    let in_use = is_in_use(app);
     let can_replace = can_replace();
     let (step, icon) = {
         let mut status = state.lock();
@@ -167,6 +184,20 @@ fn step_by_itself(app: &AppHandle) -> Option<Step> {
         refresh(app);
     }
     step
+}
+
+fn is_in_use(app: &AppHandle) -> bool {
+    in_use::in_use(&Signs {
+        launcher_shown: launcher::is_shown(app),
+        switching: switcher::is_in_use(app),
+        window_open: windows::is_any_open(app),
+        uninstalling: uninstall::is_busy(app),
+        installing: extensions::install::is_busy(app),
+        untouched: platform::untouched(),
+        desktop_on_screen: platform::is_desktop_on_screen(),
+        writing: clipboard::screen::is_writing(app),
+        ai_busy: ai::is_any_busy(app),
+    })
 }
 
 /// Has the menu bar and the launcher show what is known now.
@@ -260,13 +291,19 @@ fn carry_out(app: &AppHandle, step: Step) {
     let mut next = Some(step);
     while let Some(step) = next {
         let mut failure = None;
+        let restarting = matches!(step, Step::Restart);
         next = match take(app, step) {
             Ok(next) => next,
             Err(dialog) => {
-                if app.state::<State>().lock().failed(SystemTime::now()) {
+                let state = app.state::<State>();
+                let mut status = state.lock();
+                if restarting {
+                    status.restart_failed();
+                    failure = Some(dialog);
+                } else if status.failed(SystemTime::now()) {
                     failure = Some(dialog);
                 }
-                None
+                status.restart_if_asked()
             }
         };
         if next.is_none() {
@@ -317,12 +354,12 @@ fn take(app: &AppHandle, step: Step) -> Result<Option<Step>, Dialog> {
         Step::Open => {
             // The newer Hako takes over from an icon at rest.
             tray::stop_moving(app);
-            bundle::path()
-                .and_then(|bundle| open(&bundle))
-                .map_err(|error| failed_to_open(&error))?;
-            log::info!("quitting for the newer Hako");
-            tray::close_menu(app);
-            app.exit(0);
+            let message = "メニューバーの Hako からもう一度「アップデート」を選択してください。";
+            open_next(app).map_err(|error| failed_to_open(&error, message))?;
+            Ok(None)
+        }
+        Step::Restart => {
+            open_next(app).map_err(|error| failed_to_open(&error, "Hako は今のまま使えます。"))?;
             Ok(None)
         }
     }
@@ -338,11 +375,11 @@ fn failed_to_update(version: &str, error: &str) -> Dialog {
     }
 }
 
-fn failed_to_open(error: &str) -> Dialog {
-    log::error!("failed to open the newer Hako: {error}");
+fn failed_to_open(error: &str, message: &str) -> Dialog {
+    log::error!("failed to open the next Hako: {error}");
     Dialog {
         title: "Hako を再起動できませんでした".to_owned(),
-        message: "メニューバーの Hako からもう一度「アップデート」を選択してください。".to_owned(),
+        message: message.to_owned(),
         accept: "OK",
         decline: None,
     }
@@ -364,21 +401,47 @@ fn can_replace() -> bool {
     })
 }
 
-/// Opens the newer Hako beside this one, without bringing it to the front.
-/// Tauri's own `restart` quits whether or not the app could be opened, which
+/// Has the Hako that is where this one runs from take the place of this one, which quits
+/// once that has what works in the AI features (`handover.rs`). When it does not, this one
+/// goes on. Tauri's own `restart` quits whether or not the app could be opened, which
 /// would leave the user with no Hako.
-fn open(bundle: &Path) -> Result<(), String> {
-    let output = Command::new("/usr/bin/open")
+fn open_next(app: &AppHandle) -> Result<(), String> {
+    let bundle = bundle::path()?;
+    let mut next = handover::meet(|at| open(&bundle, at))?;
+    // That took some seconds.
+    let is_by_itself = app.state::<State>().lock().is_by_itself();
+    if is_by_itself && is_in_use(app) && app.state::<State>().lock().put_off() {
+        log::info!("Hako is in use again, and the newer one has to wait");
+        return Ok(());
+    }
+    ai::hand_on(app, &mut |ai, pipes| next.give(ai, pipes))?;
+    log::info!("quitting for the next Hako");
+    next.leave_open();
+    // Hako can be about to quit already, and wait for the features, which are of the next one.
+    end_this_process_after(ENDS_WITHIN);
+    tray::close_menu(app);
+    // An app that ends while it is in the Dock and leaves something running stays there, and
+    // macOS 27 tells the user of that.
+    #[cfg(target_os = "macos")]
+    if let Err(error) = app.set_activation_policy(tauri::ActivationPolicy::Accessory) {
+        log::error!("failed to leave the Dock: {error}");
+    }
+    app.exit(0);
+    Ok(())
+}
+
+/// Opens it beside this one, without bringing it to the front, to connect `at` this place.
+fn open(bundle: &Path, at: &Path) -> Result<Opening, String> {
+    let opening = Command::new("/usr/bin/open")
         .args(["-n", "-g"])
         .arg(bundle)
-        .args(["--args", UPDATED_ARG])
-        .output()
-        .map_err(|error| error.to_string())?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
-    }
+        .args(["--args", UPDATED_ARG, TAKES_ARG])
+        .arg(at)
+        .stderr(Stdio::piped())
+        .spawn();
+    opening
+        .map(Opening::from)
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

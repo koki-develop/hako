@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::said::{self, Part};
 
-#[derive(Default)]
+#[derive(Default, Deserialize, Serialize)]
 pub struct Waiting {
     /// In the conversation already.
     shown: Vec<Text>,
@@ -42,11 +42,13 @@ pub struct Text {
 }
 
 /// What Claude Code was asked and did not answer yet.
+#[derive(Deserialize, Serialize)]
 struct Asked {
     request: String,
     what: What,
 }
 
+#[derive(Deserialize, Serialize)]
 enum What {
     /// To stop, when these were not read.
     Stop(Vec<String>),
@@ -104,6 +106,13 @@ impl Waiting {
         let (left, back) = self.left_and_asked_back();
         let said = self.begun.iter().chain(left).cloned().collect();
         (said, joined(back.cloned().collect()).parts)
+    }
+
+    /// What is to be there still when the next Hako takes over, which knows itself what the
+    /// user does not want read.
+    pub fn all(&self) -> Vec<Text> {
+        let all = self.begun.iter().chain(&self.shown).chain(&self.queue);
+        all.cloned().collect()
     }
 
     /// What nobody read yet, apart from what Claude Code is asked for and the user does not

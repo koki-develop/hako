@@ -1,38 +1,38 @@
 //! What keeps a Bot from going on, in words: in its conversation, where its answer would
 //! be, and under its name in the list. No Tauri types.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use hako_runner::messages::Unread;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-/// It can quote what the user has, and is not for the record.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+/// It can quote what the user has, and is not for the record. The next Hako reads what this
+/// one had (`talks/handover.rs`).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Trouble {
-    pub says: &'static str,
+    pub says: Cow<'static, str>,
     /// In the list, where the name of the Bot is above it. Empty when that says nothing
     /// of it.
-    #[serde(skip)]
-    pub short: &'static str,
+    pub short: Cow<'static, str>,
     /// In the words of Claude Code or of macOS.
     pub why: Option<String>,
     /// The settings that Claude Code cannot read.
     pub files: Vec<File>,
     /// The words of the button that has the Bot go on, once the user can do that.
-    pub goes_on: Option<&'static str>,
+    pub goes_on: Option<Cow<'static, str>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct File {
     /// Its path, from the home folder of the user.
     pub name: String,
-    #[serde(skip)]
     pub path: PathBuf,
     pub errors: Vec<Error>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Error {
     /// Empty when it is the file as a whole.
     pub setting: String,
@@ -41,16 +41,16 @@ pub struct Error {
 
 const HALTED: &str = "Claude Code の hook が処理を停止しました。";
 
-const AGAIN: Option<&str> = Some("再試行");
-const GO_ON: Option<&str> = Some("再開");
-const SIGN_IN: Option<&str> = Some("サインイン");
+const AGAIN: Option<Cow<'static, str>> = Some(Cow::Borrowed("再試行"));
+const GO_ON: Option<Cow<'static, str>> = Some(Cow::Borrowed("再開"));
+const SIGN_IN: Option<Cow<'static, str>> = Some(Cow::Borrowed("サインイン"));
 
 impl Trouble {
     /// There is no Claude Code to run.
     pub fn no_claude_code() -> Trouble {
         Trouble {
-            says: "Claude Code をダウンロードできませんでした。",
-            short: "ダウンロードできませんでした。",
+            says: "Claude Code をダウンロードできませんでした。".into(),
+            short: "ダウンロードできませんでした。".into(),
             goes_on: AGAIN,
             ..Trouble::default()
         }
@@ -58,8 +58,8 @@ impl Trouble {
 
     pub fn not_started(why: String) -> Trouble {
         Trouble {
-            says: "Claude Code を起動できませんでした。",
-            short: "起動できませんでした。",
+            says: "Claude Code を起動できませんでした。".into(),
+            short: "起動できませんでした。".into(),
             why: said(why),
             goes_on: AGAIN,
             ..Trouble::default()
@@ -89,8 +89,8 @@ impl Trouble {
             }
         }
         Trouble {
-            says: "Claude Code の設定に誤りがあります。",
-            short: "設定に誤りがあります。",
+            says: "Claude Code の設定に誤りがあります。".into(),
+            short: "設定に誤りがあります。".into(),
             files,
             goes_on: AGAIN,
             ..Trouble::default()
@@ -100,8 +100,8 @@ impl Trouble {
     /// Claude Code ended while it was at work.
     pub fn broke_off(why: String) -> Trouble {
         Trouble {
-            says: "Claude Code が異常終了しました。",
-            short: "異常終了しました。",
+            says: "Claude Code が異常終了しました。".into(),
+            short: "異常終了しました。".into(),
             why: said(why),
             goes_on: GO_ON,
             ..Trouble::default()
@@ -111,8 +111,8 @@ impl Trouble {
     /// Hako ended while the Bot was at work.
     pub fn stopped() -> Trouble {
         Trouble {
-            says: "作業中に停止しました。",
-            short: "作業中に停止しました。",
+            says: "作業中に停止しました。".into(),
+            short: "作業中に停止しました。".into(),
             goes_on: GO_ON,
             ..Trouble::default()
         }
@@ -120,7 +120,7 @@ impl Trouble {
 
     pub fn no_conversation(why: String) -> Trouble {
         Trouble {
-            says: "会話の履歴を読み込めませんでした。",
+            says: "会話の履歴を読み込めませんでした。".into(),
             why: said(why),
             goes_on: AGAIN,
             ..Trouble::default()
@@ -130,7 +130,7 @@ impl Trouble {
     /// A worker cannot go on, as the folder that it worked in is gone.
     pub fn no_folder() -> Trouble {
         Trouble {
-            says: "作業フォルダが見つからないため再開できません。",
+            says: "作業フォルダが見つからないため再開できません。".into(),
             ..Trouble::default()
         }
     }
@@ -138,7 +138,7 @@ impl Trouble {
     /// Nor without what Claude Code kept of it, which it deletes after a month.
     pub fn no_log() -> Trouble {
         Trouble {
-            says: "会話の履歴が見つからないため再開できません。",
+            says: "会話の履歴が見つからないため再開できません。".into(),
             ..Trouble::default()
         }
     }
@@ -154,8 +154,8 @@ impl Trouble {
             return Trouble::used_up();
         }
         Trouble {
-            says: "コンテキストを圧縮できませんでした。",
-            short: "コンテキストを圧縮できませんでした。",
+            says: "コンテキストを圧縮できませんでした。".into(),
+            short: "コンテキストを圧縮できませんでした。".into(),
             why: said(why.into()),
             ..Trouble::default()
         }
@@ -164,7 +164,7 @@ impl Trouble {
     /// The plan is used up, and the user has Claude go on for more.
     pub fn pays() -> Trouble {
         Trouble {
-            says: "プランの上限に達しました。追加料金で続けています。",
+            says: "プランの上限に達しました。追加料金で続けています。".into(),
             ..Trouble::default()
         }
     }
@@ -173,8 +173,8 @@ impl Trouble {
     /// get back.
     pub fn blocked(whys: &[String]) -> Trouble {
         Trouble {
-            says: "Claude Code の hook がメッセージをブロックしました。",
-            short: "ブロックされました。",
+            says: "Claude Code の hook がメッセージをブロックしました。".into(),
+            short: "ブロックされました。".into(),
             why: said(whys.join("\n")),
             ..Trouble::default()
         }
@@ -184,8 +184,8 @@ impl Trouble {
     /// answered.
     pub fn halted(whys: &[String]) -> Trouble {
         Trouble {
-            says: HALTED,
-            short: "処理が停止しました。",
+            says: HALTED.into(),
+            short: "処理が停止しました。".into(),
             why: said(whys.join("\n")),
             ..Trouble::default()
         }
@@ -193,8 +193,8 @@ impl Trouble {
 
     fn used_up() -> Trouble {
         Trouble {
-            says: "Claude のプランの上限に達しました。",
-            short: "プランの上限に達しました。",
+            says: "Claude のプランの上限に達しました。".into(),
+            short: "プランの上限に達しました。".into(),
             ..Trouble::default()
         }
     }
@@ -218,15 +218,15 @@ impl Trouble {
     pub fn answer(error: &str, text: String) -> Trouble {
         match error {
             "authentication_failed" | "no_credential" => Trouble {
-                says: "Claude へのサインインが必要です。",
-                short: "サインインが必要です。",
+                says: "Claude へのサインインが必要です。".into(),
+                short: "サインインが必要です。".into(),
                 goes_on: SIGN_IN,
                 ..Trouble::default()
             },
             "usage_limit_reached" => Trouble::used_up(),
             _ => Trouble {
-                says: "Claude からエラーが返りました。",
-                short: "エラーが返りました。",
+                says: "Claude からエラーが返りました。".into(),
+                short: "エラーが返りました。".into(),
                 why: said(text),
                 ..Trouble::default()
             },

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.0](https://github.com/koki-develop/hako/compare/v0.27.0...v0.28.0) (2026-12-26)
+
+
+### 新機能
+
+* 作業の途中で止まった Bot を「再開」で続けられるようにする ([#359](https://github.com/koki-develop/hako/issues/359)) ([c23a63d](https://github.com/koki-develop/hako/commit/c23a63df89664891f335b571df05c9f72411b4a9))
+
 ## [0.27.0](https://github.com/koki-develop/hako/compare/v0.26.0...v0.27.0) (2026-12-26)
 
 

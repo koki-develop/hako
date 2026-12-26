@@ -1,8 +1,10 @@
 //! What there is new to see of a Bot, which is what its dot in the list and the notices
 //! say. No Tauri types.
 
+use serde::{Deserialize, Serialize};
+
 /// What the user knows of a Bot.
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct News {
     /// Up to which of its words ([`Now::words`]) the user knows them.
     known: usize,
@@ -18,7 +20,7 @@ pub struct News {
 }
 
 /// The IDs of what is there for the user, and whether they saw it.
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 struct Seen(Vec<(String, bool)>);
 
 impl Seen {
@@ -93,6 +95,16 @@ impl News {
             failed,
             ..News::default()
         }
+    }
+
+    /// How much of these words the user does not know.
+    pub fn unknown_of(&self, words: usize) -> usize {
+        words.saturating_sub(self.known)
+    }
+
+    /// The words are counted anew, and the user does not know the last ones of them.
+    pub fn count_anew(&mut self, words: usize, unknown: usize) {
+        self.known = words.saturating_sub(unknown);
     }
 
     /// Something of it broke off that is not its own conversation.

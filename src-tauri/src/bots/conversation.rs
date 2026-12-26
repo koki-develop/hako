@@ -185,7 +185,7 @@ pub enum Reply {
 }
 
 /// What a hook of the user kept from Claude that is not theirs.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Held {
     pub id: String,
     pub at: Option<String>,
@@ -251,6 +251,9 @@ pub struct Conversation {
     compacting: Option<String>,
     /// How it did that, until the summary comes.
     compaction: Option<Compaction>,
+    /// Whether Claude ever had something done at set times, which Claude Code goes on with
+    /// when it goes on with the conversation.
+    schedules: bool,
     /// Whether it goes on for more than the plan costs, and whether that was said.
     pays: Option<bool>,
     /// What was said and is not read yet, as Claude Code notes it down in what it
@@ -345,9 +348,32 @@ impl Conversation {
         &self.items[end.saturating_sub(count)..end]
     }
 
+    /// Whether something can be done at a set time, as long as its Claude Code runs. It can
+    /// be over by now.
+    pub fn schedules(&self) -> bool {
+        self.schedules
+    }
+
     /// How often something was said to the user, which is only ever more.
     pub fn words(&self) -> usize {
         self.words
+    }
+
+    /// The ID of the last of them.
+    pub fn last_of_words(&self) -> Option<&str> {
+        let words = self.items.iter().rfind(|item| item.what.is_words());
+        words.map(|item| item.id.as_str())
+    }
+
+    /// How many of them come after the one with this ID, or after nothing. None of them do
+    /// when it is not there: Claude Code does not keep all.
+    pub fn words_after(&self, id: Option<&str>) -> usize {
+        let after = match id {
+            Some(id) => self.position(id).map_or(self.items.len(), |at| at + 1),
+            None => 0,
+        };
+        let items = self.items[after..].iter();
+        items.filter(|item| item.what.is_words()).count()
     }
 
     /// The last thing that was said to the user, in one line. Not what went wrong.
@@ -378,7 +404,7 @@ impl Conversation {
         let mut unknown = "";
         let mut lines = last.take(among).map(|item| match &item.what {
             What::Answer { text, .. } | What::Printed { text } => markdown::first_line(text),
-            What::Trouble(trouble) => trouble.short.into(),
+            What::Trouble(trouble) => trouble.short.to_string(),
             What::Unknown => {
                 unknown = unknown::SHORT;
                 String::new()
@@ -1075,6 +1101,7 @@ impl Conversation {
                 ("tool_use", Some(block)) if block.id.is_some() => {
                     self.give_up_writing(changes);
                     let name = block.name.as_deref().unwrap_or_default();
+                    self.schedules |= name == "CronCreate";
                     if let (Some(call), Some(id)) = (tool::of_hako(name, &block), &block.id) {
                         self.calls.insert(id.clone(), call);
                     }
@@ -1629,6 +1656,18 @@ mod tests {
         let files: Vec<_> = names.iter().map(|name| fixture(name)).collect();
         let files: Vec<_> = files.into_iter().map(Some).collect();
         Conversation::kept(&files, Some(Path::new("/bot"))).unwrap()
+    }
+
+    #[test]
+    fn knows_whether_something_is_done_at_set_times() {
+        let used = |name: &str| {
+            let mut conversation = Conversation::default();
+            conversation.take(&format!(
+                r#"{{"type":"assistant","uuid":"1","message":{{"content":[{{"type":"tool_use","id":"2","name":"{name}","input":{{}}}}]}}}}"#
+            ));
+            conversation.schedules()
+        };
+        assert!(used("CronCreate") && !used("CronList"));
     }
 
     #[test]

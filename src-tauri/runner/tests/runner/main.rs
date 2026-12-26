@@ -5,6 +5,7 @@ mod app;
 mod bots;
 mod fake;
 mod host;
+mod pause;
 mod real;
 mod workers;
 mod worktree;

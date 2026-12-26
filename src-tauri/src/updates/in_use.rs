@@ -32,8 +32,8 @@ pub struct Signs {
     /// copies without a pause could hold up an update, and the icon in the menu bar
     /// is marked once one has waited for a day.
     pub writing: bool,
-    /// Whether one of the AI features is at something: it works, waits for an answer of the
-    /// user, has something for them that is gone once Hako ends, or Claude Code is got for it.
+    /// Whether one of the AI features is at something that the next Hako could not go on
+    /// with, such as getting Claude Code.
     pub ai_busy: bool,
 }
 

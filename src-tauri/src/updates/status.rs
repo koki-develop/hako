@@ -63,6 +63,27 @@ pub enum Step<P, D> {
     Download(Release<P>),
     Replace(Release<P>, D),
     Open,
+    /// The user has Hako restart, whether there is a newer one or not.
+    Restart,
+}
+
+/// Which step it is, of those that lead to the newer one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Takes {
+    Download,
+    Replace,
+    Open,
+}
+
+impl Takes {
+    fn of<P, D>(step: &Step<P, D>) -> Option<Takes> {
+        match step {
+            Step::Download(_) => Some(Takes::Download),
+            Step::Replace(..) => Some(Takes::Replace),
+            Step::Open => Some(Takes::Open),
+            Step::Restart => None,
+        }
+    }
 }
 
 /// The icon in the menu bar.
@@ -102,6 +123,8 @@ enum Updating {
     ByItself,
     /// The user waits for the newer Hako, so every step left is taken.
     ForTheUser,
+    /// Hako restarts for the user. A download that is on its way goes on until then.
+    Restarting,
 }
 
 pub struct Status<P, D> {
@@ -113,6 +136,10 @@ pub struct Status<P, D> {
     looking: bool,
     updating: Updating,
     asked: Asked,
+    /// Whether the user has Hako restart once the newer one is in place.
+    restarts: bool,
+    /// The step towards the newer one that is taken now, also while Hako restarts.
+    takes: Option<Takes>,
     /// How many dialogs say that an update failed.
     failures_on_screen: usize,
     next_look: SystemTime,
@@ -130,6 +157,8 @@ impl<P: Clone, D: Clone> Status<P, D> {
             looking: false,
             updating: Updating::No,
             asked: Asked::No,
+            restarts: false,
+            takes: None,
             failures_on_screen: 0,
             next_look: now,
             next_try: now,
@@ -247,6 +276,7 @@ impl<P: Clone, D: Clone> Status<P, D> {
             return None;
         }
         self.updating = Updating::ByItself;
+        self.takes = Takes::of(&step);
         Some(step)
     }
 
@@ -259,10 +289,52 @@ impl<P: Clone, D: Clone> Status<P, D> {
                 self.updating = Updating::ForTheUser;
                 return None;
             }
-            Updating::ForTheUser => return None,
+            Updating::ForTheUser | Updating::Restarting => return None,
         };
         self.updating = Updating::ForTheUser;
+        self.takes = Takes::of(&step);
         Some(step)
+    }
+
+    /// The user has Hako restart. `None` when it is about to in any case, or once the app
+    /// is not in the middle of being replaced any more.
+    pub fn restart(&mut self) -> Option<Step<P, D>> {
+        let is_free = match self.updating {
+            Updating::No => true,
+            Updating::Restarting => false,
+            // It is about to.
+            _ if self.takes == Some(Takes::Open) => {
+                self.updating = Updating::ForTheUser;
+                false
+            }
+            Updating::ByItself if self.takes == Some(Takes::Download) => true,
+            // After it, if it does not come to that by itself.
+            _ => {
+                self.restarts = true;
+                false
+            }
+        };
+        if !is_free {
+            return None;
+        }
+        self.updating = Updating::Restarting;
+        Some(Step::Restart)
+    }
+
+    /// Whether the step on its way is one that Hako takes by itself.
+    pub fn is_by_itself(&self) -> bool {
+        self.updating == Updating::ByItself
+    }
+
+    /// The user got to use Hako just before a step that it was to take by itself. Not when
+    /// they want it by now.
+    pub fn put_off(&mut self) -> bool {
+        let puts_off = self.is_by_itself();
+        if puts_off {
+            self.updating = Updating::No;
+            self.takes = None;
+        }
+        puts_off
     }
 
     /// The download is over. What this and `replaced` return is the step that
@@ -286,11 +358,31 @@ impl<P: Clone, D: Clone> Status<P, D> {
     /// A step did not work out, and says whether the user is to be told, who
     /// can ask for it again.
     pub fn failed(&mut self, now: SystemTime) -> bool {
+        self.next_try = now + TRY_AGAIN;
+        self.takes = None;
+        if self.updating == Updating::Restarting {
+            return false;
+        }
         let tell = self.updating == Updating::ForTheUser;
         self.updating = Updating::No;
-        self.next_try = now + TRY_AGAIN;
         self.failures_on_screen += usize::from(tell);
         tell
+    }
+
+    /// The restart that waited for the step that is over now.
+    pub fn restart_if_asked(&mut self) -> Option<Step<P, D>> {
+        let restarts = std::mem::take(&mut self.restarts);
+        restarts.then(|| self.restart()).flatten()
+    }
+
+    /// Hako did not restart, and the user is to be told.
+    pub fn restart_failed(&mut self) {
+        self.updating = if self.takes.is_some() {
+            Updating::ByItself
+        } else {
+            Updating::No
+        };
+        self.failures_on_screen += 1;
     }
 
     /// The dialog that says so has left the screen.
@@ -311,7 +403,8 @@ impl<P: Clone, D: Clone> Status<P, D> {
                 } else {
                     // Hako quits for the newer one, and the answer would stay
                     // on the screen with a button that does nothing.
-                    let can_update = self.asked != Asked::Answered;
+                    let can_update =
+                        self.asked != Asked::Answered && self.updating != Updating::Restarting;
                     (format!("アップデート（v{}）", newer.version()), can_update)
                 }
             }),
@@ -323,13 +416,20 @@ impl<P: Clone, D: Clone> Status<P, D> {
     /// `by_itself` says so.
     fn go_on(&mut self) -> Option<Step<P, D>> {
         let next = match self.updating {
+            Updating::Restarting => {
+                self.takes = None;
+                return None;
+            }
             Updating::ForTheUser => self.step(),
             _ => None,
         };
+        self.takes = next.as_ref().and_then(Takes::of);
+        // That has Hako restart too.
+        self.restarts &= self.takes != Some(Takes::Open);
         if next.is_none() {
             self.updating = Updating::No;
         }
-        next
+        next.or_else(|| self.restart_if_asked())
     }
 
     fn step(&self) -> Option<Step<P, D>> {
@@ -343,7 +443,8 @@ impl<P: Clone, D: Clone> Status<P, D> {
     }
 
     fn can_ask(&self) -> bool {
-        self.asked == Asked::No && self.updating != Updating::ForTheUser
+        self.asked == Asked::No
+            && !matches!(self.updating, Updating::ForTheUser | Updating::Restarting)
     }
 
     fn in_place(&self) -> bool {
@@ -789,5 +890,89 @@ mod tests {
         status.looked(Ok(Some(release("0.4.0"))), now + PATIENCE);
         status.by_itself(now + PATIENCE, true, true);
         assert_eq!(status.shown().icon, Icon::Plain);
+    }
+
+    #[test]
+    fn restarts_at_once_unless_the_app_is_being_replaced() {
+        let now = SystemTime::now();
+        let mut status = Status::<(), ()>::new(now);
+        assert_eq!(status.restart(), Some(Step::Restart));
+        // Only once, and nothing else goes on until then.
+        assert_eq!(status.restart(), None);
+        assert!(!status.shown().can_ask);
+        assert_eq!(status.shown().icon, Icon::Plain);
+        status.restart_failed();
+        assert!(status.shown().can_ask);
+
+        // A download would only hold it up.
+        let release = Release {
+            version: "2.0.0".to_owned(),
+            package: (),
+        };
+        status.looked(Ok(Some(release.clone())), now);
+        status.failure_read();
+        let step = status.by_itself(now, true, true);
+        assert_eq!(step, Some(Step::Download(release.clone())));
+        assert_eq!(status.restart(), Some(Step::Restart));
+        assert_eq!(status.update(), None);
+        // It is not begun a second time when Hako stays.
+        status.restart_failed();
+        status.failure_read();
+        assert_eq!(status.by_itself(now, true, true), None);
+        assert_eq!(status.restart(), Some(Step::Restart));
+        assert_eq!(status.downloaded("2.0.0", ()), None);
+        assert_eq!(status.restart(), None);
+        status.restart_failed();
+        status.failure_read();
+
+        let step = status.by_itself(now, false, true);
+        assert_eq!(step, Some(Step::Replace(release, ())));
+        assert_eq!(status.restart(), None);
+        // It does so also when that did not work out.
+        assert!(!status.failed(now));
+        assert_eq!(status.restart_if_asked(), Some(Step::Restart));
+        assert_eq!(status.restart_if_asked(), None);
+    }
+
+    #[test]
+    fn restarts_after_an_update_for_the_user_that_failed() {
+        let now = SystemTime::now();
+        let release = Release {
+            version: "2.0.0".to_owned(),
+            package: (),
+        };
+        let mut status = Status::<(), ()>::new(now);
+        status.newer = Some(Newer::Found(release.clone()));
+        assert_eq!(status.update(), Some(Step::Download(release.clone())));
+        assert_eq!(status.restart(), None);
+        assert!(status.failed(now));
+        assert_eq!(status.restart_if_asked(), Some(Step::Restart));
+
+        // Hako restarts with the newer one, and not once more when that fails.
+        let mut status = Status::<(), ()>::new(now);
+        status.newer = Some(Newer::Downloaded(release, ()));
+        status.update();
+        assert_eq!(status.restart(), None);
+        assert_eq!(status.replaced("2.0.0".to_owned()), Some(Step::Open));
+        assert!(status.failed(now));
+        assert_eq!(status.restart_if_asked(), None);
+    }
+
+    #[test]
+    fn a_step_that_was_put_off_is_taken_once_nobody_uses_hako() {
+        let now = SystemTime::now();
+        let mut status = Status::<(), ()>::new(now);
+        status.newer = Some(Newer::InPlace {
+            version: "2.0.0".to_owned(),
+        });
+        assert_eq!(status.by_itself(now, false, true), Some(Step::Open));
+        assert!(status.is_by_itself());
+        assert!(status.put_off());
+        assert_eq!(status.by_itself(now, true, true), None);
+        assert_eq!(status.by_itself(now, false, true), Some(Step::Open));
+        // The user wants it by now, whatever they do.
+        assert_eq!(status.restart(), None);
+        assert!(!status.is_by_itself() && !status.put_off());
+        assert_eq!(status.shown().icon, Icon::Updating);
     }
 }

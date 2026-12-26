@@ -2,7 +2,7 @@
 //! Code has, in the words that Hako shows of them.
 
 use hako_runner::claude::Command;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::search::{self, Searchable, contains, letters_of, starts_with};
 
@@ -39,7 +39,7 @@ const JAPANESE: [(&str, &str); 9] = [
 ];
 
 /// All that there are, in the order they show before anything is typed.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct Commands {
     /// The ones of the user: skills, commands, and those of plugins and MCP servers.
     own: Vec<Entry>,
@@ -49,7 +49,7 @@ pub struct Commands {
 }
 
 /// What the box shows of one.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Offer {
     /// What goes into the box after the `/`.
     pub name: String,
@@ -58,7 +58,7 @@ pub struct Offer {
     hint: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Deserialize, Serialize)]
 struct Entry {
     offer: Offer,
     /// What is searched is in the form of [`search::key`].

@@ -12,6 +12,7 @@ mod commands;
 mod dialog;
 mod displays;
 mod extensions;
+mod handover;
 mod hotkey;
 mod icon;
 mod icons;
@@ -109,6 +110,11 @@ pub fn run() {
     if let Some(code) = permissions::answer_if_asked(std::env::args()) {
         std::process::exit(code);
     }
+    // The Hako before goes on when this one does not take over.
+    let taken = handover::asked(std::env::args())
+        .map(|before| handover::take(&before).unwrap_or_else(|_| std::process::exit(1)));
+    #[cfg(not(feature = "bots"))]
+    drop(taken);
     // Every source of the launcher's items is registered here.
     let icons = Arc::new(icons::of_the_mac());
     let apps = apps::Apps::new(Arc::clone(&icons));
@@ -128,7 +134,7 @@ pub fn run() {
     ];
     let builder = tauri::Builder::default();
     #[cfg(feature = "bots")]
-    let builder = builder.manage(bots::screen::State::default());
+    let builder = builder.manage(bots::screen::State::new(taken));
     let builder = builder
         .plugin(updates::plugin())
         .menu(menu::build)
@@ -373,7 +379,7 @@ pub fn run() {
             );
             let after_update = updates::started_by_update(std::env::args());
             if after_update {
-                log::info!("took the place of an older Hako");
+                log::info!("took the place of the Hako before");
             }
             // The database is not there yet on the first start, until it is
             // opened below.

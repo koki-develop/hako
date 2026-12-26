@@ -11,10 +11,12 @@
 
 use std::mem;
 
+use serde::{Deserialize, Serialize};
+
 use crate::claude::{Answered, Says};
 
 /// What Claude Code says when a hook did not let Claude read something, or answer to it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Notice {
     pub id: String,
     pub at: Option<String>,
@@ -38,7 +40,7 @@ pub struct Held {
 }
 
 /// Follows the lines of one Claude Code.
-#[derive(Default)]
+#[derive(Default, Deserialize, Serialize)]
 pub struct Hooks {
     /// The IDs of what it got to since the last answer ended.
     began: Vec<String>,

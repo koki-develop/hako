@@ -6,7 +6,7 @@ use std::sync::mpsc::Sender;
 use crate::Input;
 use crate::conversation::{Conversation, News};
 use crate::keep::Keeper;
-use crate::messages::{Choice, Event, Message, NotStarted, Start, What};
+use crate::messages::{Choice, Event, Message, NO_CONVERSATION, NotStarted, Start, What};
 use crate::process::{Output, Processes};
 
 pub struct Conversations {
@@ -18,6 +18,8 @@ pub struct Conversations {
     keeper: Keeper,
     pub inputs: Sender<Input>,
     messages: Sender<Message>,
+    /// What there is to say once this is to go on, while it is paused.
+    kept_back: Option<Vec<Message>>,
 }
 
 impl Conversations {
@@ -34,6 +36,7 @@ impl Conversations {
             keeper,
             inputs,
             messages,
+            kept_back: None,
         }
     }
 
@@ -71,12 +74,36 @@ impl Conversations {
         }
     }
 
-    pub fn tell(&self, name: &str, what: What) {
+    /// Tells it once this is not paused.
+    pub fn tell(&mut self, name: &str, what: What) {
+        match &mut self.kept_back {
+            Some(kept_back) => kept_back.push(Message {
+                conversation: name.to_string(),
+                what,
+            }),
+            None => self.tell_now(name, what),
+        }
+    }
+
+    /// Tells it also while this is paused.
+    pub fn tell_now(&self, name: &str, what: What) {
         // Nobody may listen just now. It can be asked for again.
         let _ = self.messages.send(Message {
             conversation: name.to_string(),
             what,
         });
+    }
+
+    /// Keeps back what there is to tell from now on.
+    pub fn pause(&mut self, number: u64) {
+        self.kept_back.get_or_insert_default();
+        self.tell_now(NO_CONVERSATION, What::Paused { number });
+    }
+
+    pub fn go_on(&mut self) {
+        for message in self.kept_back.take().into_iter().flatten() {
+            let _ = self.messages.send(message);
+        }
     }
 
     pub fn happened(&mut self, name: &str, event: Event) {

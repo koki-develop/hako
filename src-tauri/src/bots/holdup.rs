@@ -1,15 +1,16 @@
 //! What a Bot waits for that goes on by itself after a while, in words: in the place of
 //! what it does, and under its name in the list. No Tauri types.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Holdup {
-    pub says: &'static str,
+    pub says: Cow<'static, str>,
     /// In the list, where the name of the Bot is above it.
-    #[serde(skip)]
-    pub short: &'static str,
+    pub short: Cow<'static, str>,
     /// How far it is.
     pub so_far: Option<String>,
 }
@@ -32,8 +33,8 @@ impl Holdup {
     pub fn download(got: u64, whole: u64) -> Holdup {
         let of = |bytes: u64| bytes / 1_000_000;
         Holdup {
-            says: "Claude Code をダウンロードしています",
-            short: "ダウンロードしています",
+            says: "Claude Code をダウンロードしています".into(),
+            short: "ダウンロードしています".into(),
             so_far: Some(format!("{} / {} MB", of(got), of(whole))),
         }
     }
@@ -67,8 +68,8 @@ impl Holdup {
             Some(_) => return None,
         };
         Some(Holdup {
-            says,
-            short,
+            says: says.into(),
+            short: short.into(),
             so_far: None,
         })
     }
@@ -87,8 +88,8 @@ mod tests {
             Holdup::read(&line).map(|holdup| holdup.short)
         };
         assert_eq!(read(2, "null"), None);
-        assert_eq!(read(3, "null"), Some("Claude に接続できません。"));
-        assert_eq!(read(9, "529"), Some("Claude が混み合っています。"));
+        assert_eq!(read(3, "null"), Some("Claude に接続できません。".into()));
+        assert_eq!(read(9, "529"), Some("Claude が混み合っています。".into()));
         assert_eq!(read(9, "429"), None);
         let other = r#"{"type":"system","subtype":"init","attempt":3}"#;
         assert_eq!(Holdup::read(other), None);

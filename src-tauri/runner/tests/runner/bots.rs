@@ -34,7 +34,7 @@ impl Hako {
 }
 
 /// Uses a tool, and does not wait for what comes of it.
-fn call(id: &str, name: &str, arguments: &Value) -> String {
+pub fn call(id: &str, name: &str, arguments: &Value) -> String {
     let message = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
         "params": {"name": name, "arguments": arguments}});
     json!({"type": "control_request", "request_id": id,
