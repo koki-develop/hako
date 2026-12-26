@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use hako_runner::Over;
 use hako_runner::app::Why;
-use hako_runner::messages::{Ask, Request, What};
+use hako_runner::messages::{self, Ask, NO_CONVERSATION, Request, What};
 
 use crate::host::{Folder, Host, INSIDE, LIMIT, one_at_a_time, write_executable};
 
@@ -211,32 +211,58 @@ fn started(folder: &Folder) -> Child {
     .unwrap()
 }
 
+/// As a Hako that is newer can ask for.
 #[test]
-fn ends_when_it_is_asked_for_something_it_does_not_know() {
+fn says_so_when_it_is_asked_for_something_it_does_not_know_and_goes_on() {
+    let (host, folder) = (Host::new(), Folder::new());
+    let mut bot = started(&folder);
+    let mut stdin = bot.stdin.take().unwrap();
     for line in [
-        "{\"conversation\":\"bot\",\"ask\":{\"typed\":1}}\n",
-        "typed\n",
-        // Cut off, with no more to come.
-        "{\"conversation\":\"typed\"",
+        r#"{"conversation":"bot","ask":{"typed":1}}"#,
+        r#"{"conversation":"bot","ask":"typed","more":"typed"}"#,
+        r#"{"conversation":"bot","ask":{"Start":{"program":"typed"}}}"#,
+        r#"{"typed":1}"#,
+        "typed",
+        "",
     ] {
-        let (host, folder) = (Host::new(), Folder::new());
-        let mut bot = started(&folder);
-        let mut stdin = bot.stdin.take().unwrap();
-        stdin
-            .write_all(&request(&host, "echo $$ >pid; settings; stay"))
-            .unwrap();
-        host.written("pid");
-        stdin.write_all(line.as_bytes()).unwrap();
-        if !line.ends_with('\n') {
-            drop(stdin);
-        }
+        writeln!(stdin, "{line}").unwrap();
+    }
+    stdin
+        .write_all(&request(&host, "echo $$ >pid; settings; stay"))
+        .unwrap();
+    host.written("pid");
+    drop(stdin);
 
-        assert_eq!(ended(&mut bot), Some(Why::UnknownRequest as i32));
-        assert!(!runs(&host), "{line}");
-        let said = bot.wait_with_output().unwrap();
-        for said in [said.stdout, said.stderr] {
-            assert!(!String::from_utf8(said).unwrap().contains("typed"));
-        }
+    assert_eq!(ended(&mut bot), Some(Why::Closed as i32));
+    let said = bot.wait_with_output().unwrap();
+    let mut messages = Vec::new();
+    messages::read_messages(&said.stdout[..], |message| messages.push(message)).unwrap();
+    let unknown = messages.iter().take_while(|is| is.what == What::Unknown);
+    let of: Vec<_> = unknown.map(|is| is.conversation.as_str()).collect();
+    let none = NO_CONVERSATION;
+    assert_eq!(of, ["bot", "bot", "bot", none, none, none]);
+    for said in [said.stdout, said.stderr] {
+        assert!(!String::from_utf8(said).unwrap().contains("typed"));
+    }
+}
+
+#[test]
+fn ends_when_what_it_is_asked_for_is_cut_off() {
+    let (host, folder) = (Host::new(), Folder::new());
+    let mut bot = started(&folder);
+    let mut stdin = bot.stdin.take().unwrap();
+    stdin
+        .write_all(&request(&host, "echo $$ >pid; settings; stay"))
+        .unwrap();
+    host.written("pid");
+    stdin.write_all(b"{\"conversation\":\"typed\"").unwrap();
+    drop(stdin);
+
+    assert_eq!(ended(&mut bot), Some(Why::CutOff as i32));
+    assert!(!runs(&host));
+    let said = bot.wait_with_output().unwrap();
+    for said in [said.stdout, said.stderr] {
+        assert!(!String::from_utf8(said).unwrap().contains("typed"));
     }
 }
 

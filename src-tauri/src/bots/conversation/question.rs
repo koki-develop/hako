@@ -35,6 +35,15 @@ pub struct Question {
     input: Option<Box<RawValue>>,
 }
 
+/// What the user did with a question before they answered it.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct SoFar {
+    /// Its ID.
+    pub question: String,
+    filled: Option<Value>,
+    opened: bool,
+}
+
 impl PartialEq for Question {
     fn eq(&self, other: &Question) -> bool {
         self.id == other.id && self.shown == other.shown
@@ -373,6 +382,23 @@ impl Question {
             return false;
         };
         page == Some(&done.id) && *server == done.server
+    }
+
+    /// What the user did with it so far, for the next Hako, which has the rest from the line
+    /// of Claude Code.
+    pub fn so_far(&self) -> SoFar {
+        SoFar {
+            question: self.id.clone(),
+            filled: self.filled.clone(),
+            opened: self.page().is_some_and(|(_, opened)| opened),
+        }
+    }
+
+    pub fn has(&mut self, so_far: SoFar) {
+        self.filled = so_far.filled;
+        if so_far.opened {
+            self.was_opened();
+        }
     }
 
     pub fn was_opened(&mut self) {

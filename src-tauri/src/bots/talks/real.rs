@@ -30,6 +30,8 @@ use crate::bots::conversation::question::{About, Shown as What};
 use crate::bots::conversation::{Outcome, Tool};
 use crate::testing::Folder;
 
+mod handover;
+
 const LIMIT: Duration = Duration::from_secs(60);
 
 /// All that the model was asked.
@@ -227,6 +229,17 @@ fn build() -> PathBuf {
 }
 
 fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
+    let mut hako = started(folder, bot, claude_code);
+    hako.talks.open(bot).unwrap();
+    // Nothing runs where the one before ended in the middle of something.
+    while ![State::Idle, State::Failed(Trouble::stopped())].contains(&hako.state) {
+        hako.hears();
+    }
+    hako
+}
+
+/// One that nobody opened a Bot in yet.
+fn started(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
     static BUILT: LazyLock<PathBuf> = LazyLock::new(build);
     let hako_bots = BUILT.clone();
     // As the one in the data folder of Hako.
@@ -244,7 +257,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
         path: Box::new(|| Ok(std::env::var("PATH").unwrap())),
         hako_bots: Box::new(move |hear| {
             let hako_bots = HakoBots::start(&hako_bots, &copy, hear).unwrap();
-            Ok(Box::new(move |request| hako_bots.ask(request)))
+            Ok(Asks::HakoBots(hako_bots))
         }),
         trash: Box::new(move |folder| fs::rename(folder, &bin).map_err(|error| error.to_string())),
         // What Claude Code keeps of someone who signed in, where there is no Keychain.
@@ -267,7 +280,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
     let tell: Tell = Box::new(move |_, what| {
         let _ = tell.lock().unwrap().send(what);
     });
-    let mut hako = Hako {
+    Hako {
         talks: Talks::with(folder.path(), means, tell, Box::new(|_| {})),
         told,
         bot: bot.into(),
@@ -281,13 +294,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
         held: None,
         returned: Vec::new(),
         runs: Runs::default(),
-    };
-    hako.talks.open(bot).unwrap();
-    // Nothing runs where the one before ended in the middle of something.
-    while ![State::Idle, State::Failed(Trouble::stopped())].contains(&hako.state) {
-        hako.hears();
     }
-    hako
 }
 
 impl Hako {
@@ -301,10 +308,13 @@ impl Hako {
                 state,
                 queue,
                 writing,
+                asking,
+                known,
                 ..
             } = self.told.recv_timeout(LIMIT).unwrap()
             {
                 (self.items, self.state, self.queue) = (items, state, queue);
+                (self.asking, self.known) = (asking, known);
                 self.is_writing = !writing.is_empty();
                 return;
             }
@@ -436,7 +446,7 @@ impl Hako {
             Shown::Asked { reply, .. } => format!("{reply:?}"),
             Shown::Step { .. } => "step".into(),
             Shown::Unknown => "?".into(),
-            Shown::Trouble(trouble) => trouble.says.into(),
+            Shown::Trouble(trouble) => trouble.says.to_string(),
             Shown::Compacted { took } => {
                 assert!(took.is_some());
                 "shorter".into()

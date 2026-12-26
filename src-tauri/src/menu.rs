@@ -11,15 +11,21 @@ mod platform;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Wry};
 
-use crate::{quit, settings};
+use crate::{quit, settings, updates};
 
 const SETTINGS_ID: &str = "settings";
+const RESTART_ID: &str = "restart";
 const QUIT_ID: &str = "quit";
 
 /// The item that opens the settings. ⌘, opens them while Hako has the
 /// keyboard.
 pub fn settings_item(app: &AppHandle) -> tauri::Result<MenuItem<Wry>> {
     MenuItem::with_id(app, SETTINGS_ID, "設定…", true, Some("Cmd+,"))
+}
+
+/// The item that has Hako restart, above the one that quits it.
+pub fn restart_item(app: &AppHandle) -> tauri::Result<MenuItem<Wry>> {
+    MenuItem::with_id(app, RESTART_ID, "Hako を再起動", true, None::<&str>)
 }
 
 /// The item that quits Hako. Only a menu that has the keyboard's shortcuts
@@ -33,6 +39,8 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
     log::info!("an item of a menu was chosen: {}", event.id().as_ref());
     if event.id() == SETTINGS_ID {
         settings::open(app);
+    } else if event.id() == RESTART_ID {
+        updates::restart(app);
     } else if event.id() == QUIT_ID {
         quit::ask(app);
     }
@@ -50,6 +58,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::hide(app, Some("Hako を隠す"))?,
             &PredefinedMenuItem::separator(app)?,
+            &restart_item(app)?,
             &quit_item(app, Some("Cmd+Q"))?,
         ],
     )?;

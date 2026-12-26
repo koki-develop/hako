@@ -15,10 +15,12 @@ mod claude_code;
 mod sign_in;
 mod switch;
 
+use std::fs::File;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 
 use serde::Serialize;
+use serde_json::Value;
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
 use crate::{items, preferences, windows};
@@ -41,9 +43,13 @@ pub trait Feature: Send + Sync {
     /// Who of it is at work then, as the user is shown them before Hako quits.
     fn who_is_at_work(&self, app: &AppHandle) -> Vec<AtWork>;
 
-    /// Whether quitting would cut something of it off, which holds up an update. It can be
-    /// more than what the user is told of.
+    /// Whether it is at something that the next Hako could not go on with, which holds up an
+    /// update.
     fn is_busy(&self, app: &AppHandle) -> bool;
+
+    /// Has `give` give all that it has running to the next Hako, which takes the place of
+    /// this one. After that nothing of it is touched here. When it fails, all goes on here.
+    fn hand_on(&self, app: &AppHandle, give: Give) -> Handed;
 
     /// They are off: ends all that it has running, and comes back once nothing of it
     /// does. What the user made with it stays, and none of it counts as gone wrong. Not
@@ -58,6 +64,15 @@ pub struct AtWork {
     /// The number of its picture.
     pub mark: usize,
 }
+
+/// The input and the output of what a feature has running.
+pub type Pipes<'a> = Option<[&'a File; 2]>;
+
+/// Whether the next Hako has all of it, or why not.
+pub type Handed = Result<(), String>;
+
+/// Gives the next Hako what a feature knows, and the pipes.
+pub type Give<'a> = &'a mut dyn FnMut(Value, Pipes) -> Handed;
 
 /// What the user was about to do as they were asked. Not on the main thread.
 type Next = Box<dyn FnOnce(&AppHandle) + Send>;
@@ -103,7 +118,19 @@ pub fn who_is_at_work(app: &AppHandle) -> Vec<AtWork> {
         .collect()
 }
 
-/// Whether quitting would cut something of them off.
+/// Hands on what works in them ([`Feature::hand_on`]). There is only one so far. With
+/// another one, what is given has to say whose it is, with pipes for each (`handover.rs`).
+pub fn hand_on(app: &AppHandle, give: Give) -> Handed {
+    let state = app.state::<State>();
+    // They are not turned off while they change hands.
+    let _turning = lock(&state.turning);
+    match state.features.first() {
+        Some(feature) => feature.hand_on(app, give),
+        None => give(Value::Null, None),
+    }
+}
+
+/// Whether one of them is at something that the next Hako could not go on with.
 pub fn is_any_busy(app: &AppHandle) -> bool {
     let state = app.state::<State>();
     state.features.iter().any(|feature| feature.is_busy(app))

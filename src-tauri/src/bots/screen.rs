@@ -6,13 +6,13 @@ mod platform;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 
 use hako_runner::messages::Choice;
 use percent_encoding::percent_decode_str;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use tauri::http::{Request, Response, StatusCode};
 use tauri::ipc::{self, Channel, InvokeBody};
@@ -22,13 +22,14 @@ use super::attach::{self, Source};
 use super::commands::Offer;
 use super::conversation::question::Answer;
 use super::conversation::{Item, Output};
+use super::hako_bots;
 use super::notices::{self, Notices};
 use super::picture::asked_at;
 use super::said::Part;
-use super::talks::{Changes, Returned, Row, Setup, Talks, Told, bot_of};
+use super::talks::{Changes, Returned, Row, Setup, Taken, Talks, Told, bot_of};
 use crate::ai::AtWork;
 use crate::beep::beep;
-use crate::{ai, bundle, clipboard, launcher, preferences, system, windows};
+use crate::{ai, bundle, clipboard, handover, launcher, preferences, system, windows};
 
 /// The label `tauri.conf.json` gives the window.
 const LABEL: &str = "bots";
@@ -39,6 +40,10 @@ const LAST_OPEN: &str = "lastBot";
 #[derive(Default)]
 pub struct State {
     talks: OnceLock<Talks>,
+    /// What the Hako before gave, until `talks` has it.
+    taken: Mutex<Option<handover::Taken>>,
+    /// Whether the next Hako has all of it.
+    handed_on: AtomicBool,
     /// Not where macOS has none for Hako, as `tauri dev` runs it.
     notices: OnceLock<Notices>,
     /// How often a notice was pressed.
@@ -51,6 +56,51 @@ pub struct State {
     page: Mutex<Option<Channel<News>>>,
     /// What the user chose of what the Bots ask, by the IDs of the items.
     choosings: Mutex<HashMap<String, serde_json::Value>>,
+}
+
+/// What there is of the Bots besides [`Talks`], for the next Hako.
+#[derive(Deserialize, Serialize)]
+struct Given {
+    talks: serde_json::Value,
+    choosings: HashMap<String, serde_json::Value>,
+}
+
+impl State {
+    /// With what the Hako before gave.
+    pub fn new(taken: Option<handover::Taken>) -> State {
+        State {
+            taken: Mutex::new(taken),
+            ..State::default()
+        }
+    }
+
+    /// Has `talks` go on with what the Hako before gave, if there was one.
+    fn take_over(&self, talks: &Talks, data: &Path) {
+        let Some(handover::Taken { ai, pipes }) = lock(&self.taken).take() else {
+            return;
+        };
+        match serde_json::from_value(ai) {
+            Ok(Given {
+                talks: what,
+                choosings,
+            }) => {
+                *lock(&self.choosings) = choosings;
+                let is_old = !hako_bots::is_current(data);
+                talks.take_over(Taken {
+                    what,
+                    pipes,
+                    is_old,
+                });
+            }
+            // They end with the pipes, and the user can have them go on.
+            Err(error) => {
+                log::error!("cannot take over the Bots: {error}");
+                if let Some(notices) = self.notices.get() {
+                    notices.remove_questions();
+                }
+            }
+        }
+    }
 }
 
 /// Something about the Bot with the ID `bot`.
@@ -98,6 +148,23 @@ impl ai::Feature for Feature {
     fn is_busy(&self, app: &AppHandle) -> bool {
         let state = app.state::<State>();
         state.talks.get().is_some_and(Talks::is_any_busy)
+    }
+
+    fn hand_on(&self, app: &AppHandle, give: ai::Give) -> ai::Handed {
+        let state = app.state::<State>();
+        talks(app)?.hand_on(|talks, pipes| {
+            let given = Given {
+                talks,
+                choosings: lock(&state.choosings).clone(),
+            };
+            let given = serde_json::to_value(given).map_err(|error| error.to_string())?;
+            if let Some(notices) = state.notices.get() {
+                notices.finish();
+            }
+            give(given, pipes)?;
+            state.handed_on.store(true, Ordering::Release);
+            Ok(())
+        })
     }
 
     fn stop(&self, app: &AppHandle) {
@@ -238,6 +305,9 @@ fn show_bot(app: &AppHandle, bot: &str) -> Result<(), String> {
 /// Hako quits.
 pub fn end(app: &AppHandle) {
     let state = app.state::<State>();
+    if state.handed_on.load(Ordering::Acquire) {
+        return;
+    }
     if let Some(talks) = state.talks.get() {
         talks.write_drafts();
     }
@@ -252,8 +322,9 @@ pub fn end(app: &AppHandle) {
 /// Hako started. The conversations are to last while it does so once a year, and what broke
 /// off when it ended is to be known.
 pub fn start(app: &AppHandle) {
+    let took_over = lock(&app.state::<State>().taken).is_some();
     if has_notices() {
-        let _ = app.state::<State>().notices.set(Notices::start());
+        let _ = app.state::<State>().notices.set(Notices::start(took_over));
     }
     let app = app.clone();
     thread::spawn(move || {
@@ -321,7 +392,9 @@ fn talks(app: &AppHandle) -> Result<&Talks, String> {
             }
         };
         let claude_code = move |got: &dyn Fn(u64, u64)| ai::claude_code(&asking, got);
-        Talks::new(&data, &home, claude_code, tell, notify)
+        let talks = Talks::new(&data, &home, claude_code, tell, notify);
+        app.state::<State>().take_over(&talks, &data);
+        talks
     }))
 }
 

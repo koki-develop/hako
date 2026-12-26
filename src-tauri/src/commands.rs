@@ -11,7 +11,7 @@ use crate::bots;
 use crate::clipboard;
 use crate::items::{self, Item, Listed, Outcome, Source};
 use crate::permissions::Permission;
-use crate::{logging, settings, switcher};
+use crate::{logging, settings, switcher, updates};
 
 const KIND: &str = "command";
 
@@ -101,6 +101,21 @@ const COMMANDS: &[Command] = &[
         is_there: || true,
         opens: false,
         run: logging::export::show_file,
+    },
+    Command {
+        key: "restart",
+        name: "Hako を再起動",
+        full_name: "Hako を再起動",
+        other_names: &["再起動", "Restart Hako", "Restart"],
+        icon: "/restart.svg",
+        needed: &[],
+        ai: false,
+        is_there: || true,
+        opens: false,
+        run: |app| {
+            updates::restart(app);
+            Outcome::now(Ok(()))
+        },
     },
     #[cfg(feature = "bots")]
     Command {
@@ -252,18 +267,19 @@ mod tests {
                 ("ウィンドウを切り替える", Some("Hako")),
                 ("設定", Some("Hako")),
                 ("ログの書き出し", Some("Hako")),
+                ("Hako を再起動", Some("Hako")),
             ]
         );
     }
 
     #[test]
-    fn only_writing_out_the_record_opens_nothing_of_hako() {
+    fn all_but_two_open_something_of_hako() {
         let done_at_once: Vec<_> = COMMANDS
             .iter()
             .filter(|command| !command.opens)
             .map(|command| command.key)
             .collect();
-        assert_eq!(done_at_once, ["log"]);
+        assert_eq!(done_at_once, ["log", "restart"]);
     }
 
     #[test]
@@ -279,12 +295,14 @@ mod tests {
     #[test]
     fn finds_the_settings_first_by_the_name_of_hako() {
         for query in ["ha", "hako"] {
-            assert_eq!(found(query), ["設定", "ログの書き出し"], "{query}");
+            let of_hako = ["設定", "ログの書き出し", "Hako を再起動"];
+            assert_eq!(found(query), of_hako, "{query}");
         }
         // Also those with the letter in their names in English.
         let all = [
             "設定",
             "ログの書き出し",
+            "Hako を再起動",
             "クリップボード履歴",
             "ウィンドウを切り替える",
         ];
@@ -360,7 +378,15 @@ mod tests {
         }
         // The shortest name shown comes first among those the name of Hako finds
         // as well, after the settings, which it is a name of.
-        assert_eq!(found("hako"), ["設定", "Bots", "ログの書き出し"]);
+        let of_hako = ["設定", "Bots", "ログの書き出し", "Hako を再起動"];
+        assert_eq!(found("hako"), of_hako);
+    }
+
+    #[test]
+    fn finds_what_has_hako_restart() {
+        for query in ["再起動", "hako を再起動", "restart", "restart hako"] {
+            assert_eq!(found(query), ["Hako を再起動"], "{query}");
+        }
     }
 
     #[test]

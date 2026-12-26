@@ -5,13 +5,14 @@
 //! own and none of Hako's. The app is made in `src-tauri/bots/`. In here is what
 //! runs in it (`app.rs`), and how Hako starts it and talks to it (`outside.rs`).
 //!
-//! Hako Bots is to go on while Hako updates, later. So two things stay true:
+//! Hako Bots goes on while Hako updates or restarts. So two things stay true:
 //!
 //! - It says and hears nothing but the messages in [`messages`]. It cannot call
 //!   Hako or Tauri, being a package of its own, and has no other way in or out.
 //! - What happens has a number, and stays here until whoever asks says that it
 //!   can go. After it was away, it asks for what came after the last number it
 //!   had. What a Bot has Hako do ([`messages::What::Asks`]) has none, and the Bot waits.
+//!   While one Hako takes over from another, it says nothing ([`messages::Ask::Pause`]).
 
 pub mod app;
 pub mod claude;
@@ -39,7 +40,7 @@ use conversations::Conversations;
 use keep::Keeper;
 pub use mcp::{META, Tool, is_tool, number, tool};
 use messages::{Ask, Message, Request, Start, What};
-pub use outside::{HakoBots, Over, Said};
+pub use outside::{HakoBots, Over, Paused, Said};
 use process::{Output, Processes};
 pub use workers::started;
 use workers::{Look, Team};
@@ -75,10 +76,13 @@ impl Runner {
         }
     }
 
-    /// Does not wait for it to be done.
-    fn ask(&self, request: Request) {
+    /// Does not wait for it to be done. Of what is not known, this gets the conversation.
+    fn ask(&self, request: Result<Request, String>) {
         // The thread ends only with this process.
-        let _ = self.inputs.send(Input::Asked(request));
+        let _ = self.inputs.send(match request {
+            Ok(request) => Input::Asked(request),
+            Err(conversation) => Input::AskedUnknown { conversation },
+        });
     }
 
     /// Stops every Claude Code, and starts none after that.
@@ -96,6 +100,10 @@ impl Runner {
 /// nothing is told twice or left out.
 enum Input {
     Asked(Request),
+    /// For something that is not known, in this conversation.
+    AskedUnknown {
+        conversation: String,
+    },
     End,
     /// From the process with this number.
     Came {
@@ -129,6 +137,10 @@ impl All {
                 Input::Asked(Request { conversation, ask }) => {
                     self.asked(&conversation, ask);
                     conversation
+                }
+                Input::AskedUnknown { conversation } => {
+                    self.conversations.tell_now(&conversation, What::Unknown);
+                    continue;
                 }
                 Input::Came {
                     conversation,
@@ -187,17 +199,24 @@ impl All {
                 self.conversations.stop(name)
             }
             Ask::StopOne => self.conversations.stop(name),
-            Ask::CatchUp { after } => match self.conversations.get(name) {
-                Some(at) => {
-                    self.conversations.tell(name, at.catch_up(after));
-                    true
-                }
-                None => false,
-            },
+            Ask::CatchUp { after } => {
+                let at = self.conversations.get(name);
+                let answer = at.map_or(What::NotRunning, |at| at.catch_up(after));
+                self.conversations.tell_now(name, answer);
+                true
+            }
             Ask::Forget { through } => {
                 if let Some(at) = self.conversations.get_mut(name) {
                     at.forget(through);
                 }
+                true
+            }
+            Ask::Pause { number } => {
+                self.conversations.pause(number);
+                true
+            }
+            Ask::GoOn => {
+                self.conversations.go_on();
                 true
             }
         };

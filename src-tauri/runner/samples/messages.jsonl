@@ -1,0 +1,16 @@
+{"conversation":"b1","what":{"Happened":{"number":1,"event":"Started"}}}
+{"conversation":"b1","what":{"Happened":{"number":2,"event":{"Output":{"line":"{\"type\":\"assistant\"}"}}}}}
+{"conversation":"b1","what":{"Happened":{"number":3,"event":{"Runs":{"model":"claude-opus","effort":"high"}}}}}
+{"conversation":"b1","what":{"Happened":{"number":4,"event":{"Workers":[{"number":1,"title":"t","prompt":"p","folder":"/made/up/a","works_in":"/made/up/worktrees/a","sessions":["00000000-0000-4000-8000-000000000002"],"worked":5000,"begun":true,"working":true,"cut_off":false,"unread":false,"stopped":false,"chosen":{"model":"opus","effort":"low"},"ran_with":{"model":"claude-opus","effort":"low"}}]}}}}
+{"conversation":"b1/w1","what":{"Happened":{"number":5,"event":{"Said":{"id":"u1","text":"x"}}}}}
+{"conversation":"b1","what":{"Happened":{"number":6,"event":{"Ended":{"asked":true,"cut_off":false,"background":true,"status":"exit status: 0","error":"x"}}}}}
+{"conversation":"b1","what":{"Happened":{"number":7,"event":{"NotStarted":{"Settings":[{"file":"/made/up/settings.json","path":"permissions.defaultMode","message":"x"}]}}}}}
+{"conversation":"b1/w1","what":{"Happened":{"number":8,"event":{"NotStarted":{"NoFolder":"x"}}}}}
+{"conversation":"b1","what":{"Happened":{"number":9,"event":{"NotStarted":{"Other":"x"}}}}}
+{"conversation":"b1","what":{"Asks":{"question":"q1","what":"List"}}}
+{"conversation":"b1","what":{"Asks":{"question":"q2","what":{"Create":{"name":"n","instructions":"i"}}}}}
+{"conversation":"b1","what":{"Asks":{"question":"q3","what":{"Update":{"bot":"b2","name":"n","instructions":"i"}}}}}
+{"conversation":"b1/w1","what":{"CaughtUp":{"running":true,"newest":3,"forgotten":1,"kept":[{"number":3,"event":{"Output":{"line":"{\"type\":\"assistant\"}"}}}],"unanswered":[{"number":2,"event":{"Output":{"line":"{\"type\":\"control_request\",\"request_id\":\"q1\"}"}}}]}}}
+{"conversation":"b1","what":"NotRunning"}
+{"conversation":"","what":{"Paused":{"number":1}}}
+{"conversation":"b1","what":"Unknown"}
