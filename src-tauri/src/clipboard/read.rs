@@ -103,21 +103,8 @@ pub fn read_if_asked(arguments: impl Iterator<Item = String>) -> bool {
     };
     end_this_process_after(LIMIT);
     // Hako itself does not know at once that the user gave this or took it back.
-    let asked = std::time::Instant::now();
-    let may = permissions::may_control_apps();
-    let took = asked.elapsed().as_millis();
-    if !may {
-        let mut sender = Sender::new(io::stdout().lock());
-        let again: Vec<bool> = (0..5)
-            .map(|_| {
-                std::thread::sleep(Duration::from_millis(100));
-                permissions::may_control_apps()
-            })
-            .collect();
-        let _ = sender.note(format!(
-            "may not control apps, in {took} ms, then {again:?}"
-        ));
-        let _ = sender.ended(End::NotKept);
+    if !permissions::may_control_apps() {
+        let _ = Sender::new(io::stdout().lock()).ended(End::NotKept);
         return true;
     }
     // It fails when Hako is gone, and then nobody waits for it.
@@ -201,15 +188,6 @@ impl<B: Board, I: Images, D: Disk, P: Fn(Duration)> Reader<'_, B, I, D, P> {
             }
             let looks_like = kind::of(&items, &self.board.all_forms());
             if looks_like == LooksLike::Other {
-                sender.note(format!("other: {items:?} all {:?}", self.board.all_forms()))?;
-                for _ in 0..10 {
-                    (self.pause)(SETTLED);
-                    sender.note(format!(
-                        "then: {:?} count {}",
-                        self.board.forms(),
-                        self.board.count()
-                    ))?;
-                }
                 return Err(End::NotKept.into());
             }
             if !began {
@@ -637,7 +615,6 @@ mod tests {
                 ],
                 images: vec![],
                 end: Some(End::Whole),
-                notes: Vec::new(),
             }
         );
         assert_eq!(time, SETTLED);

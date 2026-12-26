@@ -183,7 +183,6 @@ impl Following {
 
     fn read(&self, found: Option<Found>) {
         if let Some(found) = found {
-            log::info!("probe: found {}", found.count);
             self.recorder.read(found);
         }
     }

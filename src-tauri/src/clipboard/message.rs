@@ -82,7 +82,6 @@ enum Line {
         length: u64,
     },
     Ended(End),
-    Note(String),
 }
 
 /// The end that writes.
@@ -124,10 +123,6 @@ impl<W: Write> Sender<W> {
         self.send(&Line::Ended(end), &[])
     }
 
-    pub fn note(&mut self, note: String) -> io::Result<()> {
-        self.send(&Line::Note(note), &[])
-    }
-
     fn send(&mut self, line: &Line, data: &[u8]) -> io::Result<()> {
         let mut bytes = serde_json::to_vec(line)?;
         bytes.push(b'\n');
@@ -148,7 +143,6 @@ pub struct Received {
     pub images: Vec<Image>,
     /// None when the process ended before it was done.
     pub end: Option<End>,
-    pub notes: Vec<String>,
 }
 
 /// Takes what comes until the pipe is closed, or what comes is not a message.
@@ -179,7 +173,6 @@ fn receive_one(from: &mut impl BufRead, received: &mut Received) -> Option<()> {
             received.images.push(Image { about, data });
         }
         Line::Ended(end) => received.end = Some(end),
-        Line::Note(note) => received.notes.push(note),
     }
     Some(())
 }
@@ -229,7 +222,6 @@ mod tests {
                 contents: vec![content(1, "text", "改行\nと \0"), content(1, "html", "<b>"),],
                 images: vec![image("public.png", 3, 2, "a\ncat")],
                 end: Some(End::Whole),
-                notes: Vec::new(),
             }
         );
     }

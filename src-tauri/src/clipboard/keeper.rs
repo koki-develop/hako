@@ -69,8 +69,7 @@ fn write_all(
     for (copied, _counted) in copies {
         let is_images = matches!(copied.what, What::Images(_));
         match write(&history, copied) {
-            Ok(id) => {
-                log::info!("probe: kept as {id}");
+            Ok(_) => {
                 tell(News::Kept);
                 if is_images {
                     convert_new();

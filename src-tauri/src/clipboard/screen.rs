@@ -201,15 +201,7 @@ pub fn turn_away(app: &AppHandle) {
 /// What the page shows of the history first, for the turn `round`.
 #[tauri::command]
 pub async fn first_clips(app: AppHandle, round: u64) -> Result<Answer, String> {
-    in_the_background(move || {
-        let answer = app.state::<State>().view.shown.first(round);
-        match &answer {
-            Answer::Read { total, .. } => log::info!("probe: first {total}"),
-            other => log::info!("probe: first {other:?}"),
-        }
-        answer
-    })
-    .await
+    in_the_background(move || app.state::<State>().view.shown.first(round)).await
 }
 
 /// What was copied that has every word of the query.
