@@ -985,9 +985,9 @@ impl Team {
         }
     }
 
-    /// A hook of the user held something back from a worker. What the user said to it goes
-    /// back to them, and the Bot hears nothing of that. Of the rest it hears once the worker
-    /// is done.
+    /// A hook of the user held something back from a worker. The Bot hears nothing of what
+    /// the user said to it then, also when Claude has that. Of the rest it hears once the
+    /// worker is done.
     fn held(&mut self, at: usize, held: &Held) {
         let hand = &mut self.workers[at];
         let is_it = |words: &mut Words| held.texts.contains(&words.id);

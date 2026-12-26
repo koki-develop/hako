@@ -1386,7 +1386,7 @@ fn hooks(folder: &Folder) {
     settings(
         folder,
         &json!({
-            "permissions": {"allow": ["Bash(sleep 3)", "Bash(true)"]},
+            "permissions": {"allow": ["Bash(sleep 3)", "Bash(true)", "Bash(touch busy)"]},
             "hooks": {"UserPromptSubmit": on_text, "UserPromptExpansion": on_text, "PostToolUse": on_tool},
         }),
     );
@@ -1508,8 +1508,9 @@ fn tells_the_bot_that_a_hook_stopped_its_worker_and_not_what_the_user_said() {
     hako.until(|hako| hako.state == State::Idle && questions.lock().unwrap().len() > held + 1);
 
     // Claude Code gets to it right after an answer, and is not idle in between.
-    let busy = r#"use Bash {"command":"sleep 3","description":"x"}"#;
+    let busy = r#"use Bash {"command":"touch busy; sleep 3","description":"x"}"#;
     hako.say(&starts(busy));
+    hako.until(|_| folder.path().join("busy").exists());
     let before = questions.lock().unwrap().len();
     hako.say(r#"use mcp__hako__message_worker {"worker":"w2","message":"HALT"}"#);
     let all = |questions: &Questions| questions.lock().unwrap()[before..].join("\n");
