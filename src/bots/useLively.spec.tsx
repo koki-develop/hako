@@ -122,17 +122,47 @@ test("moves only the Bot that is done with an answer, and only in the list", asy
   expect(moving()).toEqual([]);
 });
 
-test("keeps still what is not in the list", async () => {
+test("keeps still the marks to choose one from", async () => {
   await start();
-  // The one in the conversation, and those to choose one from.
   fireEvent.contextMenu(screen.getByRole("button", { name: "Hako" }), { button: 2 });
   fireEvent.click(screen.getByRole("menuitem", { name: "設定" }));
   await passes(0.1);
-  expect(document.querySelectorAll(".bot-mark").length).toBeGreaterThan(3);
-  const others = () =>
-    [...document.querySelectorAll<SVGElement>(".bot-mark")].filter(
-      (svg) => !inList().contains(svg),
-    );
+  fireEvent.click(screen.getByRole("button", { name: /^アイコン/ }));
+  // The one that is on, and all of them in the menu.
+  expect(others()).toHaveLength(13);
+  await onlyListMoves();
+});
+
+test("keeps still the small mark over the conversation with a worker", async () => {
+  await start();
+  const worker = { id: "a/w1", title: "ログインを直す", runs: false, atWork: false, asks: false };
+  const value = { ...HAKO, workers: [worker], expanded: true };
+  act(() => news.onmessage({ bot: "a", type: "row", value }));
+  fireEvent.click(screen.getByRole("button", { name: /ログインを直す/ }));
+  const talk = {
+    title: worker.title,
+    items: [],
+    writing: "",
+    compacting: null,
+    state: { type: "idle" } as const,
+    queue: [],
+    runs: { chosen: { model: null, effort: null }, now: null, models: [] },
+    asking: [],
+    known: [],
+  };
+  act(() => news.onmessage({ bot: worker.id, type: "opened", value: talk }));
+  await passes(0.1);
+  expect(others().map(({ dataset }) => dataset.small)).toEqual(["true"]);
+  await onlyListMoves();
+});
+
+/** The marks that are not in the list. */
+const others = () =>
+  [...document.querySelectorAll<SVGElement>(".bot-mark")].filter((svg) => !inList().contains(svg));
+
+/** The list goes on beside what is open, and nothing else moves. */
+async function onlyListMoves() {
+  const there = others().length;
   let looked = 0;
   for (let at = 0; at < 60; at++) {
     await passes(1);
@@ -140,13 +170,12 @@ test("keeps still what is not in the list", async () => {
     for (const svg of others()) expect(svg.querySelector(LOOKING)).toBeNull();
   }
   expect(looked).toBeGreaterThan(5);
-
-  // The list goes on while something else than a conversation is open.
   answers(REVIEW);
   await passes(0.5);
   expect(moving()).toEqual(["post"]);
+  expect(others()).toHaveLength(there);
   for (const { dataset } of others()) expect(dataset).not.toHaveProperty("play");
-});
+}
 
 test("goes on when the user renames a Bot, or comes from a notice", async () => {
   await start();

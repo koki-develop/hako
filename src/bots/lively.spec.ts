@@ -126,19 +126,31 @@ test("has each Bot blink and look elsewhere in its own time, and no box move", a
   expect(moves()).toEqual([]);
 });
 
-test("does not have two blink at once", async () => {
-  list(...Array.from({ length: 24 }, (_, at) => `${at}`));
+test("does not have two blink at once, and has all of many blink as often", async () => {
+  const ids = Array.from({ length: 24 }, (_, at) => `${at}`);
+  list(...ids);
   lively.start();
-  await passes(600);
-  const blinks = those("blinks");
-  const gaps = blinks.slice(1).map(({ at }, before) => at - blinks[before].at);
-  expect(Math.min(...gaps)).toBeGreaterThan(0.149);
+  await passes(1200);
+  // Without the second ones of those that blink twice.
+  const first = those("blinks").filter(
+    ({ id, at }, index, all) => !all.slice(0, index).some((is) => is.id === id && at - is.at < 1),
+  );
+  const gaps = first.slice(1).map(({ at }, before) => at - first[before].at);
+  expect(Math.min(...gaps)).toBeGreaterThan(0.12);
+  for (const id of ids) {
+    const mean = 1200 / first.filter((is) => is.id === id).length;
+    expect(mean).toBeGreaterThan(3.6);
+    expect(mean).toBeLessThan(4.8);
+  }
 });
 
 test("blinks and turns the eyes in pictures that change at the same moments for all", async () => {
   list("a", "b", "c");
   lively.start();
-  await passes(600);
+  for (let at = 0; at < 60; at++) {
+    await passes(10.007);
+    lively.hold();
+  }
   // Half shut, to a line, and open again within a quarter of a second.
   const [first] = those("blinks", "a");
   const blink = pictures.filter(({ id, at, of }) => {
@@ -266,6 +278,14 @@ test("goes on with the next one when the Bot that moves is gone or looks differe
   expect(those("stops", "b")).toHaveLength(1);
   await passes(5);
   expect(moves()).toEqual(["a", "b", "c"]);
+});
+
+test("has the eyes of another mark look ahead", async () => {
+  list("a");
+  lively.start();
+  while (those("looks").length === those("looksAhead").length) await passes(0.1);
+  lively.follow([row("a", { mark: 4 })]);
+  expect(those("looksAhead")).toHaveLength(those("looks").length);
 });
 
 test("keeps the turns and the beat of a Bot whose row is drawn anew", async () => {
