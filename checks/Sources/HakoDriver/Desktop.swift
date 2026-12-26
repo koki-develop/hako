@@ -84,9 +84,9 @@ public enum Desktop {
               set icon to UI element "\(name)" of list 1
               perform action "AXShowMenu" of icon
               delay 1
-              set items to name of menu items of menu 1 of icon
+              set found to name of menu items of menu 1 of icon
               click menu item "Quit" of menu 1 of icon
-              return items
+              return found
             end tell
             """)
         say("the menu of \(name) in the Dock had: \(items)")
