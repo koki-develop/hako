@@ -106,13 +106,20 @@ public struct TalkedBefore {
     }
 
     /// Adds a Bot that nobody talked to. Called before Hako starts.
-    public static func addBot(named name: String) throws {
+    public static func addBots(_ names: [String]) throws {
+        for (at, name) in names.enumerated() {
+            try addBot(named: name, id: "b2c3d4e5f6" + (at < 10 ? "0" : "") + "\(at)", mark: at + 1)
+        }
+    }
+
+    public static func addBot(
+        named name: String, id: String = "b2c3d4e5f6a7", mark: Int = 1
+    ) throws {
         let bots = try Remembered.folder().appending(path: "bots")
-        let id = "b2c3d4e5f6a7"
         try FileManager.default.createDirectory(
             at: bots.appending(path: id), withIntermediateDirectories: true)
         try write(
-            ["name": name, "mark": 1, "sessions": [String]()],
+            ["name": name, "mark": mark, "sessions": [String]()],
             to: bots.appending(path: "\(id).json"))
     }
 

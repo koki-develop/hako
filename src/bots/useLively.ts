@@ -16,7 +16,17 @@ export function useLively(rows: Row[]): Lively {
   // Before anything else that comes can ask for a Bot that is not known yet.
   useLayoutEffect(() => lively.follow(rows), [lively, rows]);
 
+  // Only for the trial: a Bot of this name has none move, or one move every three seconds.
+  const name = rows[1]?.name;
   useEffect(() => {
+    if (name !== "Auto") return;
+    let at = 0;
+    const timer = setInterval(() => lively.answered(rows[at++ % rows.length].id), 2600);
+    return () => clearInterval(timer);
+  }, [name, lively, rows]);
+
+  useEffect(() => {
+    if (name === "Still") return;
     let isInFront = document.hasFocus();
     const see = () => {
       if (isInFront && !document.hidden && !isStill) lively.start();
@@ -49,7 +59,7 @@ export function useLively(rows: Row[]): Lively {
       window.removeEventListener("keydown", onKey, true);
       lively.stop();
     };
-  }, [lively, isStill]);
+  }, [lively, isStill, name]);
 
   return lively;
 }
