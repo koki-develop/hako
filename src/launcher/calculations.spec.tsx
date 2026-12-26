@@ -222,7 +222,7 @@ test.each([
   for (const key of keys) await pressInMenu(key);
 
   expect(taken()).toEqual([{ answer: "3840", how }]);
-  // Nothing may come of it, as when a window of Hako is in front.
+  // Nothing may come of it, as when it cannot be put on the clipboard.
   expect(menu()).toBeNull();
   expect(document.activeElement).toBe(searchInput());
 });
