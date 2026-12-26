@@ -435,6 +435,30 @@ fn hands_on_what_a_worker_wrote_before_what_hako_does_not_know() {
             "done",
             format!("<note>{note}</note>\n\n</worker>"),
         ),
+        // It goes on after that, and this is no error then.
+        (
+            vec![
+                wrote("1", &text("one")),
+                wrote("1", r#"{"type":"chart","text":{"a":1}}"#),
+                wrote("1", r#"{"type":"thinking","thinking":"a"}"#),
+                r#"result '"is_error":false,"result":""'"#.into(),
+            ],
+            "done",
+            format!("<note>{note}</note>\none\n</worker>"),
+        ),
+        // It was in the middle of its work.
+        (
+            vec![
+                wrote("1", chart),
+                wrote(
+                    "1",
+                    r#"{"type":"tool_use","id":"t","name":"Bash","input":{}}"#,
+                ),
+                api_error.into(),
+            ],
+            "failed",
+            "\">\nno\n</worker>".into(),
+        ),
         // Something else went wrong after that.
         (
             vec![wrote("1", chart), wrote("2", &text("no")), api_error.into()],

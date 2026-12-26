@@ -214,3 +214,58 @@ fn calls_a_tool_of_an_mcp_server_as_its_server_does() {
         [r#"Other { name: "github: create_issue" } None"#]
     );
 }
+
+/// Claude Code asks for it all at once when it cannot get it in pieces, and says each part
+/// in a line of its own, but keeps them in one.
+#[test]
+fn shows_all_of_an_answer_that_is_kept_in_one_line() {
+    let line = |parts: &[Value]| {
+        json!({
+            "type": "assistant", "uuid": "1", "timestamp": "2026-12-26T00:00:00Z",
+            "message": {"id": "msg", "model": "claude", "content": parts},
+        })
+        .to_string()
+    };
+    let text = |text: &str| json!({"type": "text", "text": text});
+    let chart = json!({"type": "chart"});
+    let thinks = json!({"type": "thinking", "thinking": "a"});
+    for (parts, expected) in [
+        (vec![chart.clone(), text("後")], vec!["?", "後"]),
+        (
+            vec![thinks, text("前"), chart, text("後")],
+            vec!["前", "?", "後"],
+        ),
+    ] {
+        let line = line(&parts);
+        let (mut talk, page) = followed([line.as_str(), &line]);
+        assert_eq!(words(&page), expected);
+        assert_eq!(page[0].id, "1");
+        // All of it goes when Claude Code takes it back.
+        let over = json!({"type": "assistant", "uuid": "2", "supersedes": ["1"],
+            "message": {"content": [{"type": "text", "text": "次"}]}});
+        talk.take(&over.to_string());
+        assert_eq!(words(&talk.items), ["次"]);
+    }
+}
+
+/// Also one that nobody asked for, as when a command is done that was left running.
+#[test]
+fn tells_two_answers_apart() {
+    let done = json!({
+        "type": "user", "uuid": "done", "origin": {"kind": "task-notification"},
+        "message": {"content": "<task-notification>"},
+    })
+    .to_string();
+    let lines = [said("1"), text("2", "前"), done.clone(), chart("3", "a")];
+    let (mut talk, _) = followed(lines.iter().map(String::as_str));
+    assert_eq!(talk.last_words(), "対応していない形式の返答です");
+    let next = done.replace("\"done\"", "\"done-2\"");
+    talk.take(&next);
+    talk.take(&chart("4", "b"));
+    assert_eq!(words(&talk.items), ["> やあ", "前", "?", "?"]);
+    assert_eq!(talk.words(), 3);
+    // Nothing is said to this yet.
+    talk.take(&text("5", "後"));
+    talk.take(&said("6"));
+    assert_eq!(talk.last_words(), "後");
+}
