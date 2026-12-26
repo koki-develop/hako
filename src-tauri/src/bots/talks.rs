@@ -1447,8 +1447,15 @@ impl Talks {
                 if talk.stage == Stage::Off {
                     talk.stage = Stage::Preparing;
                     // One that broke off goes on only when the user wants that one to.
-                    talk.failure
-                        .take_if(|trouble| each == id || !trouble.is_in_the_middle());
+                    let kept = |trouble: &Trouble| each != id && trouble.is_in_the_middle();
+                    if talk.failure.take_if(|trouble| !kept(trouble)).is_some()
+                        && each != id
+                        && talk.cut_off
+                        && !talk.waiting.is_any_next()
+                    {
+                        // What kept it from starting took the place of that.
+                        talk.failure = Some(Trouble::stopped());
+                    }
                 }
                 Vec::new()
             });

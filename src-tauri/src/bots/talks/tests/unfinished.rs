@@ -227,6 +227,27 @@ fn going_on_with_the_bot_leaves_its_worker_where_it_broke_off() {
 }
 
 #[test]
+fn a_failed_start_for_a_worker_leaves_the_bot_where_it_broke_off() {
+    let (hako, hear) = with_worker();
+    let (bot, id) = (hako.bot.id.clone(), worker_of(&hako));
+    hako.runs(&hear, &bot, "running");
+    let hako = again(hako);
+    hako.talks.read_all().unwrap();
+    hako.talks.say(&id, &["a".into()], false).unwrap();
+    let hear = hako.hears.recv_timeout(LIMIT).unwrap();
+    hako.start();
+    let why = NotStarted::Other("why".into());
+    hako.happens(&hear, Event::NotStarted(why));
+    assert_ne!(hako.state_of(&bot), stopped());
+    assert!(hako.unfinished().contains(&bot));
+
+    hako.talks.say(&id, &["b".into()], false).unwrap();
+    while !matches!(hako.asked.recv_timeout(LIMIT).unwrap().ask, Ask::Start(_)) {}
+    assert_eq!(hako.state_of(&bot), stopped());
+    assert!(hako.unfinished().contains(&bot));
+}
+
+#[test]
 fn what_the_user_stopped_is_not_to_go_on() {
     let hako = ready(&[]);
     let _hear = busy(&hako, &["a", "b"]);

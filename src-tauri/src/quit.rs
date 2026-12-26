@@ -5,10 +5,12 @@
 mod platform;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
 
 use tauri::{AppHandle, Manager, RunEvent, WebviewWindow, Window, WindowEvent};
 
 use crate::ai::{self, AtWork};
+use crate::system::on_main_thread;
 use crate::{extensions, switcher, windows};
 
 pub use platform::end_at_once;
@@ -21,10 +23,19 @@ const LABEL: &str = "quit";
 pub struct State(Mutex<Vec<AtWork>>);
 
 /// The user chose to quit: Hako does so, or asks first when that stops someone at work.
-/// Asked again while the window is open, it comes forward as it is. On the main thread.
+/// Asked again while the window is open, it comes forward as it is.
 pub fn ask(app: &AppHandle) {
+    let app = app.clone();
+    // The main thread does not wait for the features.
+    thread::spawn(move || {
+        let now = ai::who_is_at_work(&app);
+        on_main_thread(&app.clone(), move || ask_about(&app, now));
+    });
+}
+
+/// On the main thread.
+fn ask_about(app: &AppHandle, now: Vec<AtWork>) {
     if at_work(app).is_empty() {
-        let now = ai::who_is_at_work(app);
         if now.is_empty() {
             log::info!("quitting, as the user chose");
             app.exit(0);
