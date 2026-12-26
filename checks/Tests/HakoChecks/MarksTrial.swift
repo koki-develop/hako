@@ -13,7 +13,7 @@ extension Checks {
                     try await tell("hello", name, hako)
                     try await waitText("Fine.", hako, "it answers", timeout: .seconds(150))
                 }
-                try await press("レビュー", hako)
+                try await pressBot("レビュー", hako)
                 let window = try frame(hako)
                 let area = CGRect(x: window.minX, y: window.minY, width: 330, height: window.height)
                 try await filmed("ordinary", area, 24) { try await pause(.seconds(22)) }
@@ -26,7 +26,7 @@ extension Checks {
                     try await pause(.seconds(4))
                 }
                 for name in some { try await tell("again", name, hako) }
-                try await press("レビュー", hako)
+                try await pressBot("レビュー", hako)
                 try await filmed("answers", area, 26) { try await pause(.seconds(24)) }
                 try await filmed("behind", area, 12) {
                     try await pause(.seconds(2))
@@ -61,7 +61,7 @@ extension Checks {
             try await withBots(12, first: "Still", after: 40) { hako in
                 try await cost("still 12", hako)
                 try await tell("hello", "Hako", hako)
-                try await press("Still", hako)
+                try await pressBot("Still", hako)
                 try await pause(.seconds(8))
                 try await cost("spinner 12", hako)
             }
@@ -113,7 +113,7 @@ private func frame(_ hako: Hako) throws -> CGRect {
     return window.frame
 }
 
-private func press(_ name: String, _ hako: Hako) async throws {
+private func pressBot(_ name: String, _ hako: Hako) async throws {
     let at = try BotsWindow.buttonFrame(starting: name, in: hako)
     try await Pointer.click(at: CGPoint(x: at.midX, y: at.midY))
     try await Pointer.park()
@@ -121,7 +121,7 @@ private func press(_ name: String, _ hako: Hako) async throws {
 }
 
 private func tell(_ text: String, _ name: String, _ hako: Hako) async throws {
-    try await press(name, hako)
+    try await pressBot(name, hako)
     let box = try BotsWindow.boxFrame(in: hako)
     try await Pointer.click(at: CGPoint(x: box.midX, y: box.midY))
     try await Keyboard.type(text)
