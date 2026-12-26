@@ -20,6 +20,12 @@ export type Talk = {
   items: Item[];
   // What came so far of the answer that is on its way, which is below all items.
   writing: string;
+  // How many answers began to arrive since it was opened, and the item that the last one
+  // became, if it did.
+  answers: number;
+  arrived: string | null;
+  // Which of those answers an item was.
+  came: Record<string, number>;
   // Since when Claude Code makes the conversation shorter, if it does.
   compacting: string | null;
   state: State;
@@ -42,7 +48,18 @@ export type Talk = {
 export function told(talk: Talk | null, open: string | null, news: News): Talk | null {
   if (news.bot !== open || news.type === "row") return talk;
   if (news.type === "opened") {
-    return { bot: news.bot, ...news.value, offers: 0, whole: false, wentOn: 0 };
+    const opened = { bot: news.bot, ...news.value, offers: 0, whole: false, wentOn: 0 };
+    // The same one can be opened again while an answer still comes in sight.
+    const { answers, arrived, came } =
+      talk?.bot === news.bot ? talk : { answers: 0, arrived: null, came: {} };
+    const goesOn = talk !== null && talk.writing !== "" && opened.writing.startsWith(talk.writing);
+    const begins = opened.writing !== "" && !goesOn;
+    return {
+      ...opened,
+      answers: begins ? answers + 1 : answers,
+      arrived: begins ? null : arrived,
+      came,
+    };
   }
   if (talk?.bot !== news.bot) return talk;
   if (news.type === "now") {
@@ -54,8 +71,24 @@ export function told(talk: Talk | null, open: string | null, news: News): Talk |
   if (news.type === "commands") return { ...talk, offers: talk.offers + 1 };
   if (news.type === "asking") return { ...talk, asking: news.value };
   if (news.type === "known") return { ...talk, known: news.value };
-  if (news.type === "changed") return news.value.reduce(changed, talk);
+  if (news.type === "changed") return withChanges(talk, news.value);
   return talk;
+}
+
+function withChanges(talk: Talk, changes: Change[]): Talk {
+  return changes.reduce((talk, change, at) => {
+    const now = changed(talk, change);
+    // What the user had to do goes in between, as when they had to sign in.
+    const before = changes
+      .slice(0, at)
+      .filter(({ type }) => type !== "remove")
+      .pop();
+    if (change.type !== "add" || before?.type !== "written") return now;
+    // One that was stopped does not go on to come in sight.
+    const { id, what } = change.value.item;
+    if (what.type !== "answer" || what.cut) return now;
+    return { ...now, arrived: id, came: { ...now.came, [id]: now.answers } };
+  }, talk);
 }
 
 function changed(talk: Talk, change: Change): Talk {
@@ -74,7 +107,8 @@ function changed(talk: Talk, change: Change): Talk {
     case "remove":
       return { ...talk, items: items.filter(({ id }) => id !== change.value) };
     case "writes":
-      return { ...talk, writing: talk.writing + change.value };
+      if (talk.writing !== "") return { ...talk, writing: talk.writing + change.value };
+      return { ...talk, writing: change.value, answers: talk.answers + 1, arrived: null };
     case "written":
       return { ...talk, writing: "" };
     case "compacts": {

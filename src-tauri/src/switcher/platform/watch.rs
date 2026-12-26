@@ -28,15 +28,13 @@ use objc2_foundation::{NSNotification, NSNotificationName, NSOperationQueue};
 use super::ax::{self, Focused};
 use super::private::{Functions, functions};
 use super::thread::Waiting;
+use crate::switcher::early::Early;
 use crate::switcher::order::{App, Id, Known};
 
 /// The first wait before an app that did not answer is asked again, as one does not
 /// while it starts, and the longest. It is asked as long as it is in front.
 const ASKS_AGAIN_AFTER: Duration = Duration::from_millis(100);
 const ASKS_AGAIN_AT_MOST_AFTER: Duration = Duration::from_millis(1600);
-
-/// How long after an app told of its window macOS can say that the app came to the front.
-const COMES_WITHIN: Duration = Duration::from_millis(500);
 
 /// What an app tells of. The second is for those that keep the keyboard in a window
 /// while another becomes the main one.
@@ -207,16 +205,14 @@ fn follow(
 ) {
     let mut told_by: HashMap<App, CFRetained<AXObserver>> = HashMap::new();
     let mut in_front: Option<InFront> = None;
-    let mut before: Option<(App, Id, Instant)> = None;
+    let mut early = Early::default();
     let mut first = None;
     loop {
         for heard in first.take().into_iter().chain(hears.try_iter()) {
             match heard {
                 Heard::InFront(app, at) => {
                     // It comes to the front with the window the user clicked.
-                    if let Some((_, window, told)) = before.take().filter(|told| told.0 == app)
-                        && at.saturating_duration_since(told) < COMES_WITHIN
-                    {
+                    for (window, at) in early.came(app, at) {
                         used(window, app, Known::Told, at);
                     }
                     let mut now = InFront { app, again: None };
@@ -234,7 +230,7 @@ fn follow(
                     if in_front.as_ref().is_some_and(|front| front.app == app) {
                         used(window, app, Known::Told, at);
                     } else {
-                        before = Some((app, window, at));
+                        early.told(app, window, at);
                     }
                 }
                 Heard::Gone(app) => {

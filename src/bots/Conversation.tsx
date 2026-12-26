@@ -3,11 +3,8 @@ import {
   memo,
   type ReactNode,
   type RefObject,
-  useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 
@@ -27,16 +24,11 @@ import { Bubble } from "./Said";
 import { Steps } from "./Steps";
 import { lastAnswer, lastItem, lastTrouble, type Talk } from "./talk";
 import { Trouble } from "./Trouble";
+import { type Coming, useComing } from "./useComing";
+import { useFollowing } from "./useFollowing";
 import { workOf } from "./work";
 import { WorkerLine } from "./WorkerLine";
 import { HeldUp, Working } from "./Working";
-
-// How far from the bottom still counts as at the bottom, in pixels.
-const NEAR = 4;
-// How close to the top the user gets before the page asks for what is above it.
-const ABOVE = 600;
-// How much shows above a question that is taller than the window, in pixels.
-const OVER = 64;
 
 type ConversationProps = {
   talk: Talk;
@@ -94,101 +86,31 @@ export function Conversation({
   onGoOn,
   onBack,
 }: ConversationProps) {
-  const view = useRef<HTMLDivElement>(null);
-  const column = useRef<HTMLDivElement>(null);
-  // Whether it goes down with what comes. Not while the user reads what is above.
-  const follows = useRef(true);
-  // `rest` is how far there was to go down.
-  const seen = useRef({ first: "", height: 0, top: 0, rest: 0 });
-
-  const own = question?.id;
-  const workers = talk.asking.map(({ question }) => question.id);
-  // Which workers waited when the Bot began to ask, and whether others came since. Those
-  // come below what the user answers, without a move.
-  const waited = useRef({ own, workers });
-  const cameLater = useRef(false);
-  useLayoutEffect(() => {
-    if (waited.current.own !== own) waited.current = { own, workers };
-    const isNew = (id: string) => !waited.current.workers.includes(id);
-    cameLater.current = own !== undefined && workers.some(isNew);
+  const coming = useComing(talk);
+  const writes = coming !== null && coming.text.trim() !== "";
+  const {
+    view,
+    column,
+    onScroll,
+    onOpened: stay,
+  } = useFollowing({
+    talk,
+    coming,
+    toEnd,
+    question,
+    frames,
+    onNearTop,
   });
-
-  // How far there is to go down: to the end, or to a question that would not show as it
-  // goes further. Less than nothing where the user reads on below that.
-  const restOf = useCallback(() => {
-    const { scrollTop, scrollHeight, clientHeight } = view.current!;
-    let to = scrollHeight - clientHeight;
-    const all = frames.current?.children;
-    if (all) {
-      const [first, last] = [all[0], all[all.length - 1]] as HTMLElement[];
-      if (cameLater.current) to -= bottomOf(last) - bottomOf(first);
-      to = Math.min(to, (own === undefined ? last : first).offsetTop - OVER);
-    }
-    return to - scrollTop;
-  }, [frames, own]);
-  const goDown = useCallback(() => {
-    const rest = restOf();
-    if (rest > 0) view.current!.scrollTop += rest;
-  }, [restOf]);
-
-  useLayoutEffect(() => {
-    follows.current = true;
-  }, [talk.bot, toEnd]);
-
-  // Opening something stops it, though the bottom may be in sight all the same.
-  useLayoutEffect(() => {
-    if (seen.current.rest <= NEAR) follows.current = true;
-  }, [talk]);
-
-  // What was there stays where it is when something comes above it.
-  const first = talk.items[0]?.id ?? "";
-  useLayoutEffect(() => {
-    const box = view.current!;
-    if (follows.current) goDown();
-    else if (first !== seen.current.first) {
-      box.scrollTop += box.scrollHeight - seen.current.height;
-    }
-    seen.current = { first, height: box.scrollHeight, top: box.scrollTop, rest: restOf() };
-    // Also when there is too little to scroll, as not everything is shown.
-    if (box.scrollTop < ABOVE) onNearTop();
-  });
-
-  // The height also changes without a word from Rust: as the window or the box to write
-  // in does, or a line of what goes on now comes and goes. It stops as the conversation
-  // goes, and not a moment later, when there is nothing to measure.
-  useLayoutEffect(() => {
-    const box = view.current!;
-    const observer = new ResizeObserver(() => {
-      if (follows.current) goDown();
-      Object.assign(seen.current, { height: box.scrollHeight, rest: restOf() });
-    });
-    observer.observe(box);
-    observer.observe(column.current!);
-    return () => observer.disconnect();
-  }, [goDown, restOf]);
 
   useEffect(() => {
     if (isAlone && document.activeElement === document.body) {
       // WebKit draws a ring otherwise, also for who uses the mouse alone.
       view.current!.focus({ preventScroll: true, focusVisible: false });
     }
-  }, [isAlone]);
-
-  const onScroll = () => {
-    const { scrollTop } = view.current!;
-    const rest = restOf();
-    // More can have come below since it went to the bottom, which is not the user.
-    if (rest <= NEAR) follows.current = true;
-    else if (scrollTop < seen.current.top) follows.current = false;
-    Object.assign(seen.current, { top: scrollTop, rest });
-    if (scrollTop < ABOVE) onNearTop();
-  };
+  }, [isAlone, view]);
 
   // What is opened stays where it is, and goes on below.
   const [opened, setOpened] = useState(NOTHING_OPEN);
-  const stay = useCallback(() => {
-    follows.current = false;
-  }, []);
   const onOpened = (opened: Opened | ((opened: Opened) => Opened)) => {
     stay();
     setOpened(opened);
@@ -221,7 +143,8 @@ export function Conversation({
       tabIndex={0}
     >
       <div className="column" ref={column} style={{ "--covered": `${covered}px` } as CSSProperties}>
-        {parts.map((part) => {
+        {[...parts, ...(coming?.item === null ? [null] : [])].map((part) => {
+          if (part === null) return coming && <Came key={keyOf(coming.answer)} coming={coming} />;
           if (part.type === "steps") {
             return (
               <Steps
@@ -265,6 +188,18 @@ export function Conversation({
               />
             );
           }
+          const came = talk.came[id];
+          if (came !== undefined && what.type === "answer") {
+            const isComing = coming?.item === id;
+            return (
+              <Came
+                key={keyOf(came)}
+                coming={isComing ? coming : null}
+                text={what.text}
+                name={name}
+              />
+            );
+          }
           return (
             <Shown
               key={id}
@@ -280,12 +215,7 @@ export function Conversation({
             />
           );
         })}
-        {talk.writing !== "" && (
-          <div className="answer">
-            <Markdown text={talk.writing} unfinished />
-          </div>
-        )}
-        <Now talk={talk} atWork={atWork} onOpenFile={onOpenFile} onGoOn={goOn} />
+        <Now talk={talk} atWork={atWork} writes={writes} onOpenFile={onOpenFile} onGoOn={goOn} />
         {asking.length > 0 && (
           <div className="asked" ref={frames}>
             {question && (
@@ -317,10 +247,6 @@ export function Conversation({
       <ReadOuts talk={talk} />
     </div>
   );
-}
-
-function bottomOf({ offsetTop, offsetHeight }: HTMLElement): number {
-  return offsetTop + offsetHeight;
 }
 
 // VoiceOver reads each answer out once it is there whole, and what the Bot asks.
@@ -355,16 +281,48 @@ function ReadOuts({ talk }: { talk: Talk }) {
   );
 }
 
-type NowProps = Pick<ConversationProps, "talk" | "atWork" | "onOpenFile" | "onGoOn">;
+// Of an answer that has no ID yet, or had none.
+const keyOf = (answer: number) => `answer-${answer}`;
+
+type CameProps = {
+  // Until all of it is in sight.
+  coming: Coming | null;
+  // Both once it is an item.
+  text?: string;
+  name?: string;
+};
+
+// An answer that came in sight here. All in it stays the same element when it is there whole
+// and becomes an item: WebKit lays a new one out only after it took it for empty, as `main`
+// is a container, and what the user reads would be gone from its place.
+const Came = memo(function Came({ coming, text = "", name }: CameProps) {
+  const shown = coming ? coming.text : text;
+  if (shown.trim() === "") return null;
+  return (
+    <div
+      className={coming ? "answer arriving" : "answer"}
+      ref={coming?.ref}
+      role={name && "group"}
+      aria-label={name}
+    >
+      <Markdown text={shown} unfinished={coming !== null} runs />
+    </div>
+  );
+});
+
+type NowProps = Pick<ConversationProps, "talk" | "atWork" | "onOpenFile" | "onGoOn"> & {
+  // Whether an answer comes in sight.
+  writes: boolean;
+};
 
 // What the Bot does now, waits for, or cannot go on without.
-function Now({ talk, atWork, onOpenFile, onGoOn }: NowProps) {
+function Now({ talk, atWork, writes, onOpenFile, onGoOn }: NowProps) {
   const { state } = talk;
   if (state.type === "heldUp") return <HeldUp holdup={state.value} />;
   if (state.type === "failed") {
     return <Trouble trouble={state.value} onOpenFile={onOpenFile} onGoOn={onGoOn} />;
   }
-  const work = workOf(talk, atWork);
+  const work = workOf(talk, atWork, writes);
   return work && <Working work={work} />;
 }
 
