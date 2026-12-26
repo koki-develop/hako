@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import HakoDriver
 import Testing
@@ -82,6 +83,39 @@ extension Checks {
                 try await waitText("Fine, thanks.", hako, "the Bot answers", timeout: .seconds(60))
             }
         }
+
+        /// How a button looks while it is pressed, and what the question has the keyboard on.
+        @Test func pressedLook() async throws {
+            try await withBot(on: true) { hako, _ in
+                try await openBots(hako)
+                try await Keyboard.type("make a file")
+                try await Keyboard.press(.enter)
+                try await waitText(
+                    "このコマンドの実行を許可しますか？", hako, "the Bot asks", timeout: .seconds(100))
+                try await MenuBar.choose("設定…", in: hako)
+                try await SettingsWindow.waitInFront(hako, "the settings show")
+                try await look(hako, "finder", at: "ログ Finder に表示", presses: false)
+
+                try await pressSwitch(hako)
+                try await Pointer.park()
+                try await pause(.milliseconds(500))
+                print("LOOK the keyboard is on: \(SettingsWindow.focused(in: hako))")
+                try shoot(hako, "asks")
+                try await Keyboard.press(.enter)
+                try await pause(.milliseconds(500))
+                print(
+                    "LOOK after Return the switch is on: \(SettingsWindow.aiFeatures(in: hako) as Any)"
+                )
+                _ = try SettingsWindow.buttonFrame("キャンセル", in: hako)
+                print("LOOK after Return the question is still there")
+                try await look(hako, "danger", at: "停止して無効化", presses: false)
+                try await look(hako, "cancel", at: "キャンセル", presses: true)
+                try await pause(.milliseconds(500))
+                print(
+                    "LOOK after キャンセル the switch is on: \(SettingsWindow.aiFeatures(in: hako) as Any)"
+                )
+            }
+        }
     }
 }
 
@@ -142,4 +176,54 @@ func waitNothingRuns(_ hako: Hako) async throws {
         for: "nothing of the AI features runs", in: hako, timeout: .seconds(20),
         seen: (try? AiFeatures.processes()) ?? "?"
     ) { try AiFeatures.processes().isEmpty }
+}
+
+/// Prints how light the button is at rest, under the pointer and while it is held down.
+/// Without `presses` the pointer leaves the button before it lets go.
+private func look(
+    _ hako: Hako, _ name: String, at button: String, presses: Bool
+) async throws {
+    let frame = try SettingsWindow.buttonFrame(button, in: hako)
+    // At the left of its text.
+    let spot = CGRect(x: frame.minX + 4, y: frame.midY - 3, width: 4, height: 6)
+    let middle = CGPoint(x: frame.midX, y: frame.midY)
+    func say(_ state: String) async throws {
+        try await pause(.milliseconds(500))
+        let light = try Picture.screen().meanLuminance(in: spot)
+        print("LOOK \(name) \(state): \(light)")
+        try shoot(hako, "\(name)-\(state)")
+    }
+    try await Pointer.park()
+    try await say("rest")
+    try await Pointer.move(to: middle)
+    try await say("over")
+    if presses {
+        try await Pointer.hold(at: middle) { try await say("pressed") }
+    } else {
+        // Let go beside it, so that it does nothing.
+        CGEvent(
+            mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: middle,
+            mouseButton: .left)?.post(tap: .cghidEventTap)
+        try await say("pressed")
+        let beside = CGPoint(x: middle.x, y: frame.maxY + 14)
+        for type in [CGEventType.leftMouseDragged, .leftMouseUp] {
+            CGEvent(
+                mouseEventSource: nil, mouseType: type, mouseCursorPosition: beside,
+                mouseButton: .left)?.post(tap: .cghidEventTap)
+            try await pause(.milliseconds(150))
+        }
+    }
+    try await Pointer.park()
+}
+
+/// Prints a picture of the settings to the log.
+private func shoot(_ hako: Hako, _ name: String) throws {
+    guard let window = SettingsWindow.windows(of: hako).first else { return }
+    let file = FileManager.default.temporaryDirectory.appending(path: "look-\(name).png")
+    try Screen.shoot(window: window.id, to: file)
+    let text = Array(try Data(contentsOf: file).base64EncodedString().utf8)
+    for start in stride(from: 0, to: text.count, by: 8000) {
+        let part = text[start..<min(start + 8000, text.count)]
+        print("B64 \(name) \(String(decoding: part, as: UTF8.self))")
+    }
 }
