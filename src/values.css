@@ -1,0 +1,100 @@
+/* The values the windows share, each named by what it is for, with the reason in a line: pick by the
+   use, not by the number. The longer reasons are in DESIGN-REASONS.md, and values.spec.ts fails on a
+   value of your own. A size that only one part has stays in the sheet of that part. */
+:root {
+  /* A key in a frame, in a row. It only reminds, and larger it would draw the eye from the name.
+     No Japanese is this small. */
+  --text-key: 11px;
+  /* What is pressed, looked up or added in a line or two: a button, a menu, a setting, code, a note.
+     The smallest a kanji of many strokes can be. */
+  --text-control: 13px;
+  /* What is read or chosen from: a conversation, a question, options, the rows of the launcher.
+     Enough larger than the last to be told from it without bold or colour. */
+  --text-body: 15px;
+  /* What a whole page or window is about or asks, and the parts of a long answer. Told from bold text
+     of the last by its size, so that what it holds is seen. */
+  --text-title: 18px;
+  /* What is typed into the launcher, and its answer, found at once by someone who looks up. */
+  --text-input: 22px;
+  /* The heading of the first start, beside the large logo. */
+  --text-welcome: 28px;
+
+  /* A few lines, or a heading that wraps: the next line is near. Text on one line needs neither, and
+     goes by the height of its part. */
+  --lines-few: 1.5;
+  /* Many lines as wide as a page: a long line needs more room to find the next one. */
+  --lines-many: 1.8;
+
+  /* A button in a row of settings. */
+  --control-row: 24px;
+  /* An icon alone, which is more to hit than it shows, and a button in the line of a heading. */
+  --control-icon: 28px;
+  /* Any other button, and a row of a menu. */
+  --control: 32px;
+  /* The least width of a button that answers: 「削除」 alone would be too small to hit. */
+  --answer-width: 80px;
+
+  /* The name of what deletes or forces, the line that says what failed, and what a change removed.
+     Nothing else is red but the logo and the pictures of the Bots, which have reds of their own. */
+  --danger: light-dark(#b8001c, #ff9a92);
+  /* The surface of the button that does it, under the pointer, and pressed. It is not the red of text
+     in dark, on which white cannot be read, and it gets darker for the same reason. */
+  --danger-fill: light-dark(#b8001c, #cf2f39);
+  --danger-fill-lit: light-dark(#9e0018, #b8222c);
+  --danger-fill-pressed: light-dark(#84000f, #9e1822);
+
+  /* Shares of the colour of the text, so that a step is as large on any surface. The rows of the
+     launcher have stronger ones, for the desktop behind the glass. */
+  /* What has no surface of its own, under the pointer. */
+  --lit: color-mix(in srgb, var(--ink, CanvasText) 6%, transparent);
+  /* The chosen row. */
+  --chosen: color-mix(in srgb, var(--ink, CanvasText) 11%, transparent);
+  /* A grey button, under the pointer, and pressed: it answers the press before the act is over.
+     What has no surface takes `--fill-lit` when pressed. */
+  --fill: color-mix(in srgb, var(--ink, CanvasText) 9%, transparent);
+  --fill-lit: color-mix(in srgb, var(--ink, CanvasText) 15%, transparent);
+  --fill-pressed: color-mix(in srgb, var(--ink, CanvasText) 22%, transparent);
+  /* The strong button, which ends a group: the colour of the text, with the text in that of the page.
+     Under the pointer and pressed it gets nearer to the page, as nothing is darker than black. */
+  --strong: var(--ink, CanvasText);
+  --on-strong: light-dark(#fff, #17181a);
+  --strong-lit: color-mix(in srgb, var(--strong) 86%, var(--paper, Canvas));
+  --strong-pressed: color-mix(in srgb, var(--strong) 72%, var(--paper, Canvas));
+  /* The edge of what is filled in or chosen from: a field, a menu of values, a hotkey. It alone says
+     where to press, so it is 3:1 on every surface it is on. A line that only parts things is fainter. */
+  --field-edge: color-mix(in srgb, var(--ink, CanvasText) 52%, transparent);
+  /* The text of a button that cannot be pressed yet, which can still be read. */
+  --cannot: color-mix(in srgb, var(--ink, CanvasText) 50%, transparent);
+
+  /* For the two below alone. */
+  --blue: light-dark(#0a6fe8, #3d9bff);
+  /* The dot of what the user has not seen yet. Blue, as in Mail: a dark one would be like text and
+     like what is chosen, and a red one like something that failed. */
+  --unread: var(--blue);
+  /* What has the keyboard. Blue, as a red line looks like an error and a dark one like a choice. Two
+     pixels away from a button (`outline-offset`), and inside a field or a row that ends at an edge. */
+  --focus-ring: 2px solid var(--blue);
+
+  /* A shadow says only how near a thing is, and its line where it ends. */
+  --edge-float: 0 0 0 1px
+    light-dark(
+      color-mix(in srgb, var(--ink, CanvasText) 12%, transparent),
+      color-mix(in srgb, var(--ink, CanvasText) 16%, transparent)
+    );
+  /* What is always there with the page passing below: the box to write in. */
+  --shadow-rest: var(--edge-float), 0 4px 16px -4px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 40%));
+  /* What opened by the part that was pressed: a menu, the preview of a file.
+     A picture of such a thing has it too, as the launcher in a dialog. */
+  --shadow-menu: var(--edge-float), 0 10px 28px -4px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 50%));
+  /* What keeps the window behind it from being used: a dialog. */
+  --shadow-dialog:
+    var(--edge-float), 0 24px 60px -8px light-dark(rgb(0 0 0 / 36%), rgb(0 0 0 / 65%));
+}
+
+/* With Increase Contrast the line stands out at 3:1, as what floats may be as light as the page. */
+@media (prefers-contrast: more) {
+  :root {
+    --edge-float: 0 0 0 1px color-mix(in srgb, var(--ink, CanvasText) 55%, transparent);
+    --field-edge: color-mix(in srgb, var(--ink, CanvasText) 75%, transparent);
+  }
+}

@@ -10,7 +10,6 @@
   --press: light-dark(#e3e3e7, #3f3f42);
   --press-ink: light-dark(#1d1d1f, #fff);
   --on: light-dark(#08f, #0a84ff);
-  --alarming: light-dark(#c81e1a, #ff6b64);
 }
 
 html,
@@ -21,7 +20,7 @@ body {
   background: var(--paper);
   color: var(--ink);
   cursor: default;
-  font-size: 13px;
+  font-size: var(--text-control);
   -webkit-user-select: none;
   user-select: none;
 }
@@ -46,9 +45,9 @@ main:has(ol) {
 
 h1 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 30px;
+  font-size: var(--text-title);
+  font-weight: 700;
+  line-height: 27px;
 }
 
 p {
@@ -85,7 +84,7 @@ ol > li::before {
   flex: none;
   width: 10px;
   margin-right: 8px;
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   content: counter(step);
 }
@@ -111,14 +110,14 @@ ul > li {
   padding: 0 4px 0 9px;
   border-radius: var(--radius-control);
   background: var(--warning);
-  font-size: 11px;
+  font-size: var(--text-control);
 }
 
 ul .press {
-  height: 17px;
+  height: 18px;
   padding: 0 10px;
   border-radius: var(--radius-small);
-  font-size: 10.5px;
+  font-size: var(--text-control);
 }
 
 .press {
@@ -133,8 +132,8 @@ ul .press {
 }
 
 .press.alarming {
-  color: var(--alarming);
-  font-weight: 500;
+  color: var(--danger);
+  font-weight: 400;
 }
 
 .sign {

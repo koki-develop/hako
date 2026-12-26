@@ -12,10 +12,7 @@
   overflow: hidden;
   border-radius: var(--radius-float);
   background: light-dark(#fdfdfe, #1f1f21);
-  box-shadow:
-    0 0 0 0.5px rgb(0 0 0 / 50%),
-    inset 0 0 0 0.5px light-dark(#fff, rgb(255 255 255 / 25%)),
-    0 12px 30px rgb(0 0 0 / 35%);
+  box-shadow: var(--shadow-menu);
 }
 
 .preview-input {
@@ -24,7 +21,8 @@
   padding: 0 16px;
   overflow: hidden;
   border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-  font-size: 16px;
+  /* As in the launcher, at the scale of the picture. */
+  font-size: var(--text-title);
   line-height: 40px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -39,7 +37,7 @@
   padding: 0 9px;
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--ink) 14%, transparent);
-  font-size: 14px;
+  font-size: var(--text-control);
 }
 
 .preview-row img {

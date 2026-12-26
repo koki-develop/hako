@@ -2,7 +2,7 @@
 .uninstall {
   outline: 0;
   color: CanvasText;
-  font-size: 14px;
+  font-size: var(--text-control);
 }
 
 .uninstall-head {
@@ -23,8 +23,8 @@
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  font-size: 18px;
-  font-weight: 600;
+  font-size: var(--text-title);
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -90,7 +90,7 @@
 
 .leftover[data-app] .leftover-name,
 .leftover[data-app] .leftover-size {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .leftover-name,
@@ -101,7 +101,7 @@
 
 .leftover-folder {
   color: var(--quiet);
-  font-size: 13px;
+  font-size: var(--text-control);
 }
 
 .leftover-size {
@@ -132,38 +132,63 @@
 .total b {
   margin-left: 10px;
   color: CanvasText;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--text-body);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .uninstall-foot button {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
-  height: 32px;
+  height: var(--control);
+  min-width: var(--answer-width);
   padding: 0 12px;
   border: 0;
   border-radius: var(--radius-control);
-  background: color-mix(in srgb, CanvasText 9%, transparent);
+  background: var(--fill);
   color: CanvasText;
   font: inherit;
 }
 
-.uninstall-foot button:disabled {
-  opacity: 0.6;
-}
-
 .uninstall-foot .action-key {
   color: color-mix(in srgb, currentColor 72%, transparent);
-  font-size: 13px;
+  font-size: var(--text-control);
+  font-weight: 400;
+}
+
+.uninstall-foot button[data-danger]:enabled {
+  background: var(--danger-fill);
+  font-weight: 700;
+}
+
+.uninstall-foot button[data-danger]:enabled,
+.uninstall-foot button[data-danger]:enabled .action-key {
+  color: #fff;
+}
+
+/* Not red until it can be pressed. As wide as then, so that it does not move. */
+.uninstall-foot button:disabled {
+  color: var(--cannot);
 }
 
 .uninstall-foot button[data-danger] {
-  background: var(--danger-fill);
+  font-weight: 700;
 }
 
-.uninstall-foot button[data-danger],
-.uninstall-foot button[data-danger] .action-key {
-  color: #fff;
+.uninstall-foot button:enabled:hover {
+  background: var(--fill-lit);
+}
+
+.uninstall-foot button:enabled:active {
+  background: var(--fill-pressed);
+}
+
+.uninstall-foot button[data-danger]:enabled:hover {
+  background: var(--danger-fill-lit);
+}
+
+.uninstall-foot button[data-danger]:enabled:active {
+  background: var(--danger-fill-pressed);
 }
