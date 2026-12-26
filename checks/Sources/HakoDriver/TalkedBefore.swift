@@ -108,7 +108,8 @@ public struct TalkedBefore {
     /// Adds a Bot that nobody talked to. Called before Hako starts.
     public static func addBots(_ names: [String]) throws {
         for (at, name) in names.enumerated() {
-            try addBot(named: name, id: "b2c3d4e5f6" + (at < 10 ? "0" : "") + "\(at)", mark: at + 1)
+            let id = "b2c3d4e5f6" + (at < 10 ? "0" : "") + "\(at)"
+            try addBot(named: name, id: id, mark: 11 - at)
         }
     }
 

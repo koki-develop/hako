@@ -115,7 +115,7 @@ private func frame(_ hako: Hako) throws -> CGRect {
 
 private func pressBot(_ name: String, _ hako: Hako) async throws {
     let at = try BotsWindow.buttonFrame(starting: name, in: hako)
-    try await Pointer.click(at: CGPoint(x: at.midX, y: at.midY))
+    try await Pointer.click(at: CGPoint(x: at.minX + 20, y: at.midY))
     try await Pointer.park()
     try await pause(.milliseconds(600))
 }
