@@ -43,7 +43,7 @@ The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`)
 
 ## Lists and menus
 
-- What can be set is there from the start: nobody adds a row first in order to set it.
+- What can be set is there from the start: nobody adds a row first to set it.
 - A row has what it is chosen by, and an icon only where the icons differ. In its menu, what deletes is last, below a line, with 「…」 when a question follows.
 - A row without a menu that can be taken away has a × at its end (`CrossButton.tsx`, `CrossMark` in the Bots), not a bin. A pencil means editing in place.
 - Write nothing the next feature makes untrue, such as a count or a list of features.
@@ -53,7 +53,7 @@ The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`)
 - Ask before an act only where it cannot be undone or weighs much, as uninstalling an app does, and not where the answer is always the same: who typed a text and pressed 「保存」 is not asked 「上書きしますか？」. So one hotkey or one clip goes without a question, and a Bot or all the clips do not.
 - What cannot be undone has no button chosen at first, so that an Enter too many does nothing: `src/Question.tsx`, not `dialog.rs`, where Enter accepts.
 - Say what goes: which, how many, how large, in the names macOS or Hako shows for it. Leave out what stays. When something else than 「削除」 was pressed, say first what is so, then ask.
-- Buttons that answer are at the bottom right, キャンセル left of the act and faint.
+- Buttons that answer are at the bottom right, キャンセル left of the act, and faint.
 - A button that cannot be pressed yet is there and faint. So is a feature that lacks a permission or is not turned on, and pressing it leads to where the user does that.
 - What is over within a second or less shows no sign of waiting (`src/launcher/extension/useSlow.ts`). When it can go on for long, a spinner alone looks stuck: after about three seconds, say beside it what is being done (`src/bots/Working.tsx`).
 - What failed says so in one line where it happened, with the button to try again by it, and the cause when the user can act on it. Do not only refuse: offer the way on, as 「置き換える」 does for a hotkey in use.
@@ -78,4 +78,4 @@ The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`)
 
 ## A new screen
 
-Look at how good apps solve it, and have someone who knows nothing of the task look at your picture. Then show the owner a picture of a new screen or mark, light and dark, and wait for the OK before you build it. What is small inside a screen is yours to decide.
+Take a part from the table in `DESIGN-REASONS.md`. See how good apps solve it, and have someone new to it look at your picture. Then show the owner one of a new screen or mark, light and dark, and wait for the OK before you build it. What is small inside a screen is yours to decide.

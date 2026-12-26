@@ -107,11 +107,49 @@ test("a red is one that values.css names", () => {
   ]);
 });
 
+// One that does not react to a press seems not to have heard it.
+test("what changes its shade under the pointer has one for a press too", () => {
+  const rules = Object.entries(sheets).flatMap(([file, sheet]) =>
+    [...sheet.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(
+      ([, selector, body]) => ({ file, selector: selector.trim().replace(/\s+/g, " "), body }),
+    ),
+  );
+  const pressed = new Set(
+    rules
+      .filter(({ selector }) => selector.includes(":active"))
+      .map(({ file, selector }) => `${file} ${selector}`),
+  );
+  const strays = rules
+    .filter(({ selector }) => /:hover/.test(selector.replace(/:not\([^)]*\)/g, "")))
+    .filter(({ body }) => /(^|\s)(background(-color)?|filter):/.test(body))
+    .map(({ file, selector }) => `${file} ${selector}`)
+    .filter((rule) => !pressed.has(rule.replace(/:hover/g, ":active")));
+
+  expect(strays).toEqual([
+    // A press on the button in it shows on the whole row, by a rule of its own.
+    './bots/style.css .bot[data-menu="true"], .bots > li:has(.fold button:hover) > .bot',
+    // It has one in `--down`, as every button of the Bots.
+    "./bots/style.css .copy:is(:hover, :focus-visible)",
+    // Its buttons come in sight. It is none itself.
+    "./bots/style.css .queue li:is(:hover, :focus-within)",
+    // As the first.
+    "./bots/style.css .memories .head:is(:hover, :has(:focus-visible))",
+    // The launcher is gone, or shows something else, as soon as a row is clicked.
+    './launcher/style.css .launcher[data-pointer]:not([data-actions]) .hit:not([aria-selected="true"]):hover',
+    // A switch of macOS does not change its shade.
+    "./screen.css .switch, .switch:hover, .switch:active",
+    // A rule for each of the two.
+    './settings/style.css .hotkey-field:hover .hotkey:enabled:not([data-choosing="true"]), .app:not([data-gone]):hover .hotkey:not([data-choosing="true"])',
+    // Its menu opens on the press.
+    "./settings/style.css .select select:hover",
+  ]);
+});
+
 test("each name of values.css is used, and there is no other of its kind", () => {
   const text = [values, ...Object.values(sheets), ...Object.values(scripts)].join("\n");
   const used = new Set([...text.matchAll(/var\((--[\w-]+)/g)].map(([, name]) => name));
   const kinds =
-    /^--(text|lines|shadow|focus|edge-float|unread|blue|answer)-|^--(edge-float|field-edge|unread|blue|lit|chosen|cannot)$|^--(danger|fill|control)(-|$)/;
+    /^--(text|lines|shadow|focus|edge-float|unread|blue|answer)-|^--(edge-float|field-edge|unread|blue|lit|chosen|cannot|on-strong)$|^--(danger|fill|control|strong)(-|$)/;
 
   expect([...named].filter((name) => !used.has(name))).toEqual([]);
   expect([...used].filter((name) => kinds.test(name) && !named.has(name))).toEqual([]);
