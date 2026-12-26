@@ -626,10 +626,7 @@ fn tells_the_bot_that_a_hook_kept_from_a_worker_what_it_said() {
 #[test]
 fn says_last_that_a_hook_kept_from_a_worker_what_the_bot_said() {
     let more = r#"calls message_worker '{"worker":"w1","message":"more"}'"#;
-    for (kept, why) in [
-        ("false", "stopped by a hook of the user"),
-        ("true", "stopped by a hook of the user"),
-    ] {
+    for kept in [false, true] {
         let does = format!(
             r#"{HOOKS}; hears; result '"is_error":false,"result":"first"'
             reads; blocks why {kept}; ends "\"$id\""; state idle; stay"#
@@ -637,7 +634,7 @@ fn says_last_that_a_hook_kept_from_a_worker_what_the_bot_said() {
         let host = Hako::with(&[("a", &does)], &format!("{more}; answers ok; {LISTENS}"));
         let (text, wakes) = host.letter();
         assert!(
-            wakes && text.contains(&format!("state=\"{why}\"")),
+            wakes && text.contains("state=\"stopped by a hook of the user\""),
             "{text}"
         );
         assert!(
