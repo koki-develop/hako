@@ -10,9 +10,14 @@
   --danger-fill: light-dark(#b8001c, #cf2f39);
   --danger-fill-lit: light-dark(#9e0018, #b8222c);
 
+  /* For the two below alone. */
+  --blue: light-dark(#0a6fe8, #3d9bff);
+  /* The dot of what the user has not seen yet. Blue, as in Mail: a dark one would be like text and
+     like what is chosen, and a red one like something that failed. */
+  --unread: var(--blue);
   /* What has the keyboard. Blue, as a red line looks like an error and a dark one like a choice. Two
      pixels away from a button (`outline-offset`), and inside a field or a row that ends at an edge. */
-  --focus-ring: 2px solid light-dark(#0a6fe8, #3d9bff);
+  --focus-ring: 2px solid var(--blue);
 
   /* A shadow says only how near a thing is, and its line where it ends. */
   --edge-float: 0 0 0 1px

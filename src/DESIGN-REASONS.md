@@ -19,9 +19,17 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - **A deletion the user chose is red too.** Apple advises against that in an alert. Here the button that loses something is to be told from キャンセル before either is read. What prevents a slip is not the red. Where nothing can be undone, no button is chosen at first. What goes to the Trash can be put back, so there Enter goes ahead, but not one pressed as the question comes up (`useSeen.ts`).
 - **Where the button changes under the pointer, it gets darker**, as white text could not be read on a lighter red.
 
+- **The red of the logo is another one, and stays with it.** The one part beside the logo that has it is the line of the step the user is at in the first start: it is the red box that goes into the H there, so the two are read as one, and nothing on that screen fails or deletes.
+
+## The dot of what is not seen yet
+
+- It is blue. It was as dark as text, and so was lost among it and looked like the mark of a chosen answer, which is a dark round as well. What is new is another thing than what is chosen, so it looks like another thing.
+- Not red: an answer that came is no failure. [Mail](https://support.apple.com/en-gb/guide/mail/mlhlp1010) on the Mac has a blue dot for the same.
+- The ring of the keyboard is the same blue. A dot and a line around something are told apart by their shape, and a second blue would only be one more to tell apart.
+
 ## The ring of the keyboard
 
-- It is blue, as a red line looks like an error and a dark one like the picture that is chosen. As a line, blue has no other meaning in Hako. It has 3.9:1 or more on each plain surface, where [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks for 3:1.
+- It is blue, as a red line looks like an error and a dark one like the picture that is chosen. As a line, blue has no other meaning in Hako; as a dot it is what is not seen yet. It has 3.9:1 or more on each plain surface, where [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks for 3:1.
 - Two pixels of room around a button show that the ring is no edge of it, on a black button and on a blue switch alike. A field and a row that reach an edge have it inside, where it is not cut off.
 - A box that is the one place to type has none: the caret says it.
 
