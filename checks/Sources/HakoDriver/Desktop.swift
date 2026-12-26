@@ -75,17 +75,21 @@ public enum Desktop {
         return CGPoint(x: display.minX + display.width * 0.65, y: display.minY + 10)
     }
 
-    /// Chooses to quit the app with the name in the menu of its Dock icon, as the last of it.
+    /// Chooses to quit the app with the name in the menu of its Dock icon. The menu also has
+    /// what forces the app to quit, which shows while Option is held.
     public static func quitInTheDock(_ name: String) throws {
-        try osascript(
+        let items = try osascript(
             """
             tell application "System Events" to tell process "Dock"
               set icon to UI element "\(name)" of list 1
               perform action "AXShowMenu" of icon
               delay 1
-              click last menu item of menu 1 of icon
+              set items to name of menu items of menu 1 of icon
+              click menu item "Quit" of menu 1 of icon
+              return items
             end tell
             """)
+        say("the menu of \(name) in the Dock had: \(items)")
     }
 
     /// The middle of the Dock icon with the name, in points from the top left of
