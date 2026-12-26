@@ -4,9 +4,8 @@
 
   --ink: light-dark(#17181a, #f4f4f5);
   --paper: light-dark(#fcfcfd, #2c2c2e);
-  --soft: light-dark(rgb(23 24 26 / 9%), rgb(255 255 255 / 12%));
-  --soft-hover: light-dark(rgb(23 24 26 / 14%), rgb(255 255 255 / 18%));
   --main-hover: light-dark(#35373b, #d6d6da);
+  --main-pressed: light-dark(#4d5055, #b9b9bf);
   --on-ink: light-dark(#fff, #17181a);
 }
 
@@ -72,7 +71,7 @@ p {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding: 22px 20px 20px;
+  padding: 24px;
 }
 
 button {
@@ -80,18 +79,24 @@ button {
   align-items: center;
   gap: 10px;
   height: var(--control);
+  min-width: var(--answer-width);
+  justify-content: center;
   margin: 0;
   padding: 0 12px;
   border: 0;
   border-radius: var(--radius-control);
-  background: var(--soft);
+  background: var(--fill);
   color: var(--ink);
   font: inherit;
   font-size: var(--text-control);
 }
 
 button:hover {
-  background: var(--soft-hover);
+  background: var(--fill-lit);
+}
+
+button:active {
+  background: var(--fill-pressed);
 }
 
 button.main {
@@ -102,6 +107,10 @@ button.main {
 
 button.main:hover {
   background: var(--main-hover);
+}
+
+button.main:active {
+  background: var(--main-pressed);
 }
 
 button:focus-visible {

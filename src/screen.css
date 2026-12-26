@@ -8,9 +8,8 @@
   --ink: light-dark(#17181a, #f4f4f5);
   --paper: light-dark(#fff, #1e1e1e);
   --quiet: light-dark(rgb(23 24 26 / 74%), rgb(244 244 245 / 76%));
-  --soft: light-dark(rgb(23 24 26 / 9%), rgb(255 255 255 / 12%));
-  --soft-hover: light-dark(rgb(23 24 26 / 14%), rgb(255 255 255 / 18%));
   --main-hover: light-dark(#35373b, #d6d6da);
+  --main-pressed: light-dark(#4d5055, #b9b9bf);
   --on-ink: light-dark(#fff, #17181a);
   --line: light-dark(rgb(23 24 26 / 34%), rgb(255 255 255 / 40%));
   --square: light-dark(#ff3b1f, #ff4a2e);
@@ -87,23 +86,26 @@ p {
 }
 
 button {
-  height: 34px;
+  height: var(--control);
   margin: 0;
-  padding: 0 14px;
+  padding: 0 16px;
   border: 0;
   border-radius: var(--radius-control);
-  background: var(--soft);
-  color: var(--quiet);
+  background: var(--fill);
+  color: var(--ink);
   font: inherit;
   font-size: var(--text-control);
 }
 
 button:hover {
-  background: var(--soft-hover);
+  background: var(--fill-lit);
+}
+
+button:not(.switch):active {
+  background: var(--fill-pressed);
 }
 
 button.main {
-  padding: 0 18px;
   background: var(--ink);
   color: var(--on-ink);
   font-weight: 700;
@@ -113,9 +115,12 @@ button.main:hover {
   background: var(--main-hover);
 }
 
-/* The other button is as wide as when it is the main one, or it would move. */
-.buttons:has(.chosen) button {
-  padding: 0 18px;
+button.main:active {
+  background: var(--main-pressed);
+}
+
+.buttons button {
+  min-width: var(--answer-width);
 }
 
 .chosen {

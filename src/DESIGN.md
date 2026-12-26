@@ -26,7 +26,7 @@ The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`)
 
 - Every window is near white in light and near black in dark, and none is light in one part and dark in another. Choose each shade for light and for dark apart, and look at both.
 - Text reads at 4.5:1, quiet text (`--quiet`) too, on glass over any desktop and on a selected row. Only what cannot be used now may be fainter: a button that cannot be pressed yet, a feature that lacks a permission or is off.
-- The font is that of macOS, and for code `--mono`. Text to read or to choose from is `--text-body`. A button, a menu, a setting, code, a note of a line or two is `--text-control`. The name of a page, what a whole window asks, and the parts of a long answer are `--text-title`; what is asked over a page or in it is `--text-body`.
+- The font is that of macOS, and for code `--mono`. Text to read or choose from is `--text-body`; a button, a menu, a setting, code, a short note `--text-control`. The name of a page, what a whole window asks, and the parts of a long answer are `--text-title`; what is asked over a page or in it is `--text-body`.
 - Bold is 700: a heading, a name with rows of its own below it, the button that ends a group, what Return does. Options and settings are not. What is lost or allowed is never quiet.
 - Red (`--danger`) is for the name or button of what deletes or forces, before anyone presses it, for what failed, and for the lines a change removed. A sentence is red as a whole or not at all. The × of a row stays grey. The logo has a red of its own. Colour never says a thing alone.
 - At most one button of a group is filled and strong. The others are faint.
@@ -35,7 +35,7 @@ The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`)
 
 ## Pointer and keys
 
-- What can be pressed looks like it, and what cannot does not.
+- What can be pressed looks like it, and what cannot does not. Every button changes its shade under the pointer, and more when pressed. A button has a grey surface; what holds a value has an edge (`--field-edge`).
 - Enter acts on the row that shows as selected at that moment. While something over a list has the keyboard, the selected row of the list is fainter, so that one selection stands out.
 - Escape goes back one step. A screen with no other way back in sight has a button for it.
 - A button that is seldom used may show only under the pointer. The keyboard and VoiceOver reach it all the same, and it shows then.
@@ -64,13 +64,13 @@ The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`)
 
 ## Hako itself, without the Bots
 
-- The pointer stays an arrow over buttons and rows, and is a hand over links alone. Whether a button changes its shade under it goes by those beside it.
+- The pointer stays an arrow over buttons and rows, and is a hand over links alone.
 - In the list of the launcher the row under the pointer is lit more faintly than the selected one, and not selected. What can be done with a row is in ⌘K.
 - In the settings, a feature with something to set has a page of its own, and 「一般」 is for Hako itself and what several features share. A long list is in the order of the names.
 
 ## The window of the Bots
 
-- The pointer is a hand over all that can be pressed, and that changes its shade under it. What cannot be pressed now does neither.
+- The pointer is a hand over all that can be pressed now.
 - What can be done with a row is in its right click.
 - Escape, with nothing open, stops the Bot at work.
 - Choosing what to fill in only fills it in: it sends nothing. A message that was sent shows a sign of waiting at once, and after a while how long it has been.

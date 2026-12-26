@@ -111,7 +111,7 @@ test("each name of values.css is used, and there is no other of its kind", () =>
   const text = [values, ...Object.values(sheets), ...Object.values(scripts)].join("\n");
   const used = new Set([...text.matchAll(/var\((--[\w-]+)/g)].map(([, name]) => name));
   const kinds =
-    /^--(text|lines|shadow|focus|edge-float|unread|blue|answer)-|^--(edge-float|unread|blue)$|^--(danger|fill|control)(-|$)/;
+    /^--(text|lines|shadow|focus|edge-float|unread|blue|answer)-|^--(edge-float|field-edge|unread|blue|lit|chosen|cannot)$|^--(danger|fill|control)(-|$)/;
 
   expect([...named].filter((name) => !used.has(name))).toEqual([]);
   expect([...used].filter((name) => kinds.test(name) && !named.has(name))).toEqual([]);

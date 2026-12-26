@@ -25,7 +25,11 @@
   /* Many lines as wide as a page: a long line needs more room to find the next one. */
   --lines-many: 1.8;
 
-  /* A button that answers something the page is taken over to ask. */
+  /* A button in a row of settings. */
+  --control-row: 24px;
+  /* An icon alone: more to hit than the icon shows. */
+  --control-icon: 28px;
+  /* Any other button, and a row of a menu. */
   --control: 32px;
   /* The least width of a button that answers: 「削除」 alone would be too small to hit. */
   --answer-width: 80px;
@@ -33,17 +37,28 @@
   /* The name of what deletes or forces, the line that says what failed, and what a change removed.
      Nothing else is red but the logo and the pictures of the Bots, which have reds of their own. */
   --danger: light-dark(#b8001c, #ff9a92);
-  /* The surface of the button that does it, under the pointer, and pressed. It is not the red of text in dark,
-     on which white cannot be read, and it gets darker for the same reason. */
+  /* The surface of the button that does it, under the pointer, and pressed. It is not the red of text
+     in dark, on which white cannot be read, and it gets darker for the same reason. */
   --danger-fill: light-dark(#b8001c, #cf2f39);
   --danger-fill-lit: light-dark(#9e0018, #b8222c);
   --danger-fill-pressed: light-dark(#84000f, #9e1822);
 
-  /* A share of the colour of the text, so that a step is as large on any surface.
-     A grey button, under the pointer, and pressed: it answers the press before the act is over. */
+  /* Shares of the colour of the text, so that a step is as large on any surface. The rows of the
+     launcher have stronger ones, for the desktop behind the glass. */
+  /* What has no surface of its own, under the pointer. */
+  --lit: color-mix(in srgb, var(--ink, CanvasText) 6%, transparent);
+  /* The chosen row. */
+  --chosen: color-mix(in srgb, var(--ink, CanvasText) 11%, transparent);
+  /* A grey button, under the pointer, and pressed: it answers the press before the act is over.
+     What has no surface takes `--fill-lit` when pressed. */
   --fill: color-mix(in srgb, var(--ink, CanvasText) 9%, transparent);
   --fill-lit: color-mix(in srgb, var(--ink, CanvasText) 15%, transparent);
   --fill-pressed: color-mix(in srgb, var(--ink, CanvasText) 22%, transparent);
+  /* The edge of what is filled in or chosen from: a field, a menu of values, a hotkey. It alone says
+     where to press, so it is 3:1 on every surface it is on. A line that only parts things is fainter. */
+  --field-edge: color-mix(in srgb, var(--ink, CanvasText) 50%, transparent);
+  /* The text of a button that cannot be pressed yet, which can still be read. */
+  --cannot: color-mix(in srgb, var(--ink, CanvasText) 50%, transparent);
 
   /* For the two below alone. */
   --blue: light-dark(#0a6fe8, #3d9bff);
