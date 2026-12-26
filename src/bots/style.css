@@ -844,6 +844,37 @@ button.chip {
   background: var(--line);
 }
 
+/* The mask over it ends where it does, and an underline is lower. This takes no room. */
+.arriving span[data-run] {
+  padding-block: 4px;
+}
+
+/* The last letter leans out of it. */
+.arriving em > span[data-run] {
+  padding-right: 3px;
+  margin-right: -3px;
+}
+
+/* What is around text that comes letter by letter, as `ink.ts` says: as faint as the first
+   letter in it. */
+.arriving li::before,
+.arriving li.task-list-item > input,
+.arriving :is(hr, figure) {
+  opacity: var(--shown, 100%);
+}
+
+.arriving :is(blockquote, th) {
+  border-color: color-mix(in srgb, var(--line) var(--shown, 100%), transparent);
+}
+
+.arriving td {
+  border-color: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--ink) 10%, transparent) var(--shown, 100%),
+    transparent
+  );
+}
+
 .answer a {
   color: inherit;
   text-decoration: underline;

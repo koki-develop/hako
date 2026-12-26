@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.22.0](https://github.com/koki-develop/hako/compare/v0.21.0...v0.22.0) (2026-12-25)
+
+
+### Features
+
+* look for an update and update Hako from the launcher ([#323](https://github.com/koki-develop/hako/issues/323)) ([d637e9e](https://github.com/koki-develop/hako/commit/d637e9e4764055ec0e7f9a8a39a2942118008b25))
+
+
+### Bug Fixes
+
+* keep the keyboard in the box when empty space in the window of the Bots is pressed ([#325](https://github.com/koki-develop/hako/issues/325)) ([3d08fa2](https://github.com/koki-develop/hako/commit/3d08fa28042127c85bdc60b99ded5a7cd185c847))
+* make the hint after a command, and with Increase Contrast the edges of the box, easier to see ([#324](https://github.com/koki-develop/hako/issues/324)) ([83988fa](https://github.com/koki-develop/hako/commit/83988fa787483fafc583b8d859c425211b453603))
+* paste from the launcher into the windows of Hako too ([#329](https://github.com/koki-develop/hako/issues/329)) ([e822b17](https://github.com/koki-develop/hako/commit/e822b172990b4958ad594b6166e604577aac8e09))
+
 ## [0.21.0](https://github.com/koki-develop/hako/compare/v0.20.0...v0.21.0) (2026-12-25)
 
 

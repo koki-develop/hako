@@ -83,6 +83,11 @@ impl Watch {
     pub fn put(&mut self, count: i64) {
         self.seen = count;
     }
+
+    /// The count at the last look, or after Hako put something there itself.
+    pub fn seen(&self) -> i64 {
+        self.seen
+    }
 }
 
 #[cfg(test)]
