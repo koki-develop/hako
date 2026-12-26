@@ -15,6 +15,8 @@ pub const NOT_STARTED: &str = "not started";
 /// would run into too. Neither goes on before the user says so.
 pub const CUT_OFF: &str = "cut off";
 pub const REFUSED: &str = "usage limit or signed out";
+/// The user had it go on after that.
+pub const GOES_ON: &str = "goes on, as the user wants";
 pub const STOPPED: &str = "stopped by the user";
 /// Of something it asked for. It does nothing until it is told what else to do.
 pub const NOT_ALLOWED: &str = "not allowed by the user";

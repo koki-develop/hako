@@ -10,6 +10,7 @@ pub mod attach;
 pub mod bot;
 mod commands;
 pub mod conversation;
+mod drafts;
 pub mod hako_bots;
 pub mod holdup;
 mod instructions;

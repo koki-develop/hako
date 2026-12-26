@@ -46,5 +46,6 @@ For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri
 - キャンセル closes a question, 取り消す takes back what was done.
 - What failed: 「〜できませんでした」, 「エラーが発生しました」. What is missing: 「〜が見つかりません」. A list with nothing in it: 「〜はありません」, and a search that finds nothing: 「見つかりません」.
 - Before something is deleted: 「〜を削除しますか？」.
+- A question that holds up what goes ahead otherwise says why in its heading: 「実行中の Bot があります」.
 
 For another word, see how apps written in Japanese, not translated, say it: [CotEditor](https://raw.githubusercontent.com/coteditor/CotEditor/main/CotEditor/Localizables/Application/Localizable.xcstrings), [Misskey](https://raw.githubusercontent.com/misskey-dev/misskey/develop/locales/ja-JP.yml), [Clipy](https://raw.githubusercontent.com/Clipy/Clipy/develop/Clipy/Resources/Localizable.xcstrings).

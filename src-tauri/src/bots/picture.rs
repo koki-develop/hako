@@ -1,12 +1,13 @@
 //! The images in the conversations with the Bots: what each is, where it is kept, and
 //! the addresses that the page asks for them at. No Tauri types.
 //!
-//! One that the user attaches is copied into a folder of Hako's, which is emptied each
-//! time Hako starts, as the drafts are gone then. Claude Code keeps all that were said
-//! in the lines of its conversations, and after Hako was opened again they are read
-//! from there, each only when it is to be shown.
+//! One that the user attaches is copied into a folder of Hako's. Each time Hako starts,
+//! those go that are in nothing the user wrote and Claude did not answer yet
+//! (`drafts.rs`). Claude Code keeps all that were said in the lines of its conversations,
+//! and after Hako was opened again they are read from there, each only when it is to be
+//! shown.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -99,16 +100,16 @@ pub struct Pictures {
 }
 
 impl Pictures {
-    /// Empties the folder, so there is to be one alone while Hako runs.
-    pub fn new(folder: PathBuf) -> Pictures {
-        if let Err(error) = fs::remove_dir_all(&folder)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            log::error!("failed to empty the folder of what was attached: {error}");
-        }
+    /// Removes all but the `used` ones from the folder, so there is to be one alone while
+    /// Hako runs.
+    pub fn new(folder: PathBuf, used: &HashSet<String>) -> Pictures {
+        let places = clear(&folder, used).unwrap_or_else(|error| {
+            log::error!("failed to clear the folder of what was attached: {error}");
+            HashMap::new()
+        });
         Pictures {
             folder,
-            places: Mutex::default(),
+            places: Mutex::new(places),
             reading: Mutex::default(),
         }
     }
@@ -159,6 +160,30 @@ impl Pictures {
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Place>> {
         self.places.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Removes all but the `used` ones from the folder, and itself when none is left. Where
+/// those are, by their IDs.
+fn clear(folder: &Path, used: &HashSet<String>) -> io::Result<HashMap<String, Place>> {
+    let files = match fs::read_dir(folder) {
+        Ok(files) => files,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(HashMap::new()),
+        Err(error) => return Err(error),
+    };
+    let mut left = HashMap::new();
+    for file in files {
+        let file = file?.path();
+        let id = file.file_name().unwrap_or_default().to_string_lossy();
+        if used.contains(&*id) {
+            left.insert(id.into_owned(), Place::Copy(file));
+        } else if let Err(error) = fs::remove_file(&file) {
+            log::error!("failed to remove what was attached: {error}");
+        }
+    }
+    if left.is_empty() {
+        fs::remove_dir(folder)?;
+    }
+    Ok(left)
 }
 
 /// The ID of the image at an address, given the part of it that follows the host.
@@ -218,20 +243,27 @@ mod tests {
     }
 
     #[test]
-    fn copies_what_the_user_attaches_until_hako_starts_again() {
+    fn keeps_what_the_user_attached_while_it_is_used_once_hako_starts_again() {
         let folder = Folder::new();
         let attached = folder.join("attached");
-        let pictures = Pictures::new(attached.clone());
+        let none = HashSet::new();
+        let pictures = Pictures::new(attached.clone(), &none);
         assert_eq!(pictures.attach("text", b"plain").unwrap(), None);
         assert!(!attached.exists());
 
         let image = png(30, 20);
         assert_eq!(pictures.attach("a", &image).unwrap().unwrap().width, 30);
-        assert_eq!(pictures.read("a"), Some(("image/png", image)));
+        assert_eq!(pictures.read("a"), Some(("image/png", image.clone())));
         assert_eq!(pictures.read("b"), None);
 
         fs::write(folder.join("beside"), "").unwrap();
-        let pictures = Pictures::new(attached.clone());
+        pictures.attach("b", &image).unwrap();
+        let pictures = Pictures::new(attached.clone(), &["a".into(), "gone".into()].into());
+        assert_eq!(pictures.read("a"), Some(("image/png", image)));
+        assert_eq!(pictures.read("b"), None);
+        assert!(!attached.join("b").exists());
+
+        let pictures = Pictures::new(attached.clone(), &none);
         assert_eq!(pictures.read("a"), None);
         assert!(!attached.exists() && folder.join("beside").exists());
     }

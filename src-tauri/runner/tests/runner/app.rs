@@ -139,11 +139,70 @@ fn leaves_no_claude_code_that_was_to_start_as_it_ended() {
     }
 }
 
-/// Started as Hako does it, with its pipes at hand.
-fn started(host: &Host) -> Child {
+/// A Claude Code that is still there for a while after Hako Bots was to end.
+const TAKES_LONG: &str = "trap 'sleep 1; echo ended >left; exit' TERM; echo $$ >pid; settings; while :; do sleep 0.05; done";
+
+/// Hako was opened again right after it ended.
+#[test]
+fn does_nothing_until_the_one_before_it_ended() {
+    let mut first = Host::new();
+    first.start(TAKES_LONG);
+    first.written("pid");
+    let next = Host::of(
+        Folder::new(),
+        &first
+            .folder()
+            .join("Hako Bots.app/Contents/MacOS/hako-bots"),
+    );
+    let left = first.folder().join("left");
+    next.start(&format!("cat '{}' >found; settings; stay", left.display()));
+    first.close();
+    next.happens();
+    assert_eq!(next.written("found"), "ended\n");
+}
+
+#[test]
+fn gives_up_when_the_one_before_it_does_not_end() {
+    let first = Host::new();
+    first.start("settings; stay");
+    first.happens();
+    let next = Host::of(
+        Folder::new(),
+        &first
+            .folder()
+            .join("Hako Bots.app/Contents/MacOS/hako-bots"),
+    );
+    next.start("echo x >started");
+    assert_eq!(next.over(), Over::Itself(Why::NotAlone));
+    assert_eq!(next.read("started"), "");
+}
+
+/// A command that a Bot left running can be there for long.
+#[test]
+fn leaves_what_the_next_one_waits_for_to_none_that_it_started() {
+    let mut first = Host::new();
+    first.start("sleep 60 & echo $! >left; echo $$ >pid; settings; exit");
+    let left = first.written("left");
+    first.close();
+    assert_eq!(first.over(), Over::Itself(Why::Closed));
+    assert!(process_runs(left.trim()));
+    let next = Host::of(
+        Folder::new(),
+        &first
+            .folder()
+            .join("Hako Bots.app/Contents/MacOS/hako-bots"),
+    );
+    next.start("settings; stay");
+    next.happens();
+    kill(left.trim(), libc::SIGTERM);
+}
+
+/// Started as Hako does it, with its pipes at hand, from a copy in `folder`.
+fn started(folder: &Folder) -> Child {
+    let copy = folder.copy("Hako Bots.app");
     one_at_a_time(|| {
         Command::new(INSIDE)
-            .arg(host.folder().join("Hako Bots.app/Contents/MacOS/hako-bots"))
+            .arg(copy)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -160,8 +219,8 @@ fn ends_when_it_is_asked_for_something_it_does_not_know() {
         // Cut off, with no more to come.
         "{\"conversation\":\"typed\"",
     ] {
-        let host = Host::new();
-        let mut bot = started(&host);
+        let (host, folder) = (Host::new(), Folder::new());
+        let mut bot = started(&folder);
         let mut stdin = bot.stdin.take().unwrap();
         stdin
             .write_all(&request(&host, "echo $$ >pid; settings; stay"))
@@ -183,8 +242,8 @@ fn ends_when_it_is_asked_for_something_it_does_not_know() {
 
 #[test]
 fn ends_in_time_when_nobody_reads_what_it_says() {
-    let host = Host::new();
-    let mut bot = started(&host);
+    let (host, folder) = (Host::new(), Folder::new());
+    let mut bot = started(&folder);
     let mut stdin = bot.stdin.take().unwrap();
     // More than a pipe holds.
     let script = "trap '' TERM; settings; i=0; while [ $i -lt 5000 ]; do say $i; i=$((i + 1)); done; echo $$ >pid; while :; do say more; done";
@@ -199,8 +258,8 @@ fn ends_in_time_when_nobody_reads_what_it_says() {
 
 #[test]
 fn ends_when_nobody_can_read_what_it_says() {
-    let host = Host::new();
-    let mut bot = started(&host);
+    let (host, folder) = (Host::new(), Folder::new());
+    let mut bot = started(&folder);
     drop(bot.stdout.take());
     let script = "echo $$ >pid; settings; stay";
     let mut stdin = bot.stdin.take().unwrap();

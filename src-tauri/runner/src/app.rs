@@ -5,18 +5,29 @@
 //! Hako. The copy is where a command of a Bot can change it, so Hako does not
 //! start it itself: whatever it was changed to would have what Hako may do.
 //!
-//! It works for as long as its input is open, which Hako's end closes.
+//! It works for as long as its input is open, which Hako's end closes. It takes some
+//! seconds to end after that, and a Hako that is opened again meanwhile has another one.
+//! So each waits for the one before, or there would be two Claude Codes in one
+//! conversation.
 
+use std::fs::{File, TryLockError};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::channel;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{env, io, thread};
 
 use crate::Runner;
 use crate::messages::{self, Rest};
 use crate::permissions::{self, Permissions};
 use crate::process::PATIENCE;
+
+/// How long to wait for the one before to end, which takes [`PATIENCE`] and a second at
+/// most, and longer on a busy Mac.
+const TURN: Duration = Duration::from_secs(10);
+
+/// How long to wait before looking again whether it did.
+const GLANCE: Duration = Duration::from_millis(50);
 
 /// Why Hako Bots ended, which it says with the code it exits with.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,10 +43,12 @@ pub enum Why {
     /// `check-bundle.sh` looks for this one.
     InsideAnApp = 14,
     NotItsOwn = 15,
+    /// The one before it still ran.
+    NotAlone = 16,
 }
 
 impl Why {
-    const ALL: [Why; 7] = [
+    const ALL: [Why; 8] = [
         Why::Closed,
         Why::UnknownRequest,
         Why::Unheard,
@@ -43,6 +56,7 @@ impl Why {
         Why::NoCopy,
         Why::InsideAnApp,
         Why::NotItsOwn,
+        Why::NotAlone,
     ];
 
     pub fn of(code: i32) -> Option<Why> {
@@ -59,6 +73,7 @@ impl Why {
             Why::NoCopy => "the copy of it could not be started",
             Why::InsideAnApp => "it was started inside another app",
             Why::NotItsOwn => "it was started with the permissions of another app",
+            Why::NotAlone => "the one before it did not end",
         }
     }
 }
@@ -84,7 +99,33 @@ pub fn run() -> Why {
     }
 }
 
+/// The lock that one Hako Bots at a time has, for as long as it runs, once it is the turn
+/// of this one. It is of a file beside the app. No process that this one starts gets it:
+/// Rust opens each file so that it closes as another program starts.
+fn turn() -> Option<File> {
+    let path = permissions::executable()?;
+    // Out of `Hako Bots.app/Contents/MacOS/hako-bots`.
+    let folder = path.ancestors().nth(4)?;
+    let lock = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(folder.join("running"))
+        .ok()?;
+    let since = Instant::now();
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Some(lock),
+            Err(TryLockError::WouldBlock) if since.elapsed() < TURN => thread::sleep(GLANCE),
+            Err(_) => return None,
+        }
+    }
+}
+
 fn work() -> Why {
+    let Some(_turn) = turn() else {
+        return Why::NotAlone;
+    };
     let (messages, to_say) = channel();
     let runner = Runner::new(messages);
     let (over, ended) = channel();

@@ -5,13 +5,13 @@
 
 use std::path::Path;
 
-pub use platform::Permissions;
+pub use platform::{Permissions, executable};
 
 /// Whether the app of this process, as in
 /// `Hako Bots.app/Contents/MacOS/hako-bots`, is in another one: macOS takes it
 /// for that one, whoever let go of it. When nobody knows, it is.
 pub fn inside_an_app() -> bool {
-    platform::executable().is_none_or(|path| path.ancestors().skip(4).any(is_app))
+    executable().is_none_or(|path| path.ancestors().skip(4).any(is_app))
 }
 
 fn is_app(folder: &Path) -> bool {

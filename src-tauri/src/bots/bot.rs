@@ -8,6 +8,7 @@
 //!
 //! It is not in `hako.db`, which never holds what the user typed. No Tauri types.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -51,6 +52,11 @@ pub struct Bot {
     /// IDs of the items. Claude Code notes them down as if they were cut off.
     #[serde(default)]
     pub unanswered: Vec<String>,
+    /// The conversations of it and its workers that are in the middle of something, by
+    /// their names, and whether the user knows that they were cut off. As Hako can end at
+    /// any time, one is in here from when it begins.
+    #[serde(default)]
+    pub unfinished: BTreeMap<String, bool>,
     /// Whether what Claude Code remembered for it is among its notes, where it was before a
     /// Bot had any. Only once, or what the Bot deletes would come back.
     #[serde(default)]
@@ -167,6 +173,7 @@ impl Bots {
             expanded: false,
             runs: Choice::default(),
             unanswered: Vec::new(),
+            unfinished: BTreeMap::new(),
             carried_over: true,
             rest: Map::new(),
         };
@@ -256,6 +263,11 @@ impl Bots {
             _ => {}
         }
         fs::remove_file(self.file(id))
+    }
+
+    /// Whether there is one with this ID.
+    pub fn has(&self, id: &str) -> bool {
+        self.file(id).exists()
     }
 
     fn file(&self, id: &str) -> PathBuf {
@@ -474,7 +486,7 @@ mod tests {
             serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap(),
             serde_json::json!({
                 "name": "ghasec", "mark": 2, "sessions": ["s1"], "unread": false,
-                "workers": [], "expanded": false, "runs": {"model": null, "effort": null}, "unanswered": [], "carried_over": false, "others": [{"name": "w1"}], "later": null,
+                "workers": [], "expanded": false, "runs": {"model": null, "effort": null}, "unanswered": [], "unfinished": {}, "carried_over": false, "others": [{"name": "w1"}], "later": null,
             })
         );
     }

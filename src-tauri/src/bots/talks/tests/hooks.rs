@@ -114,7 +114,8 @@ fn gives_back_what_a_hook_kept_from_claude_and_says_why() {
     // What comes back is not in the box yet, so that is no reason to say no more.
     hako.talks.is_empty(&hako.bot.id);
     assert!(hako.held().is_some());
-    hako.talks.took_back(&hako.bot.id, number + 1);
+    let back = vec!["a\nb".into()];
+    hako.talks.write_draft(&hako.bot.id, back, Some(number + 1));
     hako.talks.is_empty(&hako.bot.id);
     assert_eq!(hako.held(), None);
 

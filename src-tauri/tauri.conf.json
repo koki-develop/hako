@@ -152,6 +152,21 @@
         "hiddenTitle": true
       },
       {
+        "label": "quit",
+        "create": false,
+        "url": "quit.html",
+        "title": "Hako を終了",
+        "width": 520,
+        "height": 296,
+        "visible": false,
+        "focus": false,
+        "resizable": false,
+        "minimizable": false,
+        "maximizable": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      },
+      {
         "label": "steps",
         "create": false,
         "url": "steps.html",

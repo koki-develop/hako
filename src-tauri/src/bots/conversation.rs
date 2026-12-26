@@ -398,6 +398,12 @@ impl Conversation {
         }
     }
 
+    /// Whether what was said with this ID is in it, also when that is only a part of what
+    /// has another one.
+    pub fn has(&self, id: &str) -> bool {
+        self.ids.contains(id)
+    }
+
     /// What Claude wrote so far of the answer that is on its way.
     pub fn writing(&self) -> &str {
         &self.writing
@@ -970,6 +976,7 @@ impl Conversation {
             }
             return;
         }
+        self.ids.extend(line.merged.iter().cloned());
         let images = self.images(id, &content);
         let text = match content {
             Content::Blocks(mut blocks) => {
@@ -1823,7 +1830,7 @@ mod tests {
 
         // Each is read again from where it is kept.
         let folder = Folder::new();
-        let pictures = Pictures::new(folder.join("attached"));
+        let pictures = Pictures::new(folder.join("attached"), &HashSet::new());
         pictures.add(kept.take_pictures());
         let mut count = 0;
         for item in &kept.items {
