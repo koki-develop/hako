@@ -9,13 +9,14 @@ const MOVES = 1500;
 type Did = { at: number; id: string; what: "blinks" | "looks" | "looksAhead" | "moves" | "stops" };
 let did: Did[];
 let begunAt: number;
-let cancelled: number;
+// Each time that something of a mark is drawn otherwise.
+let pictures: { at: number; id: string; of: string }[];
 let lively: ReturnType<typeof makeLively>;
 
 beforeEach(() => {
   vi.useFakeTimers();
   did = [];
-  cancelled = 0;
+  pictures = [];
   begunAt = performance.now();
   // The same numbers each time, spread as those of the browser are.
   let seed = 7;
@@ -35,29 +36,49 @@ const seconds = () => (performance.now() - begunAt) / SECOND;
 /** A mark that writes down what it is told to do, as jsdom moves nothing. */
 function mark(id: string) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  const eyes = document.createElementNS("http://www.w3.org/2000/svg", "g");
-  eyes.classList.add("blink");
-  svg.append(eyes);
+  svg.innerHTML = '<g class="blink"><g class="look" /></g>';
   const write = (what: Did["what"]) => did.push({ at: seconds(), id, what });
-  eyes.animate = ((_: unknown, options: number | { delay: number }) => {
-    if (typeof options === "number") write("blinks");
-    return {};
-  }) as unknown as Element["animate"];
+  const [blink, look] = svg.querySelectorAll("g");
+  let far = "";
+  Object.defineProperty(blink, "style", {
+    value: {
+      set transform(value: string) {
+        if (value !== far) pictures.push({ at: seconds(), id, of: value });
+        if (value === "scaleY(0.5)") write("blinks");
+        far = value;
+      },
+    },
+  });
+  const turned = new Map<string, string>();
+  const turn = (change: () => void) => {
+    const was = turned.size;
+    change();
+    if (was === 0 && turned.size > 0) write("looks");
+    if (was > 0 && turned.size === 0) write("looksAhead");
+  };
+  const style = {
+    setProperty: (name: string, value: string) => {
+      turn(() => turned.set(name, value));
+      pictures.push({ at: seconds(), id, of: `${name} ${Number(value).toFixed(2)}` });
+    },
+    removeProperty: (name: string) => turn(() => turned.delete(name)),
+  };
+  Object.defineProperty(look, "style", { value: style });
   const dataset = new Proxy(svg.dataset, {
     set(all, name: string, value: string) {
       all[name] = value;
-      write(name === "play" ? "moves" : "looks");
+      write("moves");
       return true;
     },
     deleteProperty(all, name: string) {
-      if (name in all) write(name === "play" ? "stops" : "looksAhead");
+      if (name in all) write("stops");
       return delete all[name];
     },
   });
   Object.defineProperty(svg, "dataset", { value: dataset });
   svg.getAnimations = () => {
     const finished = new Promise((resolve) => setTimeout(resolve, MOVES));
-    return [{ finished, cancel: () => cancelled++ }] as unknown as Animation[];
+    return [{ finished }] as unknown as Animation[];
   };
   return svg;
 }
@@ -89,11 +110,15 @@ test("has each Bot blink and look elsewhere in its own time, and no box move", a
   for (const id of ["a", "b", "c"]) {
     const blinks = those("blinks", id);
     expect(blinks.length / 60).toBeGreaterThan(14);
-    expect(blinks.length / 60).toBeLessThan(17);
+    expect(blinks.length / 60).toBeLessThan(20);
     const gaps = blinks.slice(1).map(({ at }, before) => at - blinks[before].at);
     // More than the average and its spread are only where two would blink at once.
     expect(Math.max(...gaps)).toBeLessThan(8);
-    expect(Math.min(...gaps)).toBeGreaterThan(1.5);
+    // It blinks twice now and then.
+    const again = gaps.filter((gap) => gap < 1);
+    expect(again.length / gaps.length).toBeGreaterThan(0.05);
+    expect(again.length / gaps.length).toBeLessThan(0.2);
+    for (const gap of again) expect(gap).toBeCloseTo(0.375, 2);
     expect(new Set(gaps.map((gap) => gap.toFixed(1))).size).toBeGreaterThan(20);
     expect(those("looks", id).length / 60).toBeGreaterThan(4);
     expect(those("looks", id).length / 60).toBeLessThan(8);
@@ -110,14 +135,43 @@ test("does not have two blink at once", async () => {
   expect(Math.min(...gaps)).toBeGreaterThan(0.149);
 });
 
+test("blinks and turns the eyes in pictures that change at the same moments for all", async () => {
+  list("a", "b", "c");
+  lively.start();
+  await passes(600);
+  // Half shut, to a line, and open again within a quarter of a second.
+  const [first] = those("blinks", "a");
+  const blink = pictures.filter(({ id, at, of }) => {
+    return id === "a" && /^$|scale/.test(of) && at >= first.at && at < first.at + 0.3;
+  });
+  const open = ["scaleY(0.5)", "scaleY(0.16)", "scaleY(0.35)", "scaleY(0.75)", ""];
+  expect(blink.map(({ of }) => of)).toEqual(open);
+  expect(blink[blink.length - 1].at - first.at).toBeCloseTo(0.25, 2);
+
+  const looks = those("looks", "b")[0];
+  const turn = pictures.filter(({ id, at, of }) => {
+    return id === "b" && of.startsWith("--") && at >= looks.at && at < looks.at + 0.2;
+  });
+  expect(turn.map(({ of }) => of.split(" ")[1])).toEqual(["0.33", "0.67", "1.00"]);
+  expect(turn[turn.length - 1].at - looks.at).toBeCloseTo(0.125, 2);
+
+  // Each moment costs, so that there are few of them.
+  const since = begunAt / SECOND;
+  for (const { at } of pictures) {
+    const moment = (at + since) / 0.0625;
+    expect(Math.abs(moment - Math.round(moment))).toBeLessThan(0.02);
+  }
+});
+
 test("looks ahead again after a moment", async () => {
   list("a");
   lively.start();
   await passes(600);
-  const looks = did.filter(({ what }) => what.startsWith("looks"));
-  looks.forEach(({ what, at }, index) => {
-    const next = looks[index + 1];
-    if (what === "looks" && next) expect(next.at - at).toBeLessThanOrEqual(2.4 + 0.001);
+  const turned = pictures.filter(({ of }) => of.startsWith("--"));
+  turned.forEach(({ of, at }, index) => {
+    const next = turned[index + 1];
+    // Up to two pictures more than how long it may look there.
+    if (of.endsWith("1.00") && next) expect(next.at - at).toBeLessThan(2.4 + 0.125);
   });
   expect(those("looksAhead").length).toBeGreaterThan(20);
 });
@@ -247,6 +301,7 @@ test("only blinks while the user writes, and forgets what came meanwhile", async
   // Until one looks elsewhere.
   while (those("looks").length === those("looksAhead").length) await passes(0.1);
   lively.hold();
+  await passes(0.2);
   expect(those("looksAhead")).toHaveLength(those("looks").length);
   answers("a", "b");
   await passes(1);
@@ -276,8 +331,6 @@ test("is still at once when it stops, with no timer left, and begins again", asy
   expect(moves()).toEqual(["a"]);
   lively.stop();
   expect(those("stops", "a")).toHaveLength(1);
-  // All three, after what was left of a blink as the first began to move.
-  expect(cancelled).toBe(1 + 3);
   // The one of the picture here, which would have ended by itself.
   await passes(MOVES / SECOND);
   expect(vi.getTimerCount()).toBe(0);

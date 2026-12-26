@@ -1,6 +1,6 @@
 /* How the marks of the Bots move. `lively.ts` says when: with `data-play` each does what is
-   its own once, and with `data-look` its eyes look elsewhere. The parts are in
-   `botMarks.tsx`. */
+   its own once. Blinks and looks elsewhere are its own work, picture by picture. The parts
+   are in `botMarks.tsx`. */
 
 .bot-mark {
   overflow: visible;
@@ -1028,76 +1028,95 @@
 /* Where the eyes look besides ahead, two for each, and how high they are. */
 [data-kind="box"] {
   --eyes: 62px;
-  --a: -8px, 0px;
-  --b: -4px, -3px;
+  --ax: -8px;
+  --ay: 0px;
+  --bx: -4px;
+  --by: -3px;
 }
 [data-kind="post"] {
   --eyes: 49.5px;
-  --a: -3.5px, 3.5px;
-  --b: 3.5px, 3.5px;
+  --ax: -3.5px;
+  --ay: 3.5px;
+  --bx: 3.5px;
+  --by: 3.5px;
 }
 [data-kind="chest"] {
   --eyes: 51px;
-  --a: 7.2px, 0px;
-  --b: 3.6px, 2px;
+  --ax: 7.2px;
+  --ay: 0px;
+  --bx: 3.6px;
+  --by: 2px;
 }
 [data-kind="bird"] {
   --eyes: 54px;
-  --a: 6.6px, 0px;
-  --b: 6.6px, -5.7px;
+  --ax: 6.6px;
+  --ay: 0px;
+  --bx: 6.6px;
+  --by: -5.7px;
 }
 [data-kind="jar"] {
   --eyes: 25px;
-  --a: -6px, 0px;
-  --b: -3px, -3px;
+  --ax: -6px;
+  --ay: 0px;
+  --bx: -3px;
+  --by: -3px;
 }
 [data-kind="tent"] {
   --eyes: 71px;
-  --a: -4.5px, 4px;
-  --b: 4px, 4px;
+  --ax: -4.5px;
+  --ay: 4px;
+  --bx: 4px;
+  --by: 4px;
 }
 [data-kind="gift"] {
   --eyes: 50px;
-  --a: -5px, 0px;
-  --b: 2.5px, -4px;
+  --ax: -5px;
+  --ay: 0px;
+  --bx: 2.5px;
+  --by: -4px;
 }
 [data-kind="tv"] {
   --eyes: 48px;
-  --a: -9px, 2px;
-  --b: 5px, 2px;
+  --ax: -9px;
+  --ay: 2px;
+  --bx: 5px;
+  --by: 2px;
 }
 [data-kind="tool"] {
   --eyes: 50px;
-  --a: 7.7px, 0px;
-  --b: 3.8px, -4px;
+  --ax: 7.7px;
+  --ay: 0px;
+  --bx: 3.8px;
+  --by: -4px;
 }
 [data-kind="crate"] {
   --eyes: 47.5px;
-  --a: -3px, -4px;
-  --b: 6px, -4px;
+  --ax: -3px;
+  --ay: -4px;
+  --bx: 6px;
+  --by: -4px;
 }
 [data-kind="pot"] {
   --eyes: 49px;
-  --a: -6.5px, 0px;
-  --b: -3px, 5px;
+  --ax: -6.5px;
+  --ay: 0px;
+  --bx: -3px;
+  --by: 5px;
 }
 [data-kind="milk"] {
   --eyes: 54px;
-  --a: 4.7px, 0px;
-  --b: 0px, -4.7px;
+  --ax: 4.7px;
+  --ay: 0px;
+  --bx: 0px;
+  --by: -4.7px;
 }
 
-/* In three pictures, as the eyes of a drawing do. */
-@media (prefers-reduced-motion: no-preference) {
-  .bot-mark .look {
-    transition: transform 0.125s steps(3);
-  }
-  .bot-mark[data-look="a"] .look {
-    transform: translate(var(--a));
-  }
-  .bot-mark[data-look="b"] .look {
-    transform: translate(var(--b));
-  }
+/* `lively.ts` says how far they have turned to each. */
+.bot-mark .look {
+  transform: translate(
+    calc(var(--a, 0) * var(--ax) + var(--b, 0) * var(--bx)),
+    calc(var(--a, 0) * var(--ay) + var(--b, 0) * var(--by))
+  );
 }
 
 /* The rules for the pictures of the window are not for the pane that the milk is behind. */

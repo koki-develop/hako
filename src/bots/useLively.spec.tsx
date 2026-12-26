@@ -35,6 +35,12 @@ beforeEach(async () => {
   isReduced = false;
   isHidden = false;
   blinks = 0;
+  const blinked = new MutationObserver((all) => {
+    for (const { target } of all) {
+      if ((target as SVGElement).style?.transform === "scaleY(0.5)") blinks++;
+    }
+  });
+  blinked.observe(document.body, { subtree: true, attributeFilter: ["style"] });
   vi.stubGlobal("matchMedia", (query: string) => {
     expect(query).toBe("(prefers-reduced-motion: reduce)");
     return {
@@ -60,14 +66,10 @@ beforeEach(async () => {
   Element.prototype.scrollIntoView = () => {};
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   Range.prototype.getBoundingClientRect = () => new DOMRect();
-  Element.prototype.animate = () => {
-    blinks++;
-    return {} as Animation;
-  };
   // Each box moves for a second and a half.
   Element.prototype.getAnimations = () => {
     const finished = new Promise((resolve) => setTimeout(resolve, 1.5 * SECOND));
-    return [{ finished, cancel: () => {} } as unknown as Animation];
+    return [{ finished } as unknown as Animation];
   };
   mockIPC((command, args) => {
     if (command === "follow_bots") {
@@ -77,7 +79,10 @@ beforeEach(async () => {
     }
     if (command === "setup_of_bot") return { task: "", memories: [] };
   });
-  return () => vi.useRealTimers();
+  return () => {
+    blinked.disconnect();
+    vi.useRealTimers();
+  };
 });
 
 const passes = (seconds: number) => act(() => vi.advanceTimersByTimeAsync(seconds * SECOND));
@@ -85,7 +90,9 @@ const inList = () => screen.getByRole("list", { name: "Bot" });
 /** The kinds of the marks in the whole window that move as a whole. */
 const moving = () =>
   [...document.querySelectorAll<SVGElement>("[data-play]")].map(({ dataset }) => dataset.kind);
-const looking = () => document.querySelectorAll("[data-look]").length;
+/** How many eyes look elsewhere, or are not wide open. */
+const looking = () => document.querySelectorAll(LOOKING).length;
+const LOOKING = '.look[style*="--"], .blink[style*="scale"]';
 
 async function start() {
   render(<Bots />);
@@ -130,7 +137,7 @@ test("keeps still what is not in the list", async () => {
   for (let at = 0; at < 60; at++) {
     await passes(1);
     looked += looking();
-    for (const { dataset } of others()) expect(dataset).not.toHaveProperty("look");
+    for (const svg of others()) expect(svg.querySelector(LOOKING)).toBeNull();
   }
   expect(looked).toBeGreaterThan(5);
 

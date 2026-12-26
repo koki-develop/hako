@@ -1,6 +1,9 @@
 // When the marks of the Bots in the list move, without React, as a list that is drawn again
 // for each blink would cost far more than the blink. How they move is in `marks.css`.
 //
+// A blink and a look elsewhere are a few pictures, as in a drawn film. Those of all Bots change
+// at the same moments, `PICTURE` apart: each time costs about the same, however many change.
+//
 // Each Bot blinks and looks elsewhere in its own time. What its box does as a whole comes
 // once it is done with an answer that the user does not see, and says that alone.
 
@@ -26,12 +29,9 @@ const READIES = 400;
 const PAUSE = 1000;
 // Two that would blink at once would look like one thing.
 const APART = 150;
-// Half shut, shut to a line, and open again in two steps. Nothing is drawn in between.
-const SHUT = {
-  transform: ["scaleY(0.5)", "scaleY(0.16)", "scaleY(0.35)", "scaleY(0.75)", "none"],
-  easing: "step-end",
-};
-const BLINK = 250;
+const PICTURE = 62.5;
+// How far the eyes are open: half shut, shut to a line, and open again.
+const BLINK = [0.5, 0.16, 0.35, 0.75, 1];
 
 type Bot = {
   // None while its row is drawn anew, as when the user renames it.
@@ -39,7 +39,13 @@ type Bot = {
   mark: number | null;
   blinksAt: number;
   looksAt: number;
-  isAway: boolean;
+  // Which of the two places in `marks.css` it looks at, if not ahead.
+  looks: "a" | "b" | null;
+  // How far it has turned to each.
+  turned: { a: number; b: number };
+  // The pictures that are still to come.
+  blink: number[];
+  turn: { a: number; b: number }[];
 };
 
 export type Lively = ReturnType<typeof makeLively>;
@@ -53,6 +59,7 @@ export function makeLively() {
   // When the next one may get ready.
   let nextAt = 0;
   let blinkedAt = -APART;
+  let drawnAt = -PICTURE;
   let heldUntil = 0;
   let isOn = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -65,37 +72,61 @@ export function makeLively() {
   function begin(bot: Bot) {
     bot.blinksAt = now() + between(0, BLINKS);
     bot.looksAt = now() + between(0, LOOKS);
-    bot.isAway = false;
   }
 
-  function blink({ svg }: Bot) {
-    const twice = Math.random() < TWICE;
-    for (const eyes of svg?.querySelectorAll(".blink") ?? []) {
-      eyes.animate(SHUT, BLINK);
-      if (twice) eyes.animate(SHUT, { duration: BLINK, delay: BLINK + 120 });
+  function open(bot: Bot, far: number) {
+    for (const eyes of bot.svg?.querySelectorAll<SVGElement>(".blink") ?? []) {
+      eyes.style.transform = far === 1 ? "" : `scaleY(${far})`;
     }
   }
 
-  function halt(svg: SVGElement | null) {
-    for (const is of svg?.getAnimations({ subtree: true }) ?? []) is.cancel();
+  function turn(bot: Bot, to: Bot["turned"]) {
+    bot.turned = to;
+    for (const eyes of bot.svg?.querySelectorAll<SVGElement>(".look") ?? []) {
+      for (const place of ["a", "b"] as const) {
+        if (to[place] === 0) eyes.style.removeProperty(`--${place}`);
+        else eyes.style.setProperty(`--${place}`, `${to[place]}`);
+      }
+    }
   }
 
-  function lookAhead(bot: Bot) {
-    bot.isAway = false;
-    if (bot.svg) delete bot.svg.dataset.look;
+  // As it is drawn.
+  function rest(bot: Bot) {
+    bot.blink = [];
+    bot.turn = [];
+    bot.looks = null;
+    open(bot, 1);
+    turn(bot, { a: 0, b: 0 });
+  }
+
+  function lookAt(bot: Bot, place: Bot["looks"]) {
+    if (bot.looks === place) return;
+    bot.looks = place;
+    const from = bot.turned;
+    const to = { a: place === "a" ? 1 : 0, b: place === "b" ? 1 : 0 };
+    bot.turn = [1 / 3, 2 / 3, 1].map((part) => ({
+      a: from.a + (to.a - from.a) * part,
+      b: from.b + (to.b - from.b) * part,
+    }));
+  }
+
+  // The next picture of what is under way.
+  function draw(bot: Bot) {
+    const far = bot.blink.shift();
+    if (far !== undefined) open(bot, far);
+    const to = bot.turn.shift();
+    if (to) turn(bot, to);
   }
 
   function look(bot: Bot, at: number) {
     if (at < heldUntil) {
       bot.looksAt = heldUntil + between(0, LOOKS);
-    } else if (bot.isAway && Math.random() >= AWAY_AGAIN) {
-      lookAhead(bot);
+    } else if (bot.looks && Math.random() >= AWAY_AGAIN) {
+      lookAt(bot, null);
       bot.looksAt = at + about(LOOKS);
     } else {
-      const to = bot.svg?.dataset.look;
-      const other = to === "a" ? "b" : "a";
-      if (bot.svg) bot.svg.dataset.look = to ? other : Math.random() < 0.5 ? "a" : "b";
-      bot.isAway = true;
+      const either = Math.random() < 0.5 ? "a" : "b";
+      lookAt(bot, bot.looks ? (bot.looks === "a" ? "b" : "a") : either);
       bot.looksAt = at + between(...AWAY);
     }
   }
@@ -120,14 +151,15 @@ export function makeLively() {
     const bot = bots.get(id)!;
     const mine = { id, svg: null as SVGElement | null };
     moving = mine;
-    lookAhead(bot);
+    lookAt(bot, null);
+    plan();
     await new Promise((ready) => setTimeout(ready, READIES));
     if (moving !== mine) return;
     const { svg } = bot;
     if (!svg) return done();
     mine.svg = svg;
-    // The second of two blinks can be under way, and would go before what is its own.
-    halt(svg);
+    // The second of two blinks can be under way.
+    rest(bot);
     svg.dataset.play = "";
     await Promise.allSettled(svg.getAnimations({ subtree: true }).map((is) => is.finished));
     if (moving === mine) done();
@@ -140,23 +172,28 @@ export function makeLively() {
   }
 
   function tick() {
-    const at = now();
+    const at = nearest(now());
+    drawnAt = at;
     for (const [id, bot] of bots) {
       if (id === moving?.id) continue;
       if (at >= bot.blinksAt) {
         if (at - blinkedAt < APART) {
           bot.blinksAt = at + between(0.15, 0.4);
         } else {
-          blink(bot);
-          blinkedAt = at;
+          bot.blink = Math.random() < TWICE ? [...BLINK, 1, ...BLINK] : [...BLINK];
+          // The last time, if it does so twice.
+          blinkedAt = at + (bot.blink.length - BLINK.length) * PICTURE;
           bot.blinksAt = at + about(BLINKS);
         }
       }
       if (at >= bot.looksAt) look(bot, at);
     }
+    for (const bot of bots.values()) draw(bot);
     if (!moving && turns.length > 0 && at >= nextAt) void move();
     plan();
   }
+
+  const nearest = (time: number) => Math.round(time / PICTURE) * PICTURE;
 
   // One timer for all, for what comes next.
   function plan() {
@@ -166,14 +203,28 @@ export function makeLively() {
       id === moving?.id ? [] : [bot.blinksAt, bot.looksAt],
     );
     if (!moving && turns.length > 0) next.push(nextAt);
-    if (next.length > 0) timer = setTimeout(tick, Math.max(0, Math.min(...next) - now()));
+    if ([...bots.values()].some(({ blink, turn }) => blink.length + turn.length > 0)) next.push(0);
+    if (next.length === 0) return;
+    // Not twice at the same moment.
+    const soonest = Math.max(Math.min(...next), drawnAt + PICTURE);
+    const at = Math.ceil(soonest / PICTURE) * PICTURE;
+    timer = setTimeout(tick, Math.max(0, at - now()));
   }
 
   return {
     // The mark of a Bot is in the page, until what this gives back is called.
     draws(id: string, svg: SVGElement) {
       const known = bots.get(id);
-      const bot = known ?? { svg, mark: null, blinksAt: 0, looksAt: 0, isAway: false };
+      const bot = known ?? {
+        svg,
+        mark: null,
+        blinksAt: 0,
+        looksAt: 0,
+        looks: null,
+        turned: { a: 0, b: 0 },
+        blink: [],
+        turn: [],
+      };
       bot.svg = svg;
       if (!known) {
         begin(bot);
@@ -182,8 +233,8 @@ export function makeLively() {
       plan();
       return () => {
         if (bot.svg === svg) {
+          rest(bot);
           bot.svg = null;
-          bot.isAway = false;
         }
         if (moving?.svg === svg) done();
       };
@@ -214,7 +265,8 @@ export function makeLively() {
       heldUntil = now() + HELD;
       turns = [];
       if (moving && !moving.svg) done();
-      for (const bot of bots.values()) lookAhead(bot);
+      for (const bot of bots.values()) lookAt(bot, null);
+      plan();
     },
     start() {
       if (isOn) return;
@@ -230,10 +282,7 @@ export function makeLively() {
       turns = [];
       if (moving?.svg) delete moving.svg.dataset.play;
       moving = null;
-      for (const bot of bots.values()) {
-        lookAhead(bot);
-        halt(bot.svg);
-      }
+      for (const bot of bots.values()) rest(bot);
     },
   };
 }
