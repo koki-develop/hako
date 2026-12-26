@@ -205,7 +205,16 @@ pub fn tool(name: &str, call: &Block) -> Tool {
             Tool::Memory { path }
         }
         Some(tool) => tool,
-        None => Tool::Other { name: name.into() },
+        None => Tool::Other { name: title(name) },
+    }
+}
+
+/// What a tool is called. One of an MCP server is `mcp__<server>__<tool>` for Claude Code.
+pub fn title(name: &str) -> String {
+    let of_server = name.strip_prefix("mcp__");
+    match of_server.and_then(|name| name.split_once("__")) {
+        Some((server, tool)) => format!("{server}: {tool}"),
+        None => name.into(),
     }
 }
 

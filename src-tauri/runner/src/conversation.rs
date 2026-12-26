@@ -305,7 +305,7 @@ impl Conversation {
         let event = Event::Output { line };
         let numbered = match &says {
             Some(Says::Writes(by)) => self.kept.add_piece(event, by.clone()),
-            Some(Says::Wrote(by)) => {
+            Some(Says::Wrote(by, _)) => {
                 self.kept.drop_pieces(by.as_deref());
                 self.kept.add(event)
             }

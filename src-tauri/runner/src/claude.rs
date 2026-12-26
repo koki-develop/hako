@@ -185,7 +185,7 @@ pub enum Says {
     /// A piece of what it is writing, and then the whole of that. With each is the
     /// tool that has an agent of its own, when that writes it.
     Writes(Option<String>),
-    Wrote(Option<String>),
+    Wrote(Option<String>, Wrote),
     /// How an answer ended.
     Answered(Answered),
     /// It got to what was said with this ID, or dropped it. It also says that it
@@ -208,6 +208,16 @@ pub enum Says {
     /// The answer to [`runs_question`] with this number, or that something was set,
     /// which is for the runner alone too.
     Runs(u64, Option<Runs>),
+}
+
+/// The words in a line of what it wrote. An answer comes in several, and all of them have
+/// its ID.
+#[derive(Debug, Default, PartialEq)]
+pub struct Wrote {
+    pub answer: Option<String>,
+    pub text: String,
+    /// Whether it ends with a part that Hako does not know ([`is_known`]).
+    pub unknown: bool,
 }
 
 /// What it runs with, and what the settings say of that.
@@ -409,6 +419,73 @@ fn read<'a, T: Deserialize<'a>>(line: &'a str) -> Option<T> {
     serde_json::from_str(line).ok()
 }
 
+#[derive(Deserialize)]
+struct Answering {
+    message: OneAnswer,
+}
+
+#[derive(Deserialize)]
+struct OneAnswer {
+    #[serde(default)]
+    id: Option<String>,
+    content: Vec<Part>,
+}
+
+#[derive(Deserialize)]
+struct Part {
+    r#type: String,
+    #[serde(default)]
+    text: Option<String>,
+}
+
+/// Whether Hako knows this part of an answer: all there are in the types of the API
+/// (`BetaContentBlock` of `@anthropic-ai/sdk`). It shows the first two. The others are what
+/// Claude thinks, or are for tools that run at Anthropic, where the answer goes on with
+/// what came of them.
+pub fn is_known(part: &str) -> bool {
+    matches!(
+        part,
+        "text"
+            | "tool_use"
+            | "thinking"
+            | "redacted_thinking"
+            | "server_tool_use"
+            | "web_search_tool_result"
+            | "web_fetch_tool_result"
+            | "advisor_tool_result"
+            | "code_execution_tool_result"
+            | "bash_code_execution_tool_result"
+            | "text_editor_code_execution_tool_result"
+            | "tool_search_tool_result"
+            | "mcp_tool_use"
+            | "mcp_tool_result"
+            | "mcp_tool_listing"
+            | "container_upload"
+            | "compaction"
+            | "fallback"
+    )
+}
+
+/// The words in what it wrote. None of them when it is not as expected.
+fn wrote(line: &str) -> Wrote {
+    let Some(Answering { message }) = read(&mend(line)) else {
+        return Wrote::default();
+    };
+    let unknown = message
+        .content
+        .last()
+        .is_some_and(|part| !is_known(&part.r#type));
+    let texts = message
+        .content
+        .into_iter()
+        .filter(|part| part.r#type == "text");
+    Wrote {
+        answer: message.id,
+        text: texts.filter_map(|part| part.text).collect(),
+        unknown,
+    }
+}
+
 impl Ending {
     /// Nothing when it makes way for what the user said next.
     fn answered(self) -> Option<Answered> {
@@ -488,7 +565,7 @@ impl Says {
                 folder: is.cwd,
             }),
             ("stream_event", _) => read::<Written>(line).map(|is| Says::Writes(is.by)),
-            ("assistant", _) => read::<Written>(line).map(|is| Says::Wrote(is.by)),
+            ("assistant", _) => read::<Written>(line).map(|is| Says::Wrote(is.by, wrote(line))),
             ("result", _) => read::<Ending>(&mend(line))
                 .and_then(Ending::answered)
                 .map(Says::Answered),

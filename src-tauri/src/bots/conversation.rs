@@ -1,13 +1,14 @@
 //! What the window shows of a conversation with Claude Code: a list of items,
 //! made from the lines of Claude Code. The same items come of the lines it says
 //! while it works and of the ones it keeps, so that a conversation looks the
-//! same after Hako was opened again. Nothing of a line that Hako does not know
-//! or does not show gets out of here. No Tauri types.
+//! same after Hako was opened again. Of what Hako does not know, only what Claude
+//! said gets out of here (`unknown.rs`). No Tauri types.
 
 pub mod diff;
 mod line;
 pub mod question;
 mod tool;
+mod unknown;
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -16,6 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 use super::markdown;
 use super::picture::{About, Line as Where, Place};
@@ -23,7 +25,8 @@ use super::said::{self, Image, Part};
 use super::trouble::Trouble;
 use hako_runner::reports::{self, How};
 use line::{
-    Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Origin, Status, When,
+    Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Origin, Status, Unreadable,
+    When,
 };
 pub use tool::{Hunk, Outcome, Output, PlanReply, Tool};
 
@@ -62,6 +65,9 @@ pub enum What {
         text: String,
         reply: Option<PlanReply>,
     },
+    /// Claude said something in a form that Hako does not know, which is there to be
+    /// opened ([`Conversation::output`]).
+    Unknown,
     /// What a command of Claude Code itself printed, such as `/context`.
     Printed { text: String },
     /// Claude Code made the conversation shorter for Claude, which knows a summary
@@ -102,7 +108,7 @@ impl What {
     fn is_words(&self) -> bool {
         matches!(
             self,
-            What::Answer { .. } | What::Printed { .. } | What::Trouble(_)
+            What::Answer { .. } | What::Unknown | What::Printed { .. } | What::Trouble(_)
         )
     }
 
@@ -316,11 +322,21 @@ impl Conversation {
 
     /// The last thing that was said to the user, in one line. Not what went wrong.
     pub fn last_words(&self) -> String {
-        let last = self.items.iter().rev().find_map(|item| match &item.what {
-            What::Answer { text, .. } | What::Printed { text } => Some(text),
-            _ => None,
-        });
-        last.map(|text| markdown::line(text)).unwrap_or_default()
+        let mut unknown = false;
+        for item in self.items.iter().rev() {
+            match &item.what {
+                What::Answer { text, .. } | What::Printed { text } => return markdown::line(text),
+                What::Unknown => unknown = true,
+                // All of the answer is in a form that Hako does not know.
+                What::Said { .. } | What::Told { .. } if unknown => break,
+                _ => {}
+            }
+        }
+        if unknown {
+            unknown::SHORT.into()
+        } else {
+            String::new()
+        }
     }
 
     /// The first line of the last thing that was said to the user, also of what came in
@@ -328,12 +344,18 @@ impl Conversation {
     /// of them is text.
     pub fn last_line(&self, among: usize) -> String {
         let last = self.items.iter().rev().filter(|item| item.what.is_words());
+        let mut unknown = "";
         let mut lines = last.take(among).map(|item| match &item.what {
             What::Answer { text, .. } | What::Printed { text } => markdown::first_line(text),
             What::Trouble(trouble) => trouble.short.into(),
+            What::Unknown => {
+                unknown = unknown::SHORT;
+                String::new()
+            }
             _ => String::new(),
         });
-        lines.find(|line| !line.is_empty()).unwrap_or_default()
+        let line = lines.find(|line| !line.is_empty());
+        line.unwrap_or_else(|| unknown.into())
     }
 
     /// What came in the place of an answer, when that is the last thing there is, besides
@@ -520,7 +542,12 @@ impl Conversation {
                     _,
                 )
                 | ("system", Some("local_command")) => {
-                    self.read(&kind.r#type, serde_json::from_str(text)?, &mut changes);
+                    let read = serde_json::from_str(text)
+                        .and_then(|line| self.read(&kind.r#type, line, &mut changes));
+                    if read.is_err() && kind.r#type == "assistant" {
+                        self.unreadable(serde_json::from_str(text)?, &mut changes);
+                    }
+                    read?;
                 }
                 ("system", Some("status")) => {
                     let status: Status = serde_json::from_str(text)?;
@@ -563,17 +590,22 @@ impl Conversation {
         }
     }
 
-    fn read(&mut self, kind: &str, mut line: Line, changes: &mut Vec<Change>) {
+    fn read(
+        &mut self,
+        kind: &str,
+        mut line: Line,
+        changes: &mut Vec<Change>,
+    ) -> serde_json::Result<()> {
         if line.sidechain || line.parent_tool_use_id.is_some() {
-            return;
+            return Ok(());
         }
         for id in line.retracted.iter().chain(&line.supersedes) {
             self.remove(id, changes);
         }
         self.says_that_it_pays(kind, &line, changes);
         match (kind, line.message.take()) {
-            ("user", Some(message)) => self.user(&line, message, changes),
-            ("assistant", Some(message)) => self.assistant(line, message, changes),
+            ("user", Some(message)) => self.user(&line, message.content()?, changes),
+            ("assistant", Some(message)) => self.assistant(line, &message, changes)?,
             ("stream_event", _) => self.piece(line, changes),
             ("system", _) => {
                 let text = line.content.as_ref().map(Content::text).unwrap_or_default();
@@ -602,7 +634,9 @@ impl Conversation {
                 }
             }
             ("attachment", _) => {
-                let Some(said) = line.attachment else { return };
+                let Some(said) = line.attachment else {
+                    return Ok(());
+                };
                 if said.r#type == "queued_command"
                     && said.mode.as_deref() == Some("prompt")
                     && let Some(prompt) = said.prompt
@@ -612,20 +646,20 @@ impl Conversation {
                         if let Some(id) = id {
                             self.hear(&id, line.timestamp, &prompt.text(), changes);
                         }
-                        return;
+                        return Ok(());
                     } else if said.origin.is_none_or(|origin| origin.kind == "human") {
                         let images = self.images(line.uuid.as_ref(), &prompt);
                         let parts = parts(&prompt.text(), images);
                         What::Said { parts }
                     } else {
-                        return;
+                        return Ok(());
                     };
                     self.add(id, line.timestamp, what, changes);
                 }
             }
             ("queue-operation", _) => {
                 let Some(text) = line.content.map(|content| content.text()) else {
-                    return;
+                    return Ok(());
                 };
                 match line.operation.as_deref() {
                     Some("enqueue") => self.waited.push(text),
@@ -636,10 +670,11 @@ impl Conversation {
             }
             _ => {}
         }
+        Ok(())
     }
 
-    fn user(&mut self, line: &Line, message: Message, changes: &mut Vec<Change>) {
-        if let Content::Blocks(blocks) = &message.content {
+    fn user(&mut self, line: &Line, content: Content, changes: &mut Vec<Change>) {
+        if let Content::Blocks(blocks) = &content {
             let mut results = blocks
                 .iter()
                 .filter(|block| block.r#type == "tool_result")
@@ -655,18 +690,18 @@ impl Conversation {
         if line.companion
             && let Some(skill) = self.skill.take()
         {
-            let images = self.images(line.uuid.as_ref(), &message.content);
+            let images = self.images(line.uuid.as_ref(), &content);
             self.fill(&skill, images, changes);
         }
         // Or it is the summary.
         if (line.meta || line.summary)
             && let Some(compaction) = self.compaction.take()
         {
-            self.compacted(line, &compaction, &message.content.text(), changes);
+            self.compacted(line, &compaction, &content.text(), changes);
             return;
         }
         if is_of_no_person(line.origin.as_ref()) {
-            self.told(line, &message.content.text(), changes);
+            self.told(line, &content.text(), changes);
             return;
         }
         // Whatever Claude Code says to Claude is a `user` too.
@@ -683,12 +718,12 @@ impl Conversation {
         // What the user says has an origin, and what Claude Code says as the user
         // has none.
         if line.origin.is_none() {
-            let text = message.content.text();
+            let text = content.text();
             if INTERRUPTED.contains(&text.as_str()) || text.starts_with("<local-command-std") {
                 return;
             }
         }
-        self.said(line, message.content, changes);
+        self.said(line, content, changes);
     }
 
     /// Texts that waited together are kept as one, as the ones of the user are.
@@ -818,9 +853,14 @@ impl Conversation {
         }
     }
 
-    fn assistant(&mut self, line: Line, message: Message, changes: &mut Vec<Change>) {
+    fn assistant(
+        &mut self,
+        line: Line,
+        message: &Message,
+        changes: &mut Vec<Change>,
+    ) -> serde_json::Result<()> {
         if message.model.as_deref() == Some("<synthetic>") {
-            let text = message.content.text();
+            let text = message.content()?.text();
             if line.is_api_error_message {
                 self.give_up_writing(changes);
                 let why = line.error_params.and_then(|params| params.compaction_error);
@@ -838,15 +878,18 @@ impl Conversation {
                 }
             }
             // Any other is there for Claude alone.
-            return;
+            return Ok(());
         }
-        let Content::Blocks(blocks) = message.content else {
-            return;
-        };
-        for block in blocks {
+        for part in message.parts()? {
             let at = line.timestamp.clone();
-            match block.r#type.as_str() {
-                "text" => {
+            let kind = serde_json::from_str(part.get()).map(|kind: Kind| kind.r#type);
+            let kind = kind.unwrap_or_default();
+            if hako_runner::is_known(&kind) && !["text", "tool_use"].contains(&kind.as_str()) {
+                continue;
+            }
+            let block: Option<Block> = serde_json::from_str(part.get()).ok();
+            match (kind.as_str(), block) {
+                ("text", Some(block)) => {
                     self.give_up_writing(changes);
                     let text = block.text.unwrap_or_default().0;
                     // Claude Code keeps it, and does not say it.
@@ -859,7 +902,7 @@ impl Conversation {
                     };
                     self.add(line.uuid.clone(), at, what, changes);
                 }
-                "tool_use" => {
+                ("tool_use", Some(block)) => {
                     self.give_up_writing(changes);
                     let name = block.name.as_deref().unwrap_or_default();
                     if let (Some(call), Some(id)) = (tool::of_hako(name, &block), &block.id) {
@@ -887,9 +930,49 @@ impl Conversation {
                     }
                     self.add(block.id, at, what, changes);
                 }
-                _ => {}
+                _ => self.unknown(line.uuid.clone(), at, &part, changes),
             }
         }
+        Ok(())
+    }
+
+    /// Claude said something, and no more than that is known.
+    fn unreadable(&mut self, line: Unreadable, changes: &mut Vec<Change>) {
+        if let Some(message) = line.message
+            && !line.sidechain
+            && line.parent_tool_use_id.is_none()
+        {
+            self.unknown(line.uuid, line.timestamp, &message, changes);
+        }
+    }
+
+    fn unknown(
+        &mut self,
+        id: Option<String>,
+        at: Option<String>,
+        raw: &RawValue,
+        changes: &mut Vec<Change>,
+    ) {
+        self.give_up_writing(changes);
+        let Some(id) = id.filter(|id| !self.ids.contains(id)) else {
+            return;
+        };
+        let text = unknown::shown(raw);
+        // Claude Code asks for an answer once more when there was nothing else in it, and
+        // what comes then is mostly the same again.
+        if let Some(Item {
+            id: last,
+            what: What::Unknown,
+            ..
+        }) = self.items.last()
+            && let Some(Output::Text(before)) = self.outputs.get_mut(last)
+        {
+            *before = unknown::joined(before, &text);
+            self.ids.insert(id);
+            return;
+        }
+        self.outputs.insert(id.clone(), Output::Text(text));
+        self.add(Some(id), at, What::Unknown, changes);
     }
 
     /// Takes in a piece of the answer that is on its way.
@@ -1307,7 +1390,8 @@ fn images(parts: &[Part]) -> Vec<Image> {
 pub fn image_in(line: &[u8], before: usize) -> Option<String> {
     let line: Line = serde_json::from_slice(line).ok()?;
     let prompt = line.attachment.and_then(|said| said.prompt);
-    let content = line.message.map(|message| message.content).or(prompt)?;
+    let said = line.message.and_then(|message| message.content().ok());
+    let content = said.or(prompt)?;
     content.images().nth(before)
 }
 
@@ -1320,6 +1404,7 @@ fn between<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     mod bots;
+    mod unknown;
     mod workers;
 
     use super::super::picture::Pictures;
@@ -1422,6 +1507,7 @@ mod tests {
                 What::Printed { text } => {
                     format!("printed {}", text.lines().next().unwrap_or_default())
                 }
+                What::Unknown => "?".into(),
                 What::Compacted { took } => format!("compacted {took:?}"),
                 What::Cleared => "---".into(),
                 What::Trouble(trouble) => {
