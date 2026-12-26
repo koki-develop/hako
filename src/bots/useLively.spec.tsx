@@ -146,6 +146,7 @@ test("keeps still the small mark over the conversation with a worker", async () 
     compacting: null,
     state: { type: "idle" } as const,
     queue: [],
+    held: null,
     runs: { chosen: { model: null, effort: null }, now: null, models: [] },
     asking: [],
     known: [],

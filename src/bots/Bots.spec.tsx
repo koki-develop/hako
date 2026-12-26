@@ -173,6 +173,7 @@ function tell(bot: string, type: "opened", items: Item[]) {
       compacting: null,
       state: states[bot] ?? { type: "idle" },
       queue: [],
+      held: null,
       runs: begins,
       asking: [],
       known: [],
@@ -487,6 +488,19 @@ test("a press beside the text gives the box the keyboard", async () => {
   document.querySelector<HTMLElement>(".conversation")!.focus();
   fireEvent.mouseDown(screen.getByText("送信待ち"));
   expect(document.activeElement).toBe(box());
+});
+
+test("says above the box why a hook held back what is in it again", async () => {
+  await start();
+  const says = () => document.querySelector(".composer [role=status]")?.textContent;
+  expect(says()).toBe("");
+  await act(async () => news.onmessage({ bot: "a", type: "held", value: ["だめ", "ほか"] }));
+  await returns("a", 1, "一");
+  expect(says()).toBe("Claude Code の hook がメッセージをブロックしました。だめほか");
+  // The reasons can be selected, which a press does.
+  expect(fireEvent.mouseDown(screen.getByText("ほか"))).toBe(true);
+  await act(async () => news.onmessage({ bot: "a", type: "held", value: null }));
+  expect(says()).toBe("");
 });
 
 test("a press on empty space leaves the keyboard where the user writes", async () => {

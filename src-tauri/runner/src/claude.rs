@@ -13,6 +13,7 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::hooks::Notice;
 use crate::mcp;
 use crate::messages::{INITIALIZED, Session, Start, Unread};
 
@@ -188,10 +189,16 @@ pub enum Says {
     Wrote(Option<String>, Wrote),
     /// How an answer ended.
     Answered(Answered),
+    /// An answer ended early, as it makes way for what the user said next.
+    MakesWay,
     /// It got to what was said with this ID, or dropped it. It also says that it
     /// dropped what it got to, when that was not answered to the end.
     Began(String),
     Dropped(String),
+    /// It is done with what was said with this ID.
+    Done(String),
+    /// A hook of the user held something back ([`crate::hooks`]).
+    Hook(Notice),
     /// Whether commands that it left running still do.
     Background(bool),
     /// It waits for an answer to the question with this ID, in words for the
@@ -290,9 +297,11 @@ pub enum Answered {
     Refused(String),
     /// The user stopped it.
     Stopped,
+    /// A hook of the user stopped it, in the middle of what it did.
+    Halted,
     /// It is not one of the model: what a command of Claude Code says, or a hook
-    /// of the user that did not let it get to the model.
-    Not(String),
+    /// of the user that did not let it get to the model. With the IDs of what was said.
+    Not(String, Vec<String>),
 }
 
 #[derive(Deserialize)]
@@ -337,6 +346,68 @@ struct Ending {
     api_error: Option<String>,
     #[serde(default)]
     api_error_status: Option<u16>,
+    /// What was said that it is the end of.
+    #[serde(rename = "user_message_uuids", default)]
+    said: Vec<String>,
+}
+
+/// What a hook held back. The documentation does not have it, the types of the Agent SDK
+/// do.
+#[derive(Deserialize)]
+struct Held {
+    uuid: String,
+    #[serde(default)]
+    written_at: Option<String>,
+    content: String,
+    #[serde(rename = "prompt_hook_notice")]
+    notice: Place,
+    /// Not of a command that the user typed.
+    #[serde(rename = "prompt_submit_outcome", default)]
+    outcome: Option<Outcome>,
+}
+
+/// Where the reason is in the content, in UTF-16. It ends with that when nothing is after
+/// it.
+#[derive(Deserialize)]
+struct Place {
+    reason_at: usize,
+    #[serde(default)]
+    reason_end: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct Outcome {
+    prompt_kept: bool,
+    #[serde(default)]
+    reason: String,
+}
+
+impl Held {
+    fn notice(self) -> Notice {
+        let Place {
+            reason_at: at,
+            reason_end: end,
+        } = self.notice;
+        let kept = self.outcome.as_ref().is_some_and(|is| is.prompt_kept);
+        // It begins with the command of the hook there, and has none here.
+        let why = self.outcome.map_or_else(
+            || {
+                let units = self.content.encode_utf16().skip(at);
+                let units: Vec<_> = units
+                    .take(end.map_or(usize::MAX, |end| end.saturating_sub(at)))
+                    .collect();
+                String::from_utf16_lossy(&units)
+            },
+            |outcome| outcome.reason,
+        );
+        let why = why.trim();
+        Notice {
+            id: self.uuid,
+            at: self.written_at,
+            kept,
+            why: (!why.is_empty()).then(|| why.into()),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -501,21 +572,29 @@ fn wrote(line: &str) -> Wrote {
 }
 
 impl Ending {
-    /// Nothing when it makes way for what the user said next.
-    fn answered(self) -> Option<Answered> {
-        if self
-            .terminal_reason
-            .is_some_and(|why| why.starts_with("aborted"))
-        {
-            return (self.queued_turn_count == 0).then_some(Answered::Stopped);
+    fn is_aborted(&self) -> bool {
+        let why = self.terminal_reason.as_ref();
+        why.is_some_and(|why| why.starts_with("aborted"))
+    }
+
+    fn makes_way(&self) -> bool {
+        self.is_aborted() && self.queued_turn_count > 0
+    }
+
+    fn answered(self) -> Answered {
+        if self.is_aborted() {
+            return Answered::Stopped;
+        }
+        if self.terminal_reason.as_deref() == Some("hook_stopped") {
+            return Answered::Halted;
         }
         let text = if self.result.is_empty() {
             self.errors.join("\n")
         } else {
             self.result
         };
-        Some(if self.num_turns == 0 {
-            Answered::Not(text)
+        if self.num_turns == 0 {
+            Answered::Not(text, self.said)
         } else if !self.is_error {
             Answered::Done(text)
         } else if matches!(self.api_error_status, Some(401..=403 | 429))
@@ -530,7 +609,7 @@ impl Ending {
             Answered::Empty(text)
         } else {
             Answered::Failed(text)
-        })
+        }
     }
 }
 
@@ -583,11 +662,15 @@ impl Says {
             }),
             ("stream_event", _) => read::<Written>(line).map(|is| Says::Writes(is.by)),
             ("assistant", _) => read::<Written>(line).map(|is| Says::Wrote(is.by, wrote(line))),
-            ("result", _) => read::<Ending>(&mend(line))
-                .and_then(Ending::answered)
-                .map(Says::Answered),
+            ("result", _) => read::<Ending>(&mend(line)).map(|is| match is.makes_way() {
+                true => Says::MakesWay,
+                false => Says::Answered(is.answered()),
+            }),
             ("system", Some("background_tasks_changed")) => {
                 read::<Tasks>(line).map(|are| Says::Background(!are.tasks.is_empty()))
+            }
+            ("system", Some("informational")) => {
+                read::<Held>(&mend(line)).map(|held| Says::Hook(held.notice()))
             }
             ("user", _) => read::<Replayed>(line)
                 .filter(|said| said.is_replay)
@@ -598,6 +681,7 @@ impl Says {
                 read::<Lifecycle>(line).and_then(|is| match is.state.as_str() {
                     "started" => Some(Says::Began(is.command_uuid)),
                     "cancelled" => Some(Says::Dropped(is.command_uuid)),
+                    "completed" => Some(Says::Done(is.command_uuid)),
                     _ => None,
                 })
             }

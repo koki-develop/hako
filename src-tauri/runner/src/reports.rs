@@ -18,6 +18,8 @@ pub const REFUSED: &str = "usage limit or signed out";
 pub const STOPPED: &str = "stopped by the user";
 /// Of something it asked for. It does nothing until it is told what else to do.
 pub const NOT_ALLOWED: &str = "not allowed by the user";
+/// At any time since the last report. It can have done some of its work, also after that.
+pub const HALTED: &str = "stopped by a hook of the user";
 
 /// What is before why a Claude Code ended that nobody stopped. A worker is cut off too
 /// when Hako is closed, and nothing else tells the two apart.
@@ -42,7 +44,7 @@ pub struct Report {
 pub enum How {
     Done,
     Failed,
-    /// The user did not allow what it asked for.
+    /// The user did not allow what it asked for, or a hook of theirs stopped it.
     NotAllowed,
 }
 
@@ -136,7 +138,7 @@ fn how(state: &str, text: &str) -> Option<How> {
         FAILED | NOT_STARTED => Some(How::Failed),
         // It can have answered something before that.
         CUT_OFF if text.lines().any(|line| line.starts_with(BY_ITSELF)) => Some(How::Failed),
-        NOT_ALLOWED => Some(How::NotAllowed),
+        NOT_ALLOWED | HALTED => Some(How::NotAllowed),
         // The user did it, or sees it elsewhere.
         _ => None,
     }
@@ -283,6 +285,7 @@ mod tests {
             (FAILED, "a", Some(How::Failed)),
             (NOT_STARTED, "a", Some(How::Failed)),
             (NOT_ALLOWED, "a", Some(How::NotAllowed)),
+            (HALTED, "a", Some(How::NotAllowed)),
             (CUT_OFF, &ended, Some(How::Failed)),
             (CUT_OFF, &after, Some(How::Failed)),
             // Hako was closed.

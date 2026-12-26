@@ -26,8 +26,8 @@ use super::said::{self, Image, Part};
 use super::trouble::Trouble;
 use hako_runner::reports::{self, How};
 use line::{
-    Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Origin, Status, Unreadable,
-    When,
+    Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Origin, Status, Text,
+    Unreadable, When,
 };
 pub use tool::{Hunk, Outcome, Output, PlanReply, Tool};
 
@@ -178,6 +178,16 @@ pub enum Reply {
     Skipped,
 }
 
+/// What a hook of the user kept from Claude that is not theirs.
+#[derive(Clone, Debug)]
+pub struct Held {
+    pub id: String,
+    pub at: Option<String>,
+    pub whys: Vec<String>,
+    /// What a Bot said to its worker, by its ID.
+    pub told: Vec<(String, String)>,
+}
+
 /// What a line changes in what is shown.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
@@ -242,6 +252,9 @@ pub struct Conversation {
     waited: Vec<String>,
     /// The IDs of what the user said in Hako, until Claude Code says it too.
     sent: HashSet<String>,
+    /// Why hooks of the user stopped the answer that is read, as it is kept, with the ID and
+    /// the time of the first. Tools that ran together can each have one.
+    halts: Option<(String, Option<String>, Vec<String>)>,
     /// Whether it is the one of a worker, and shows what the Bot says there. The one of a
     /// Bot shows what it is told of its workers.
     of_worker: bool,
@@ -304,6 +317,7 @@ impl Conversation {
                 line.clear();
             }
         }
+        conversation.halts(&mut Vec::new());
         conversation.waited.clear();
         conversation.line = None;
         Ok(conversation)
@@ -531,6 +545,68 @@ impl Conversation {
         self.insert(Some(id), at, what, before, changes);
     }
 
+    /// A hook of the user kept something from Claude that does not go back to the box, which
+    /// says so where it happened: what a Bot said to its worker, or that a command is done.
+    /// Claude Code keeps none of it with whom it was from, so it is said again each time that
+    /// the conversation is read, until Hako Bots ends.
+    pub fn hold(&mut self, held: &Held) -> Vec<Change> {
+        let mut changes = Vec::new();
+        let is_later = |item: &Item| held.at.is_some() && item.at > held.at;
+        let later = self.items.iter().position(is_later);
+        let before = later.map(|at| self.items[at].id.clone());
+        for (id, text) in &held.told {
+            let (id, at) = (Some(id.clone()), held.at.clone());
+            let what = What::Told { text: text.clone() };
+            self.insert(id, at, what, before.clone(), &mut changes);
+        }
+        let what = What::Trouble(Trouble::blocked(&held.whys));
+        let id = Some(held.id.clone());
+        self.insert(id, held.at.clone(), what, before, &mut changes);
+        changes
+    }
+
+    /// A hook of the user stopped Claude, with this notice.
+    pub fn halt(&mut self, id: String, at: Option<String>, whys: &[String]) -> Vec<Change> {
+        let mut changes = Vec::new();
+        self.halted(id, at, whys, &mut changes);
+        changes
+    }
+
+    fn halted(
+        &mut self,
+        id: String,
+        at: Option<String>,
+        whys: &[String],
+        changes: &mut Vec<Change>,
+    ) {
+        let what = What::Trouble(Trouble::halted(whys));
+        self.add(Some(id), at, what, changes);
+    }
+
+    /// The answer ended that hooks stopped.
+    fn halts(&mut self, changes: &mut Vec<Change>) {
+        if let Some((id, at, whys)) = self.halts.take() {
+            self.halted(id, at, &whys, changes);
+        }
+    }
+
+    /// The last that says that a hook stopped Claude, for one that does not have it yet:
+    /// Claude Code gives no reason in what it says, and only keeps it.
+    pub fn last_halt(&self, of: &Conversation) -> Option<Item> {
+        let is_halt = |item: &&Item| match &item.what {
+            What::Trouble(trouble) => trouble.is_halt() && !of.ids.contains(&item.id),
+            _ => false,
+        };
+        self.items.iter().rev().find(is_halt).cloned()
+    }
+
+    /// Has an item that was read elsewhere.
+    pub fn have(&mut self, item: Item) -> Vec<Change> {
+        let mut changes = Vec::new();
+        self.add(Some(item.id), item.at, item.what, &mut changes);
+        changes
+    }
+
     /// What the user said with these IDs never gets to Claude.
     pub fn unsay(&mut self, ids: &[String]) -> Vec<Change> {
         let mut changes = Vec::new();
@@ -552,7 +628,7 @@ impl Conversation {
                     | "result",
                     _,
                 )
-                | ("system", Some("local_command")) => {
+                | ("system", Some("local_command" | "informational")) => {
                     let read = serde_json::from_str(text)
                         .and_then(|line| self.read(&kind.r#type, line, &mut changes));
                     if read.is_err() && kind.r#type == "assistant" {
@@ -618,6 +694,16 @@ impl Conversation {
             ("user", Some(message)) => self.user(&line, message.content()?, changes),
             ("assistant", Some(message)) => self.assistant(line, &message, changes)?,
             ("stream_event", _) => self.piece(line, changes),
+            // Not with a command that the user typed, which goes back to them.
+            ("system", _) if line.prevents => {
+                let text = line.content.as_ref().map(Content::text).unwrap_or_default();
+                if let Some(why) = text.strip_prefix(HALTED)
+                    && self.asked
+                    && let Some(id) = line.uuid
+                {
+                    self.halted(id, line.timestamp, &[why.into()], changes);
+                }
+            }
             ("system", _) => {
                 let text = line.content.as_ref().map(Content::text).unwrap_or_default();
                 if line.submitted.is_some() {
@@ -648,6 +734,19 @@ impl Conversation {
                 let Some(said) = line.attachment else {
                     return Ok(());
                 };
+                // What Claude had to say is there when it is one that runs at the end of it.
+                if said.r#type == "hook_stopped_continuation"
+                    && said.event.as_deref() != Some("Stop")
+                    && let (Some(id), Some(Text(why))) = (&line.uuid, &said.message)
+                {
+                    let new = || (id.clone(), line.timestamp.clone(), Vec::new());
+                    let (_, _, whys) = self.halts.get_or_insert_with(new);
+                    let why = why.trim().to_string();
+                    if !whys.contains(&why) {
+                        whys.push(why);
+                    }
+                    return Ok(());
+                }
                 if said.r#type == "queued_command"
                     && said.mode.as_deref() == Some("prompt")
                     && let Some(prompt) = said.prompt
@@ -698,6 +797,9 @@ impl Conversation {
             }
         }
         // Also what no person says, such as that a command is done that was left running.
+        if line.origin.is_some() {
+            self.halts(changes);
+        }
         self.asked |= line.origin.is_some();
         // The next thing that Claude Code says to Claude has the images of a skill.
         if line.companion
@@ -741,6 +843,10 @@ impl Conversation {
 
     /// Texts that waited together are kept as one, as the ones of the user are.
     fn told(&mut self, line: &Line, text: &str, changes: &mut Vec<Change>) {
+        // It tells Claude so as well.
+        if text.starts_with(HALTED) {
+            return;
+        }
         let text = text.strip_prefix(NOT_OF_USER).unwrap_or(text);
         let texts = find(text, line.merged.len() + 1, &self.waited);
         let ids = line.merged.iter().chain(&line.uuid);
@@ -1331,6 +1437,9 @@ const INTERRUPTED: [&str; 2] = [
     "[Request interrupted by user for tool use]",
 ];
 
+/// What is before the reason when a hook has Claude not answer to what was said.
+const HALTED: &str = "Operation stopped by hook: ";
+
 /// What Claude Code puts before what no person said, in what it keeps.
 const NOT_OF_USER: &str = "[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]\n";
 
@@ -1450,6 +1559,7 @@ fn between<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     mod bots;
+    mod hooks;
     mod unknown;
     mod workers;
 

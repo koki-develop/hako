@@ -33,7 +33,7 @@ pub struct Signs {
     /// is marked once one has waited for a day.
     pub writing: bool,
     /// Whether one of the AI features is at something: it works, waits for an answer of the
-    /// user, or Claude Code is got for it.
+    /// user, has something for them that is gone once Hako ends, or Claude Code is got for it.
     pub ai_busy: bool,
 }
 

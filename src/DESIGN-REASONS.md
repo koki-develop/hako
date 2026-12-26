@@ -12,24 +12,24 @@
 
 The parts there are, and what each is for. Take one of these before you make another:
 
-| To                                             | Take                                                                           |
-| ---------------------------------------------- | ------------------------------------------------------------------------------ |
-| end a group of parts with the act it is for    | the strong button (`--strong`), one to a group                                 |
-| do anything else                               | a grey button (`--fill`)                                                       |
-| go back, close, copy, add                      | an icon, with a surface only under the pointer                                 |
-| take away a row, or what a field holds         | the round × of `CrossButton.tsx`; in a row of the Bots `CrossMark`             |
-| find something in a long list                  | `SearchField.tsx`, at the end of the line of its heading                       |
-| write, press a key or choose a value           | a field: `--field-edge` and the shade of the page                              |
-| turn on or off                                 | the switch of macOS, which acts at once                                        |
-| choose one or some of a few that are all shown | the marks of `bots/Choices.tsx`                                                |
-| show which row or thing is chosen              | `--chosen` in a list, a ✓ in a menu, a dark line around a picture              |
-| show what is decided on, a command or a plan   | a grey surface with a faint line, below the question (`bots/Asking.tsx`)       |
-| ask before something is lost                   | `Question.tsx`                                                                 |
-| say what failed                                | one line in `--danger` where it happened; in a conversation `bots/Trouble.tsx` |
-| say in a conversation what is no failure       | the quiet line of a step (`bots/Line.tsx`), which opens what it is about       |
-| say that a list is empty                       | one quiet line in its place                                                    |
-| let something float                            | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                            |
-| say what is not seen yet                       | the blue dot (`--unread`)                                                      |
+| To                                             | Take                                                                                                                      |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| end a group of parts with the act it is for    | the strong button (`--strong`), one to a group                                                                            |
+| do anything else                               | a grey button (`--fill`)                                                                                                  |
+| go back, close, copy, add                      | an icon, with a surface only under the pointer                                                                            |
+| take away a row, or what a field holds         | the round × of `CrossButton.tsx`; in the Bots `CrossMark`                                                                 |
+| find something in a long list                  | `SearchField.tsx`, at the end of the line of its heading                                                                  |
+| write, press a key or choose a value           | a field: `--field-edge` and the shade of the page                                                                         |
+| turn on or off                                 | the switch of macOS, which acts at once                                                                                   |
+| choose one or some of a few that are all shown | the marks of `bots/Choices.tsx`                                                                                           |
+| show which row or thing is chosen              | `--chosen` in a list, a ✓ in a menu, a dark line around a picture                                                         |
+| show what is decided on, a command or a plan   | a grey surface with a faint line, below the question (`bots/Asking.tsx`)                                                  |
+| ask before something is lost                   | `Question.tsx`                                                                                                            |
+| say what failed                                | one line in `--danger` where it happened; in a conversation `bots/Trouble.tsx`, above the box to write in `bots/Held.tsx` |
+| say in a conversation what is no failure       | the quiet line of a step (`bots/Line.tsx`), which opens what it is about                                                  |
+| say that a list is empty                       | one quiet line in its place                                                                                               |
+| let something float                            | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                                                                       |
+| say what is not seen yet                       | the blue dot (`--unread`)                                                                                                 |
 
 Not decided, as nothing has needed it: a form or a field of several lines in the settings, and a dialog that is filled in. Whoever needs one shows it to the owner first, and adds it here.
 

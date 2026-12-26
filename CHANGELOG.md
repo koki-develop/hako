@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.26.0](https://github.com/koki-develop/hako/compare/v0.25.0...v0.26.0) (2026-12-26)
+
+
+### 新機能
+
+* Bot のコマンドに2行目以降があるとき「…」を表示 ([#348](https://github.com/koki-develop/hako/issues/348)) ([28a08d3](https://github.com/koki-develop/hako/commit/28a08d37055af7ef7e5db6b8cfa41e090b8acb31))
+* Bot の返答に表示できない部分があるときに知らせる ([#346](https://github.com/koki-develop/hako/issues/346)) ([18a92fa](https://github.com/koki-develop/hako/commit/18a92fa4208ede55c99c3897ef49db79c6fd620e))
+
 ## [0.25.0](https://github.com/koki-develop/hako/compare/v0.24.0...v0.25.0) (2026-12-26)
 
 
