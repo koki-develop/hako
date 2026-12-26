@@ -508,7 +508,10 @@ pub async fn keep_draft(
     }
     match draft {
         Some(draft) => drafts.insert(id, draft),
-        None => drafts.remove(&id),
+        None => {
+            talks.is_empty(&id);
+            drafts.remove(&id)
+        }
     };
     Ok(())
 }

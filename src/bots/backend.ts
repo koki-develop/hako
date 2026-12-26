@@ -235,6 +235,7 @@ export type News = { bot: string } &
           compacting: string | null;
           state: State;
           queue: Waiting[];
+          held: string[] | null;
           runs: Runs;
           asking: WorkerAsks[];
           known: Known[];
@@ -243,6 +244,8 @@ export type News = { bot: string } &
     | { type: "changed"; value: Change[] }
     | { type: "now"; value: State }
     | { type: "queue"; value: Waiting[] }
+    // Why hooks of the user held back what is in the box again, or that this is over.
+    | { type: "held"; value: string[] | null }
     | { type: "returned"; value: Returned }
     | { type: "runs"; value: Runs }
     // There may be something else to offer after a slash.

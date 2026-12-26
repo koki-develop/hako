@@ -103,6 +103,9 @@ pub struct Line {
     pub merged: Vec<String>,
     pub operation: Option<String>,
     pub attachment: Option<Attachment>,
+    /// Whether it is kept as why Claude did not go on.
+    #[serde(rename = "preventContinuation", default)]
+    pub prevents: bool,
 }
 
 impl Line {
@@ -213,6 +216,10 @@ pub struct Attachment {
     pub origin: Option<Origin>,
     #[serde(rename = "commandMode")]
     pub mode: Option<String>,
+    /// Why a hook stopped Claude, and what it was run for, such as `PostToolUse`.
+    pub message: Option<Text>,
+    #[serde(rename = "hookEvent")]
+    pub event: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

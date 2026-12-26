@@ -196,6 +196,7 @@ struct Hako {
     asking: Vec<WorkerAsks>,
     known: Vec<Known>,
     queue: Vec<Text>,
+    held: Option<Vec<String>>,
     returned: Vec<String>,
     runs: Runs,
 }
@@ -278,6 +279,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
         asking: Vec::new(),
         known: Vec::new(),
         queue: Vec::new(),
+        held: None,
         returned: Vec::new(),
         runs: Runs::default(),
     };
@@ -340,6 +342,7 @@ impl Hako {
             Told::Now(state) => self.state = state,
             Told::Changed(changes) => changes.into_iter().for_each(|change| self.take(change)),
             Told::Queue(queue) => self.queue = queue,
+            Told::Held(held) => self.held = held,
             Told::Runs(runs) => self.runs = runs,
             Told::Answered | Told::Commands | Told::GoTo | Told::Task(_) => {}
             Told::Returned(back) => self.returned.push(said::text(&back.parts)),
@@ -1357,6 +1360,159 @@ fn gives_back_what_a_hook_held_back_when_it_is_stopped() {
     let question = questions.lock().unwrap().last().unwrap().clone();
     assert!(question.contains("two") && question.contains("three"));
     assert_eq!(hako.returned, ["one"]);
+}
+
+/// Hooks that keep each text with `SECRET` in it from Claude, and have Claude not answer to
+/// one with `HALT`. A command that does `true` is the last thing that it does.
+fn hooks(folder: &Folder) {
+    let hook = |name: &str, script: &str| {
+        let file = folder.join(name);
+        fs::write(&file, format!("said=$(cat)\n{script}")).unwrap();
+        json!([{"hooks": [{"type": "command", "command": format!("sh '{}'", file.display())}]}])
+    };
+    let on_text = hook(
+        "on-text",
+        r#"case "$said" in
+        *SECRET*) echo '{"decision": "block", "reason": "it is secret 😀"}' ;;
+        *HALT*) echo '{"continue": false, "stopReason": "not now"}' ;;
+        esac"#,
+    );
+    let on_tool = hook(
+        "on-tool",
+        r#"case "$said" in
+        *'"command":"true"'*) echo '{"continue": false, "stopReason": "no more"}' ;;
+        esac"#,
+    );
+    settings(
+        folder,
+        &json!({
+            "permissions": {"allow": ["Bash(sleep 3)", "Bash(true)"]},
+            "hooks": {"UserPromptSubmit": on_text, "UserPromptExpansion": on_text, "PostToolUse": on_tool},
+        }),
+    );
+    let commands = folder.join("home/.claude/commands");
+    fs::create_dir(&commands).unwrap();
+    fs::write(commands.join("greet.md"), "Say hello to $ARGUMENTS").unwrap();
+}
+
+const SECRET: &str = "it is secret 😀";
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn gives_back_what_a_hook_kept_from_claude() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    hooks(&folder);
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let whys = || Some(vec![SECRET.to_string()]);
+    for text in ["SECRET one", "/greet SECRET"] {
+        hako.say(text);
+        assert_eq!(
+            (hako.returned.pop().unwrap(), &hako.held),
+            (text.into(), &whys())
+        );
+        assert_eq!(hako.shown(), Vec::<String>::new());
+    }
+
+    // In the middle of an answer, where Claude reads the others.
+    hako.send(r#"use Bash {"command":"sleep 3","description":"x"}"#);
+    hako.until(|hako| hako.items.len() == 2 && hako.held.is_none());
+    for text in ["two", "SECRET three", "four"] {
+        hako.send(text);
+    }
+    hako.until_idle();
+    assert_eq!(
+        (&hako.returned[..], &hako.held),
+        (&["SECRET three".into()][..], &whys())
+    );
+    assert_eq!(hako.shown()[1..], ["Done", "two", "four", "fine"]);
+
+    // After an answer, all of them are one.
+    hako.busy(&["five", "SECRET six"]);
+    hako.talks.read_now(&bot).unwrap();
+    hako.state = State::Working;
+    hako.until_idle();
+    assert_eq!(hako.returned[1], "five\nSECRET six");
+    assert!(
+        !questions
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|asked| asked.contains("SECRET"))
+    );
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn says_that_a_hook_stopped_it_also_after_hako_quit() {
+    let (folder, _, _, bot, claude_code) = ready();
+    hooks(&folder);
+    let mut first = hako(&folder, &bot, &claude_code);
+    first.say("HALT");
+    first.say(r#"use Bash {"command":"true","description":"x"}"#);
+    let whys = |hako: &Hako| {
+        let items = hako.items.iter();
+        let whys = items.filter_map(|item| match &item.what {
+            Shown::Trouble(trouble) => trouble.why.clone(),
+            _ => None,
+        });
+        whys.collect::<Vec<_>>()
+    };
+    assert_eq!(whys(&first), ["not now", "no more"]);
+    assert_eq!((first.items.len(), &first.held), (5, &None));
+    first.say("and");
+    assert_eq!(first.shown()[5..], ["and", "fine"]);
+    let items = first.quit();
+
+    // It keeps the notice with a time of its own.
+    let next = hako(&folder, &bot, &claude_code);
+    let is = |items: Vec<Item>| {
+        let items = items.into_iter();
+        items.map(|item| (item.id, item.what)).collect::<Vec<_>>()
+    };
+    assert_eq!(is(next.quit()), is(items));
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn tells_the_bot_that_a_hook_stopped_its_worker_and_not_what_the_user_said() {
+    let (folder, questions, bots, bot, claude_code) = ready();
+    hooks(&folder);
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let starts = |prompt: &str| {
+        let task =
+            json!({"title": "題名", "folder": folder.path(), "in_place": true, "prompt": prompt});
+        format!("use mcp__hako__start_worker {task}")
+    };
+    let told = |questions: &Questions, state: &str| {
+        let all = questions.lock().unwrap();
+        all.iter()
+            .any(|question| question.contains(&format!(r#"state=\"{state}\""#)))
+    };
+    let run = r#"use Bash {"command":"true","description":"x"}"#;
+    hako.say(&starts(run));
+    hako.until(|_| told(&questions, "stopped by a hook of the user"));
+    hako.until_idle();
+    let worker = bots.all().unwrap().unwrap()[0].workers[0].number;
+    let worker = format!("{bot}/w{worker}");
+    hako.open(&worker);
+    assert!(
+        hako.shown()
+            .contains(&"Claude Code の hook が処理を停止しました。".to_string())
+    );
+
+    let held = questions.lock().unwrap().len();
+    hako.say("SECRET own");
+    assert_eq!(hako.returned, ["SECRET own"]);
+    hako.say("go");
+    hako.open(&bot);
+    hako.until(|hako| hako.state == State::Idle && questions.lock().unwrap().len() > held + 1);
+    assert!(
+        !questions
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|asked| asked.contains("SECRET"))
+    );
 }
 
 /// By itself, before the answer goes on.

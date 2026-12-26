@@ -523,7 +523,7 @@ main::before {
   isolation: isolate;
 }
 
-.conversation:focus-visible {
+:is(.conversation, .held):focus-visible {
   border-radius: var(--radius-frame);
   outline: var(--focus-ring);
   outline-offset: -2px;
@@ -1870,7 +1870,7 @@ button.line {
 }
 
 /* The queue is on a surface of its own, which the box is on too. */
-.composer:has(.queue)::after {
+.composer:has(.queue, .held)::after {
   position: absolute;
   z-index: -1;
   inset: 0;
@@ -1881,6 +1881,23 @@ button.line {
 
 .queue {
   padding: 10px 12px 10px 20px;
+}
+
+/* Up to seven lines of what a hook says. Of more, half a line shows that it goes on. */
+.held {
+  box-sizing: border-box;
+  max-height: 187px;
+  margin: 0;
+  padding: 12px 20px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* It is about what is in the box, not about what waits. */
+.queue + .held {
+  border-top: 1px solid var(--line);
 }
 
 .queue-head {

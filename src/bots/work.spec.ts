@@ -34,6 +34,7 @@ function work(
       compacting,
       state: { type: "idle" },
       queue: [],
+      held: null,
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
       offers: 0,
       asking: [],

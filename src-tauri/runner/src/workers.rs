@@ -23,12 +23,15 @@ use crate::Input;
 use crate::claude::{self, Answered, Says, State, Wrote};
 use crate::conversation::{Conversation, News};
 use crate::conversations::Conversations;
+use crate::hooks::{Held, Hooks};
 use crate::keep;
 use crate::mcp::{self, Asks, Task, Tool};
 use crate::messages::{
     Choice, Ended, Event, NotStarted, OfBots, Session, Start, What, Worker, Workers,
 };
-use crate::reports::{self, CUT_OFF, DONE, FAILED, NOT_ALLOWED, NOT_STARTED, REFUSED, STOPPED};
+use crate::reports::{
+    self, BLOCKED, CUT_OFF, DONE, FAILED, HALTED, NOT_ALLOWED, NOT_STARTED, REFUSED, STOPPED,
+};
 use crate::worktree;
 
 /// What a worker does without. The first two would have it go on by itself later,
@@ -85,8 +88,11 @@ struct Hand {
     wrote: Wrote,
     /// Whether something in its answers was in a form that Hako does not know.
     unknown: bool,
+    /// Whether a hook of the user stopped it, before it answered to something else.
+    halted: bool,
     /// How its answers ended, until it is done for now.
     answers: Vec<Answered>,
+    hooks: Hooks,
     /// What it waits for the user with, by the ID of the question.
     asks: Vec<(String, String)>,
     /// What the user did not allow since the Bot heard of it.
@@ -94,6 +100,9 @@ struct Hand {
     /// What the user said to it since the Bot heard of it, and what the Bot said
     /// and it has not got to.
     said: Vec<Words>,
+    /// What the Bot said that it got to, until that answer ended: a hook of the user can
+    /// still keep it from Claude.
+    begun: Vec<Words>,
     /// What it is to hear once it runs. There are words in it when there is anything:
     /// only they have it run.
     waiting: Vec<Waits>,
@@ -120,6 +129,13 @@ struct Words {
     call: Option<Call>,
     /// Whether the worker got to it.
     read: bool,
+}
+
+impl Words {
+    /// What the Bot is told of what it said and the worker did not read.
+    fn unread(&self) -> String {
+        format!("It did not read this of yours: {}", self.text)
+    }
 }
 
 struct Reply {
@@ -878,6 +894,14 @@ impl Team {
     }
 
     fn hear_worker(&mut self, conversations: &mut Conversations, at: usize, news: News) {
+        let held = match &news {
+            News::Says(says) => self.workers[at].hooks.take(says),
+            _ => None,
+        };
+        let is_held = held.is_some();
+        if let Some(held) = held {
+            self.held(at, &held);
+        }
         let hand = &mut self.workers[at];
         match news {
             News::Started => {
@@ -906,10 +930,11 @@ impl Team {
             }
             News::Says(Says::Began(id)) => {
                 hand.is.begun = true;
-                hand.said.retain_mut(|words| {
+                for words in &mut hand.said {
                     words.read |= words.id == id;
-                    !(words.of_bot && words.read)
-                });
+                }
+                let begun = |words: &mut Words| words.of_bot && words.read;
+                hand.begun.extend(hand.said.extract_if(.., begun));
             }
             // The user took it back.
             News::Says(Says::Dropped(id)) => {
@@ -928,7 +953,10 @@ impl Team {
             }
             News::Says(Says::Answered(answered)) => {
                 let wrote = mem::take(&mut hand.wrote);
+                hand.begun.clear();
                 hand.answers.push(match answered {
+                    // It has what was held back in it, which can be the user's.
+                    Answered::Not(..) if is_held => return,
                     // Claude Code does not have all of what was written then.
                     Answered::Empty(_) | Answered::Done(_) if wrote.unknown && !wrote.uses => {
                         hand.unknown = true;
@@ -959,17 +987,54 @@ impl Team {
         }
     }
 
+    /// A hook of the user held something back from a worker. What the user said to it goes
+    /// back to them, and nothing of that is for the Bot, nor the reason, which can quote it.
+    /// The Bot is to know when what it said was not read, or when nothing more comes.
+    fn held(&mut self, at: usize, held: &Held) {
+        let hand = &mut self.workers[at];
+        let is_it = |words: &mut Words| held.texts.contains(&words.id);
+        let unread: Vec<_> = hand.begun.extract_if(.., is_it).collect();
+        let own = hand.said.extract_if(.., is_it).count() > 0;
+        if own && unread.is_empty() {
+            return;
+        }
+        hand.owes = hand.said.iter().any(|words| words.of_bot);
+        let (state, notes) = if held.kept || unread.is_empty() {
+            (HALTED, Vec::new())
+        } else {
+            let unread = unread.iter().map(Words::unread);
+            (BLOCKED, unread.collect())
+        };
+        let why = if own {
+            String::new()
+        } else {
+            held.whys.join("\n")
+        };
+        let text = self.element(at, state, &notes, &why);
+        self.replies.push(Reply {
+            worker: self.workers[at].is.number,
+            question: None,
+            text,
+            wakes: true,
+            cut_off: false,
+        });
+    }
+
     /// A worker is done for now, and what it said is for the Bot.
     fn done(&mut self, at: usize, background: bool) {
         let hand = &mut self.workers[at];
         let (not, answers): (Vec<_>, Vec<_>) = mem::take(&mut hand.answers)
             .into_iter()
-            .partition(|answered| matches!(answered, Answered::Not(_)));
+            .partition(|answered| matches!(answered, Answered::Not(..)));
         let mut text = words(&answers);
-        let (state, wakes) = match answers.last() {
+        let (last, before) = answers.split_last().unzip();
+        let is_halted = |answered: &Answered| *answered == Answered::Halted;
+        let was_halted = before.is_some_and(|before| before.iter().any(is_halted));
+        let (state, wakes) = match last {
             Some(Answered::Done(_)) => (DONE, true),
             Some(Answered::Failed(_)) => (FAILED, true),
             Some(Answered::Refused(_)) => (REFUSED, false),
+            Some(Answered::Halted) => (HALTED, true),
             Some(Answered::Stopped) if !hand.not_allowed.is_empty() => {
                 text = mem::take(&mut hand.not_allowed).join("\n");
                 (NOT_ALLOWED, true)
@@ -984,6 +1049,7 @@ impl Team {
                 (FAILED, true)
             }
         };
+        hand.halted = was_halted;
         let number = hand.is.number;
         self.reply(number, state, &text, wakes, background);
     }
@@ -997,6 +1063,8 @@ impl Team {
         hand.asks.clear();
         hand.not_allowed.clear();
         hand.wrote = Wrote::default();
+        hand.begun.clear();
+        hand.hooks = Hooks::default();
         let number = hand.is.number;
         self.forget_question(number, None);
         let hand = &mut self.workers[at];
@@ -1059,14 +1127,19 @@ impl Team {
         if mem::take(&mut hand.unknown) {
             notes.push("A part of its answer was in a form that Hako cannot read.".to_string());
         }
+        if mem::take(&mut hand.halted) {
+            notes.push(
+                "A hook of the user stopped it before that, in the middle of its work.".to_string(),
+            );
+        }
         if background {
             notes.push("A command it started still runs.".to_string());
         }
-        for Words { of_bot, text, .. } in hand.said.drain(..) {
-            notes.push(if of_bot {
-                format!("It did not read this of yours: {text}")
+        for words in hand.said.drain(..) {
+            notes.push(if words.of_bot {
+                words.unread()
             } else {
-                format!("The user wrote to it: {text}")
+                format!("The user wrote to it: {}", words.text)
             });
         }
         hand.owes = false;
@@ -1159,10 +1232,13 @@ impl Hand {
             owes: false,
             wrote: Wrote::default(),
             unknown: false,
+            halted: false,
             answers: Vec::new(),
+            hooks: Hooks::default(),
             asks: Vec::new(),
             not_allowed: Vec::new(),
             said: Vec::new(),
+            begun: Vec::new(),
             waiting: Vec::new(),
             calls: Vec::new(),
         }
@@ -1224,8 +1300,8 @@ fn words(answers: &[Answered]) -> String {
             | Answered::Failed(text)
             | Answered::Empty(text)
             | Answered::Refused(text)
-            | Answered::Not(text) => Some(text.trim()),
-            Answered::Stopped => None,
+            | Answered::Not(text, _) => Some(text.trim()),
+            Answered::Stopped | Answered::Halted => None,
         })
         .filter(|text| !text.is_empty())
         .collect::<Vec<_>>()

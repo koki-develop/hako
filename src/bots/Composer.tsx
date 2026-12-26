@@ -25,6 +25,7 @@ import {
 } from "./backend";
 import { ChoiceMenu } from "./ChoiceMenu";
 import { edit, type Editor, type Point } from "./editor";
+import { Held } from "./Held";
 import { keepKeyboard } from "./keyboard";
 import { AddMark, SendMark, StopMark } from "./marks";
 import { Offers } from "./Offers";
@@ -64,6 +65,8 @@ type ComposerProps = {
   // What goes back into the draft, in the order it came.
   returned: Returned[];
   queue: Waiting[];
+  // Why hooks of the user held back what came back last.
+  held: string[] | null;
   runs: Runs;
   // Another one each time that there is something else to find.
   offers: number;
@@ -101,6 +104,7 @@ export function Composer({
   onUrls,
   returned,
   queue,
+  held,
   runs,
   offers,
   onFind,
@@ -124,7 +128,7 @@ export function Composer({
   // When the button was pressed last, unless the user wrote something since.
   const pressed = useRef(-TWICE);
   // What had the keyboard last in here.
-  const held = useRef<Element>(null);
+  const focused = useRef<Element>(null);
   const [selected, setSelected] = useState<string | null>(null);
   // Where each of what is attached is drawn, and the one that the arrow keys went to.
   const [places, setPlaces] = useState<HTMLElement[]>([]);
@@ -170,10 +174,14 @@ export function Composer({
     // The button can be dimmed now, and would keep the keyboard from everything.
     editor.current!.focus();
   };
-  // The buttons, the queue and the menus see to it themselves.
+  // The buttons, the queue and the menus see to it themselves, and what a hook says can be
+  // selected.
   const onPress = (event: MouseEvent) => {
     const target = event.target as Element;
-    if (place.current!.contains(target) || target.closest("button, li, dialog, [role=menu]"))
+    if (
+      place.current!.contains(target) ||
+      target.closest("button, li, dialog, [role=status], [role=menu]")
+    )
       return;
     event.preventDefault();
     editor.current!.focus();
@@ -276,8 +284,8 @@ export function Composer({
   // What has the keyboard can go away at any time. Another one of the queue gets it then,
   // or else the box.
   useEffect(() => {
-    if (held.current?.isConnected !== false || (selected !== null && !gone)) return;
-    held.current = null;
+    if (focused.current?.isConnected !== false || (selected !== null && !gone)) return;
+    focused.current = null;
     if (document.activeElement === document.body) onLeave();
   });
 
@@ -295,7 +303,7 @@ export function Composer({
       className="composer"
       ref={box}
       onMouseDown={onPress}
-      onFocus={({ target }) => (held.current = target)}
+      onFocus={({ target }) => (focused.current = target)}
     >
       {queue.length > 0 && (
         <Queue
@@ -311,6 +319,7 @@ export function Composer({
           onDrop={(id) => onTakeOut(id, false)}
         />
       )}
+      <Held whys={held} />
       <div className="box" data-over={isOver}>
         {shown && (
           <Offers
