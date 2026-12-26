@@ -45,7 +45,7 @@ while IFS=$'\t' read -r checked run url; do
   if [[ "$checked_tree" != "$tree" ]]; then continue; fi
   # Those of its last attempt, which has the ones that were not run again too.
   jobs="$(gh api --paginate "$repo/actions/runs/$run/jobs?per_page=100" --jq '.jobs[].conclusion')"
-  if [[ -n "$jobs" ]] && ! grep -qx skipped <<<"$jobs"; then
+  if [[ -n "$jobs" ]] && ! grep -qvx success <<<"$jobs"; then
     echo "The app is not checked again: #$number passed on the same files, in $url."
     exit 0
   fi

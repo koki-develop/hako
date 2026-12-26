@@ -204,8 +204,8 @@ expect_passed "a run that passed behind 119 others" 1
 # With more jobs than GitHub gives at once, the skipped one after the others.
 start
 run 1 same success
-jq -n '{jobs: [range(40) | {name: "\(.)", run_attempt: 1, conclusion: (if . == 39 then "skipped" else "success" end)}]}' >jobs-1.json
-expect_not "a skipped job behind 39 others" "no run of #7 passed"
+jq -n '{jobs: [range(140) | {name: "\(.)", run_attempt: 1, conclusion: (if . == 139 then "skipped" else "success" end)}]}' >jobs-1.json
+expect_not "a skipped job behind 139 others" "no run of #7 passed"
 
 start
 jq '.[0].merge_commit_sha = "another"' pulls.json >changed && mv changed pulls.json
