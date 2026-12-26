@@ -10,7 +10,7 @@
       "draft": true,
       "force-tag-creation": true,
       "pull-request-title-pattern": "chore${scope}: ${version} をリリース${component}",
-      "pull-request-header": "この PR をマージすると、次のバージョンをリリースします。",
+      "pull-request-header": "この PR をマージすると、次のバージョンがリリースされます。",
       "pull-request-footer": "[Release Please](https://github.com/googleapis/release-please) が作成しました。",
       "changelog-sections": [
         { "type": "feat", "section": "新機能" },
