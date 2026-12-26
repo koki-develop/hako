@@ -216,8 +216,10 @@ pub enum Says {
 pub struct Wrote {
     pub answer: Option<String>,
     pub text: String,
-    /// Whether it ends with a part that Hako does not know ([`is_known`]).
+    /// Whether there is a part in it that Hako does not know ([`is_known`]).
     pub unknown: bool,
+    /// Whether it uses a tool, and so is not the end of what it has to say.
+    pub uses: bool,
 }
 
 /// What it runs with, and what the settings say of that.
@@ -433,15 +435,17 @@ struct OneAnswer {
 
 #[derive(Deserialize)]
 struct Part {
-    r#type: String,
     #[serde(default)]
-    text: Option<String>,
+    r#type: String,
+    /// One that Hako does not know can have anything here.
+    #[serde(default)]
+    text: Value,
 }
 
 /// Whether Hako knows this part of an answer: all there are in the types of the API
-/// (`BetaContentBlock` of `@anthropic-ai/sdk`). It shows the first two. The others are what
-/// Claude thinks, or are for tools that run at Anthropic, where the answer goes on with
-/// what came of them.
+/// (`BetaContentBlock` of `@anthropic-ai/sdk`). It shows the first two. The others are no
+/// words of the answer: what Claude thinks, what the tools that run at Anthropic do, and
+/// notes such as that the conversation is shorter or that another model goes on.
 pub fn is_known(part: &str) -> bool {
     matches!(
         part,
@@ -471,18 +475,14 @@ fn wrote(line: &str) -> Wrote {
     let Some(Answering { message }) = read(&mend(line)) else {
         return Wrote::default();
     };
-    let unknown = message
-        .content
-        .last()
-        .is_some_and(|part| !is_known(&part.r#type));
-    let texts = message
-        .content
-        .into_iter()
-        .filter(|part| part.r#type == "text");
+    let parts = message.content.iter();
+    let texts = parts.filter(|part| part.r#type == "text");
+    let texts: Vec<_> = texts.filter_map(|part| part.text.as_str()).collect();
     Wrote {
+        text: texts.join("\n\n"),
+        unknown: message.content.iter().any(|part| !is_known(&part.r#type)),
+        uses: message.content.iter().any(|part| part.r#type == "tool_use"),
         answer: message.id,
-        text: texts.filter_map(|part| part.text).collect(),
-        unknown,
     }
 }
 

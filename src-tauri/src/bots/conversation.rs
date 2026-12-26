@@ -13,6 +13,7 @@ mod unknown;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader};
+use std::mem;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -209,6 +210,10 @@ pub struct Conversation {
     items: Vec<Item>,
     /// How many of the items there ever were are words ([`What::is_words`]).
     words: usize,
+    /// How many of them were there before the answer that came last.
+    before: usize,
+    /// Whether Claude was told something that it has not said a word to yet.
+    asked: bool,
     /// The IDs of the items.
     ids: HashSet<String>,
     /// The ID of the item of a tool, by the one of its line.
@@ -277,7 +282,7 @@ impl Conversation {
                 continue;
             };
             let opened = File::open(file)?;
-            if std::mem::take(&mut gone) {
+            if mem::take(&mut gone) {
                 conversation = new();
             }
             let mut from = BufReader::new(opened);
@@ -302,7 +307,7 @@ impl Conversation {
     /// Where the images are that were read with what is kept, by their IDs. They are here
     /// once.
     pub fn take_pictures(&mut self) -> Vec<(String, Place)> {
-        std::mem::take(&mut self.pictures)
+        mem::take(&mut self.pictures)
     }
 
     /// Up to `count` items: the last ones, or the ones before the one with the ID
@@ -322,21 +327,22 @@ impl Conversation {
 
     /// The last thing that was said to the user, in one line. Not what went wrong.
     pub fn last_words(&self) -> String {
-        let mut unknown = false;
-        for item in self.items.iter().rev() {
-            match &item.what {
-                What::Answer { text, .. } | What::Printed { text } => return markdown::line(text),
-                What::Unknown => unknown = true,
-                // All of the answer is in a form that Hako does not know.
-                What::Said { .. } | What::Told { .. } if unknown => break,
-                _ => {}
-            }
+        let words = || {
+            let items = self.items.iter().rev().map(|item| &item.what);
+            items.filter(|what| what.is_words())
+        };
+        let text = |what: &What| match what {
+            What::Answer { text, .. } | What::Printed { text } => Some(markdown::line(text)),
+            _ => None,
+        };
+        let mut of_last = words().take(self.words - self.before);
+        // There is no word in the answer that Hako knows how to show.
+        if of_last.clone().any(|what| *what == What::Unknown)
+            && !of_last.any(|what| text(what).is_some())
+        {
+            return unknown::SHORT.into();
         }
-        if unknown {
-            unknown::SHORT.into()
-        } else {
-            String::new()
-        }
+        words().find_map(text).unwrap_or_default()
     }
 
     /// The first line of the last thing that was said to the user, also of what came in
@@ -686,6 +692,8 @@ impl Conversation {
                 return;
             }
         }
+        // Also what no person says, such as that a command is done that was left running.
+        self.asked |= line.origin.is_some();
         // The next thing that Claude Code says to Claude has the images of a skill.
         if line.companion
             && let Some(skill) = self.skill.take()
@@ -793,7 +801,7 @@ impl Conversation {
             self.add(line.uuid.clone(), None, What::Said { parts }, changes);
             return;
         }
-        let before = std::mem::take(&mut self.said);
+        let before = mem::take(&mut self.said);
         let texts = if line.merged.is_empty() {
             None
         } else {
@@ -880,6 +888,11 @@ impl Conversation {
             // Any other is there for Claude alone.
             return Ok(());
         }
+        // Claude Code keeps an answer in one line when it did not come in pieces.
+        let mut ids = (0..).map(|count| match (&line.uuid, count) {
+            (Some(id), 0) => Some(id.clone()),
+            (id, count) => id.as_ref().map(|id| format!("{id}/{count}")),
+        });
         for part in message.parts()? {
             let at = line.timestamp.clone();
             let kind = serde_json::from_str(part.get()).map(|kind: Kind| kind.r#type);
@@ -900,7 +913,7 @@ impl Conversation {
                         text,
                         cut: line.aborted,
                     };
-                    self.add(line.uuid.clone(), at, what, changes);
+                    self.add(ids.next().flatten(), at, what, changes);
                 }
                 ("tool_use", Some(block)) => {
                     self.give_up_writing(changes);
@@ -930,7 +943,7 @@ impl Conversation {
                     }
                     self.add(block.id, at, what, changes);
                 }
-                _ => self.unknown(line.uuid.clone(), at, &part, changes),
+                _ => self.unknown(ids.next().flatten(), at, &part, changes),
             }
         }
         Ok(())
@@ -965,6 +978,7 @@ impl Conversation {
             what: What::Unknown,
             ..
         }) = self.items.last()
+            && !self.asked
             && let Some(Output::Text(before)) = self.outputs.get_mut(last)
         {
             *before = unknown::joined(before, &text);
@@ -1082,8 +1096,12 @@ impl Conversation {
     /// Takes out the item of the line with this ID.
     fn remove(&mut self, line: &str, changes: &mut Vec<Change>) {
         let id = self.steps.remove(line).unwrap_or_else(|| line.into());
-        if let Some(at) = self.position(&id) {
-            self.items.remove(at);
+        let is_of = |item: &Item| {
+            let rest = item.id.strip_prefix(&id);
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        };
+        while let Some(at) = self.items.iter().rposition(is_of) {
+            let id = self.items.remove(at).id;
             self.outputs.remove(&id);
             changes.push(Change::Remove(id));
         }
@@ -1208,6 +1226,9 @@ impl Conversation {
             self.signed_in(&item.what, changes);
         }
         if item.what.is_words() {
+            if mem::take(&mut self.asked) {
+                self.before = self.words;
+            }
             self.words += 1;
         }
         let position = before.as_deref().and_then(|id| self.position(id));
@@ -1317,7 +1338,7 @@ fn apart(content: &Content, count: usize, waited: &[String]) -> Option<Vec<Apart
             if last.text.ends_with('\n') {
                 last.text.pop();
             }
-            all.push(std::mem::take(&mut last));
+            all.push(mem::take(&mut last));
         }
         if is_image {
             last.images += 1;

@@ -919,16 +919,19 @@ impl Team {
             News::Says(Says::Wrote(None, wrote)) => {
                 let before = mem::replace(&mut hand.wrote, wrote);
                 if before.answer == hand.wrote.answer {
-                    let text = [before.text, mem::take(&mut hand.wrote.text)];
-                    hand.wrote.text = text.join("\n\n");
+                    let mut texts = vec![before.text, mem::take(&mut hand.wrote.text)];
+                    texts.retain(|text| !text.is_empty());
+                    hand.wrote.text = texts.join("\n\n");
+                    hand.wrote.unknown |= before.unknown;
+                    hand.wrote.uses |= before.uses;
                 }
             }
             News::Says(Says::Answered(answered)) => {
                 let wrote = mem::take(&mut hand.wrote);
                 hand.answers.push(match answered {
-                    // Claude Code takes an answer that ends so for an error, and does not
-                    // say what was written before that.
-                    Answered::Failed(_) if wrote.unknown => {
+                    // Claude Code takes an answer that ends so for an error, or has nothing
+                    // to say of what was written before that.
+                    Answered::Failed(_) | Answered::Done(_) if wrote.unknown && !wrote.uses => {
                         hand.unknown = true;
                         Answered::Done(wrote.text)
                     }
@@ -993,6 +996,7 @@ impl Team {
         let calls = mem::take(&mut hand.calls);
         hand.asks.clear();
         hand.not_allowed.clear();
+        hand.wrote = Wrote::default();
         let number = hand.is.number;
         self.forget_question(number, None);
         let hand = &mut self.workers[at];

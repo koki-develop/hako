@@ -51,9 +51,9 @@ fn pretty(value: &Value, depth: usize) -> String {
     format!("{start}{line}{inside}\n{}{end}", "  ".repeat(depth))
 }
 
-/// With more of the same after it.
+/// With more of the same after it, and some of both when they are long.
 pub fn joined(before: &str, more: &str) -> String {
-    start(&format!("{before}\n\n{more}"), ALL)
+    format!("{}\n\n{}", start(before, ALL / 2), start(more, ALL / 2))
 }
 
 fn shorten(value: &mut Value) {
@@ -90,8 +90,9 @@ mod tests {
         let many = raw(format!("[{}0]", "0,".repeat(ALL)));
         let text = shown(&many);
         assert!(text.ends_with('…') && text.chars().count() == ALL + 1);
-        // More of the same does not make it longer.
-        assert_eq!(joined(&text, &text).chars().count(), ALL + 1);
+        // There is some of each.
+        let both = joined(&text, "[1]");
+        assert!(both.ends_with("…\n\n[1]") && both.chars().count() < ALL);
     }
 
     #[test]
