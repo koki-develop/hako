@@ -1,0 +1,106 @@
+import { type KeyboardEvent, useId, useRef, useState } from "react";
+
+import { isComposing } from "../keys";
+import { SearchField } from "../SearchField";
+import { Address } from "./Address";
+import type { Note } from "./backend";
+import { day } from "./day";
+import { folderOf, found } from "./finding";
+import { Markdown } from "./Markdown";
+import { Chevron } from "./marks";
+import { siteOf } from "./work";
+
+// What a Bot noted down, to read. The Bot alone changes it, so that it knows of each change:
+// the user asks it to.
+export function Notes({ notes }: { notes: Note[] }) {
+  const [typed, setTyped] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  const [heading, list] = [useId(), useId()];
+  const shown = found(notes, typed);
+
+  // The next one closes the page.
+  const clear = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || typed === "" || isComposing(event.nativeEvent)) return;
+    event.preventDefault();
+    setTyped("");
+  };
+
+  return (
+    <section className="notes" aria-labelledby={heading}>
+      <div className="top">
+        <h2 id={heading}>メモ</h2>
+        {notes.length > 0 && (
+          <SearchField
+            ref={search}
+            label="メモを検索"
+            value={typed}
+            onChange={setTyped}
+            onKeyDown={clear}
+            list={list}
+          />
+        )}
+      </div>
+      {/* Safari takes a list without marks for none. */}
+      {/* oxlint-disable-next-line jsx-a11y/no-redundant-roles */}
+      <ul role="list" id={list}>
+        {shown.map((note) => (
+          <OneNote key={note.file} note={note} />
+        ))}
+      </ul>
+      {/* Always there, as assistive technology tells of what comes into one that is. */}
+      <div role="status">
+        {shown.length === 0 && (
+          <p>{notes.length === 0 ? "Bot が保存したメモはありません" : "見つかりません"}</p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function OneNote({ note }: { note: Note }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const { about, text, when, source, at } = note;
+  const folder = folderOf(note);
+  return (
+    <li>
+      <button
+        type="button"
+        className="note"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
+      >
+        <Chevron />
+        <span>{about}</span> <time>{day(at)}</time>
+      </button>
+      {isOpen && (
+        <div className="answer">
+          <Markdown text={text} lines />
+          {(when || source || folder) && (
+            <dl>
+              {when && (
+                <>
+                  <dt>Bot が使う場面</dt>
+                  <dd>{when}</dd>
+                </>
+              )}
+              {source && (
+                <>
+                  <dt>出典</dt>
+                  <dd>
+                    <Address href={source}>{siteOf(source)}</Address>
+                  </dd>
+                </>
+              )}
+              {folder && (
+                <>
+                  <dt>フォルダ</dt>
+                  <dd>{folder}</dd>
+                </>
+              )}
+            </dl>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}

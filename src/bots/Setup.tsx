@@ -1,28 +1,26 @@
 import { type Ref, useState } from "react";
 
-import type { Changes, Memory, Row } from "./backend";
+import type { Changes, Note, Row } from "./backend";
 import { BotForm } from "./BotForm";
 import type { Box } from "./Composer";
 import { keepKeyboard } from "./keyboard";
 import { CrossMark } from "./marks";
-import { Memories } from "./Memories";
+import { Notes } from "./Notes";
 
 type SetupProps = {
   ref: Ref<Box>;
   row: Row;
   // What the Bot is to do, as it was kept last.
   task: string;
-  memories: Memory[];
+  notes: Note[];
   // Answers with whether the changes are kept.
   onSave: (changes: Changes) => Promise<boolean>;
-  // The one in this file.
-  onForget: (file: string) => void;
   onClose: () => void;
 };
 
 // Where the user sees and changes what a Bot is, in the place of a conversation.
 export function Setup(props: SetupProps) {
-  const { ref, row, task, memories, onSave, onForget, onClose } = props;
+  const { ref, row, task, notes, onSave, onClose } = props;
   // The rest can change elsewhere meanwhile, as the name does in the list.
   const [written, setWritten] = useState<Changes>({});
   const now: Required<Changes> = { name: row.name, mark: row.mark, task };
@@ -57,7 +55,7 @@ export function Setup(props: SetupProps) {
         onAct={() => void save()}
         onClose={onClose}
       />
-      <Memories memories={memories} onForget={onForget} />
+      <Notes notes={notes} />
     </div>
   );
 }

@@ -38,6 +38,7 @@ export function decided(what: What): Decided | null {
     }
     case "edit":
     case "write":
+    case "note":
     case "memory": {
       const words = [{ code: fileName(tool.path) }, { text: "の編集を拒否しました" }];
       return { words, more: null };
@@ -47,7 +48,7 @@ export function decided(what: What): Decided | null {
   }
 }
 
-type Other = Exclude<Tool, { type: "run" | "edit" | "write" | "memory" }>;
+type Other = Exclude<Tool, { type: "run" | "edit" | "write" | "note" | "memory" }>;
 
 // As the question named it.
 function nameOf(tool: Other): string {

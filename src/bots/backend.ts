@@ -20,12 +20,20 @@ export type Row = {
   expanded: boolean;
 };
 
-// `task` is what the user has the Bot do, and `memories` what it remembers, the newest
-// first.
-export type Setup = { task: string; memories: Memory[] };
+// `task` is what the user has the Bot do, and `notes` what it noted down, the newest first.
+export type Setup = { task: string; notes: Note[] };
 
-// `about` is one line, and `text` Markdown. `at` is when it was last written.
-export type Memory = { file: string; about: string; text: string; at: number };
+// `file` is where it is among the notes, `about` one line, and `text` Markdown. `when` says
+// what the Bot does when it needs it, and `source` where it is from, which can be an address.
+// `at` is when it was last written.
+export type Note = {
+  file: string;
+  about: string;
+  when: string | null;
+  source: string | null;
+  text: string;
+  at: number;
+};
 
 // What the user changes about a Bot. What is not there stays as it is.
 export type Changes = { name?: string; mark?: number; task?: string };
@@ -50,7 +58,9 @@ export type Tool =
   | { type: "run"; command: string }
   | { type: "edit"; path: string }
   | { type: "write"; path: string }
-  // An edit or a whole file, in what Claude Code remembers.
+  // An edit or a whole file, in what the Bot notes down.
+  | { type: "note"; path: string }
+  // The same in what Claude Code remembers, of a repository or from before a Bot had notes.
   | { type: "memory"; path: string }
   | { type: "read"; path: string }
   | { type: "search"; pattern: string }
@@ -305,10 +315,6 @@ export function setupOfBot(id: string): Promise<Setup> {
 // Answers with the row, with the name that the Bot has then.
 export function setUpBot(id: string, changes: Changes): Promise<Row> {
   return inTurn("set_up_bot", { id, changes });
-}
-
-export function forgetMemory(id: string, file: string): Promise<void> {
-  return inTurn("forget_memory", { id, file });
 }
 
 // The Bot is gone with the news of that, and its conversations a moment later.

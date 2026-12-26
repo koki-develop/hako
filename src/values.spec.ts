@@ -132,8 +132,6 @@ test("what changes its shade under the pointer has one for a press too", () => {
     "./bots/style.css .copy:is(:hover, :focus-visible)",
     // Its buttons come in sight. It is none itself.
     "./bots/style.css .queue li:is(:hover, :focus-within)",
-    // As the first.
-    "./bots/style.css .memories .head:is(:hover, :has(:focus-visible))",
     // The launcher is gone, or shows something else, as soon as a row is clicked.
     './launcher/style.css .launcher[data-pointer]:not([data-actions]) .hit:not([aria-selected="true"]):hover',
     // A switch of macOS does not change its shade.

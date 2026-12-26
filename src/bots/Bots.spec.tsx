@@ -11,7 +11,7 @@ import type {
   Changes,
   Command,
   Item,
-  Memory,
+  Note,
   News,
   OfBot,
   Output,
@@ -77,7 +77,7 @@ let takes: boolean | Promise<boolean>;
 // What the Bots are to do, and whether changes to them are kept.
 let tasks: Record<string, string>;
 let keeps: boolean;
-let memories: Memory[];
+let notes: Note[];
 // When what there is to change is there.
 let answers: Promise<void> | undefined;
 let opens: Promise<void> | undefined;
@@ -105,7 +105,7 @@ beforeEach(() => {
   takes = true;
   tasks = { b: "短く。" };
   keeps = true;
-  memories = [];
+  notes = [];
   answers = undefined;
   opens = undefined;
   outputs = {};
@@ -148,10 +148,9 @@ beforeEach(() => {
       return name === "\u200b" ? null : row("c", name, { mark });
     }
     if (command === "setup_of_bot") {
-      const setup = { task: tasks[id] ?? "", memories };
+      const setup = { task: tasks[id] ?? "", notes };
       return answers ? answers.then(() => setup) : setup;
     }
-    if (command === "forget_memory" && !keeps) throw new Error("no permission");
     if (command === "set_up_bot") {
       if (!keeps) throw new Error("no room");
       const { name = "", mark } = (args as { changes: Changes }).changes;
@@ -511,11 +510,11 @@ test("a press on empty space leaves the keyboard where the user writes", async (
   expect(fireEvent.mouseDown(nameField())).toBe(true);
 });
 
-test("so does one in the setup of a Bot, but for the text of what it remembers", async () => {
-  memories = [memory("a.md", "一")];
+test("so does one in the setup of a Bot, but for the text of its notes", async () => {
+  notes = [note("a.md", "一")];
   await start();
   await menuOf(/^ghasec$/, "設定");
-  for (const space of [document.querySelector(".setup")!, screen.getByText("メモリー")]) {
+  for (const space of [document.querySelector(".setup")!, screen.getByText("メモ")]) {
     expect(fireEvent.mouseDown(space)).toBe(false);
   }
   fireEvent.click(screen.getByRole("button", { name: "一 2025/12/24" }));
@@ -1671,7 +1670,7 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   await menuOf(/ghasec停止中/, "削除…");
   expect(dialog()!.textContent).toContain("「ghasec」を削除しますか？");
   expect(dialog()!.textContent).toContain(
-    "会話とメモリーが削除されます。\nこの操作は取り消せません。\n実行中のワーカーも停止します。",
+    "会話とメモが削除されます。\nこの操作は取り消せません。\n実行中のワーカーも停止します。",
   );
   // Return is for no button, and Escape does not stop the Bot too.
   expect(document.activeElement).toBe(dialog());
@@ -1970,95 +1969,141 @@ test("a notice closes the setup of a Bot, and so does deleting that one", async 
   expect(box("ghasec")).toBeTruthy();
 });
 
-const memory = (file: string, about: string, at = new Date(2025, 11, 24).getTime()): Memory => ({
+const note = (file: string, about: string, more: Partial<Note> = {}): Note => ({
   file,
   about,
+  when: null,
+  source: null,
   text: `${about}。\n\n**Why:** 遅い  \n**How to apply:** 足さない\n使わない\n\n- 一\n  二`,
-  at,
+  at: new Date(2025, 11, 24).getTime(),
+  ...more,
 });
-const remembered = () => {
-  const list = within(screen.getByRole("region", { name: "メモリー" }));
+const noted = () => {
+  const list = within(screen.getByRole("region", { name: "メモ" }));
   return list.queryAllByRole("button", { expanded: false }).map(({ textContent }) => textContent);
 };
+const search = () => screen.getByRole<HTMLInputElement>("searchbox", { name: "メモを検索" });
 
-test("shows what a Bot remembers, and opens each on its own", async () => {
-  memories = [memory("a.md", "短く書く"), memory("b.md", "b.md")];
+test("shows what a Bot noted down, and opens each on its own", async () => {
+  notes = [note("a.md", "短く書く"), note("b.md", "b.md")];
   await start();
   await menuOf(/^ghasec$/, "設定");
-  expect(screen.getByRole("region", { name: "メモリー" })).toBeTruthy();
-  expect(remembered()).toEqual(["短く書く 2025/12/24", "b.md 2025/12/24"]);
+  expect(noted()).toEqual(["短く書く 2025/12/24", "b.md 2025/12/24"]);
   const first = screen.getByRole("button", { name: "短く書く 2025/12/24" });
   fireEvent.click(first);
   expect(first.getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByText("Why:").tagName).toBe("STRONG");
   // Each line is on one of its own, as in the file.
-  const shown = [...document.querySelectorAll(".memories .answer :is(p, li)")];
+  const shown = [...document.querySelectorAll(".notes .answer :is(p, li)")];
   expect(shown.map((it) => it.querySelectorAll("br").length)).toEqual([0, 2, 1]);
-  expect(remembered()).toEqual(["b.md 2025/12/24"]);
+  expect(document.querySelector(".notes dl")).toBeNull();
+  expect(noted()).toEqual(["b.md 2025/12/24"]);
   fireEvent.click(first);
   expect(screen.queryByText("Why:")).toBeNull();
-  expect(screen.queryByText("メモリーはありません")).toBeNull();
+  // The user writes above it first, and changes nothing here.
+  expect(document.activeElement).not.toBe(search());
+  expect(screen.queryByRole("button", { name: /削除/ })).toBeNull();
 });
 
-test("asks before it deletes something that a Bot remembers", async () => {
-  memories = [memory("a.md", "一"), memory("b.md", "二"), memory("c.md", "三")];
+test("says of a note when it is of use, where it is from and where it is", async () => {
+  notes = [
+    note("x/y/a.md", "一", { when: "公開するとき", source: "https://docs.a.example/b?c=d" }),
+    note("b.md", "二", { source: "会議" }),
+  ];
   await start();
   await menuOf(/^ghasec$/, "設定");
-  const row = (name: string) => screen.getByRole("button", { name: `${name} 2025/12/24` });
-  fireEvent.click(screen.getByRole("button", { name: "「二」を削除" }));
-  expect(dialog()!.textContent).toContain("「二」を削除しますか？この操作は取り消せません。");
-  fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
-  row("二").focus();
-  fireEvent.keyDown(row("二"), { key: "Backspace" });
-  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  expect(dialog()).toBeNull();
-  // Escape closed that alone.
-  expect(document.activeElement).toBe(row("二"));
-  expect(callsOf("forget_memory")).toEqual([]);
-
-  // The pointer leaves the keyboard where the user writes.
-  taskField().focus();
-  expect(fireEvent.mouseDown(screen.getByRole("button", { name: "「二」を削除" }))).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "「二」を削除" }));
-  fireEvent.click(screen.getByRole("button", { name: "削除" }));
-  await settle();
-  expect(document.activeElement).toBe(taskField());
-  memories = [memory("a.md", "一"), memory("b.md", "二"), memory("c.md", "三")];
-  await menuOf(/^ghasec$/, "設定");
-  calls = [];
-
-  // What is written above stays, and the keyboard goes to the one that is there now.
-  fireEvent.change(taskField(), { target: { value: "x" } });
-  for (const [name, key, next] of [
-    ["二", "Backspace", "三"],
-    ["三", "Delete", "一"],
-  ]) {
-    row(name).focus();
-    fireEvent.keyDown(row(name), { key });
-    fireEvent.click(screen.getByRole("button", { name: "削除" }));
-    await settle();
-    expect(document.activeElement).toBe(row(next));
-  }
-  expect(callsOf("forget_memory")).toEqual([
-    { id: "b", file: "b.md" },
-    { id: "b", file: "c.md" },
-  ]);
-  expect(taskField().value).toBe("x");
-
-  keeps = false;
-  const forgetLast = async () => {
-    row("一").focus();
-    fireEvent.keyDown(row("一"), { key: "Delete" });
-    fireEvent.click(screen.getByRole("button", { name: "削除" }));
-    await settle();
+  const facts = () => {
+    const parts = document.querySelectorAll(".notes dl > *");
+    return [...parts].map(({ textContent }) => textContent);
   };
-  await forgetLast();
-  expect(remembered()).toHaveLength(1);
-  keeps = true;
-  await forgetLast();
-  expect(remembered()).toEqual([]);
-  expect(screen.getByText("メモリーはありません")).toBeTruthy();
-  expect(document.activeElement).toBe(screen.getByRole("region", { name: "メモリー" }));
+  fireEvent.click(screen.getByRole("button", { name: /^一/ }));
+  const all = ["Bot が使う場面", "公開するとき", "出典", "docs.a.example", "フォルダ", "x/y"];
+  expect(facts()).toEqual(all);
+  fireEvent.click(screen.getByRole("link", { name: "docs.a.example" }));
+  expect(callsOf("open_link")).toEqual([{ address: "https://docs.a.example/b?c=d" }]);
+
+  fireEvent.click(screen.getByRole("button", { name: /^一/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^二/ }));
+  expect(facts()).toEqual(["出典", "会議"]);
+  expect(screen.queryByRole("link")).toBeNull();
+});
+
+test("finds the notes that have each of the words, however they are written", async () => {
+  notes = [
+    note("a.md", "タグは Ｖ1", { text: "メモ" }),
+    note("rules/b.md", "二", { text: "タグ", when: "公開" }),
+    note("c.md", "三", { text: "なし" }),
+  ];
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  const find = (typed: string) => {
+    fireEvent.change(search(), { target: { value: typed } });
+    return noted().map((row) => row?.split(" 2025")[0]);
+  };
+  const [a, b, c] = ["タグは Ｖ1", "二", "三"];
+  expect(find("たぐ")).toEqual([a, b]);
+  expect(find("ﾀｸﾞ v1")).toEqual([a]);
+  expect(find("めも")).toEqual([a]);
+  expect(find("　公開　RULES ")).toEqual([b]);
+  // No word is in two of them.
+  expect(find("二タグ")).toEqual([]);
+  expect(screen.getByRole("status").textContent).toBe("見つかりません");
+  fireEvent.click(screen.getByRole("button", { name: "検索を消去" }));
+  expect(document.activeElement).toBe(search());
+  expect(noted()).toHaveLength(3);
+  expect(find(" ")).toEqual([a, b, c]);
+});
+
+test("Escape takes back what was typed to find a note, and then goes back", async () => {
+  notes = [note("a.md", "一")];
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  const escape = (more = {}) => fireEvent.keyDown(search(), { key: "Escape", ...more });
+  search().focus();
+  fireEvent.change(search(), { target: { value: "に" } });
+  escape({ isComposing: true });
+  escape({ keyCode: 229 });
+  expect(search().value).toBe("に");
+  escape();
+  expect(search().value).toBe("");
+  // It was held down.
+  escape({ repeat: true });
+  expect(noted()).toHaveLength(1);
+  escape();
+  await settle();
+  expect(box()).toBeTruthy();
+});
+
+test("says that there are no notes yet, and has nothing to find then", async () => {
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  expect(screen.getByText("Bot が保存したメモはありません")).toBeTruthy();
+  expect(screen.queryByRole("searchbox")).toBeNull();
+});
+
+test("shows what a Bot changed once it is done, and leaves what the user writes", async () => {
+  notes = [note("a.md", "一")];
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  const works = (atWork: boolean, id = "b") =>
+    act(async () => news.onmessage({ bot: id, type: "row", value: row(id, "ghasec", { atWork }) }));
+  fireEvent.change(nameField(), { target: { value: "新" } });
+  await works(true);
+  notes = [note("b.md", "二"), ...notes];
+  tasks.b = "英語で。";
+  await settle();
+  expect(noted()).toHaveLength(1);
+  await works(false);
+  await settle();
+  expect(noted()).toHaveLength(2);
+  expect(taskField().value).toBe("英語で。");
+  expect(nameField().value).toBe("新");
+
+  // Another one is no reason to read it again.
+  calls = [];
+  await works(true, "a");
+  await works(false, "a");
+  expect(callsOf("setup_of_bot")).toEqual([]);
 });
 
 test("opens the menu of a Bot with the keyboard too", async () => {

@@ -291,7 +291,6 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::set_up_bot,
             #[cfg(feature = "bots")]
-            bots::screen::forget_memory,
             #[cfg(feature = "bots")]
             bots::screen::delete_bot,
             #[cfg(feature = "bots")]

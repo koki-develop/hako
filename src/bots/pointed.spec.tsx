@@ -121,7 +121,9 @@ beforeEach(() => {
       tell({ bot: id, type: "opened", value: { ...value, asking, known } });
     }
     if (command === "setup_of_bot") {
-      return { task: "", memories: [{ file: "a.md", about: "短く", text: "短く。", at: 0 }] };
+      const [when, source] = [null, "https://a.example/b"];
+      const note = { file: "a.md", about: "短く", when, source, text: "短く。", at: 0 };
+      return { task: "", notes: [note] };
     }
     return [];
   });
@@ -227,6 +229,14 @@ test.each<{
     act: async () => {
       await choose("設定");
       fireEvent.change(screen.getByRole("textbox", { name: "名前" }), { target: { value: "x" } });
+    },
+  },
+  {
+    has: "検索を消去",
+    act: async () => {
+      await choose("設定");
+      await press(/^短く/);
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: "短" } });
     },
   },
   { has: "キャンセル", act: () => choose("削除…") },

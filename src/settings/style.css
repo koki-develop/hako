@@ -170,53 +170,6 @@ select:focus-visible {
   font-weight: 700;
 }
 
-.search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  box-sizing: border-box;
-  width: 170px;
-  height: 28px;
-  padding: 0 6px 0 8px;
-  border-radius: var(--radius-control);
-  background: var(--field);
-  box-shadow: inset 0 0 0 1px var(--field-edge);
-}
-
-.search:focus-within {
-  outline: var(--focus-ring);
-  outline-offset: -2px;
-}
-
-.search > svg {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: var(--quiet);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-}
-
-.search input {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: text;
-  -webkit-user-select: text;
-  user-select: text;
-}
-
-.search input::placeholder {
-  color: var(--quiet);
-}
-
 /* Scrolls when a category has more settings than the window has room for. */
 .page-content {
   flex: 1;
@@ -613,7 +566,6 @@ svg.app-icon rect {
   .select select,
   .push,
   .replace,
-  .search,
   .switch {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 60%, transparent);
   }

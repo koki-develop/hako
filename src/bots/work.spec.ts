@@ -126,6 +126,7 @@ test("is nothing while an answer comes in sight, or when there is nothing to do"
 test("says the name of what it works on", () => {
   const words = (tool: Parameters<typeof saying>[0]) => Object.values(saying(tool)).join(" ");
   expect(words({ type: "run", command: "cargo test \\\n  --lib" })).toBe("cargo test \\ ");
+  expect(words({ type: "note", path: "/k/a.md" })).toBe(" メモを更新しています");
   expect(words({ type: "memory", path: "/m/rule.md" })).toBe(" メモリーを更新しています");
   expect(words({ type: "edit", path: "/a/launcher.rs" })).toBe("launcher.rs を編集しています");
   expect(words({ type: "write", path: "b.md" })).toBe("b.md を作成しています");

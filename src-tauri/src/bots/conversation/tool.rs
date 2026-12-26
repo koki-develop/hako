@@ -1,11 +1,12 @@
 //! The tools that Claude uses: what the window says of each, and what comes out.
 
 use std::collections::HashMap;
-use std::path::{Component, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
+use super::super::notes;
 use super::OfBot;
 use super::line::{self, Block, Content, Decision, Line, Text, Texts};
 
@@ -20,6 +21,10 @@ pub enum Tool {
     },
     /// The whole file, which can be new.
     Write {
+        path: String,
+    },
+    /// An edit or a whole file, in what the Bot notes down ([`notes`]).
+    Note {
         path: String,
     },
     /// An edit or a whole file, in what Claude Code remembers.
@@ -117,7 +122,7 @@ pub fn is_quiet(name: &str, call: &Block) -> bool {
     let is_plan = |path: &str| of_claude_code(path).is_some_and(|path| path.starts_with("plans"));
     hako_runner::is_tool(name)
         || name == "EnterPlanMode"
-        || matches!(tool(name, call), Tool::Edit { path } | Tool::Write { path } if is_plan(&path))
+        || matches!(tool(name, call, None), Tool::Edit { path } | Tool::Write { path } if is_plan(&path))
 }
 
 /// Where `path` is in the folder that Claude Code has for itself. Claude can write it
@@ -133,7 +138,8 @@ fn of_claude_code(path: &str) -> Option<PathBuf> {
 }
 
 /// Whether the file is part of what is remembered in some folder
-/// (`projects/<folder>/memory/`): of a Bot, or of a repository that a worker works in.
+/// (`projects/<folder>/memory/`): of a repository that a worker works in, or of a Bot, which
+/// had that before it had notes.
 fn is_memory(path: &str) -> bool {
     of_claude_code(path).is_some_and(|path| {
         let mut parts = path.components().map(Component::as_os_str);
@@ -171,8 +177,10 @@ pub fn of_bot(line: &Line) -> Option<OfBot> {
     serde_json::from_str(did.get()).ok()
 }
 
-/// The tool of a `tool_use`.
-pub fn tool(name: &str, call: &Block) -> Tool {
+/// The tool of a `tool_use`. `folder` is the one that the Bot works in, if it is one that
+/// uses it.
+pub fn tool(name: &str, call: &Block, folder: Option<&Path>) -> Tool {
+    let is_note = |path: &str| folder.is_some_and(|folder| notes::is_note(folder, path));
     let known = line::read::<Input>(&call.input).and_then(|input| {
         Some(match name {
             "Bash" => Tool::Run {
@@ -201,6 +209,7 @@ pub fn tool(name: &str, call: &Block) -> Tool {
         })
     });
     match known {
+        Some(Tool::Edit { path } | Tool::Write { path }) if is_note(&path) => Tool::Note { path },
         Some(Tool::Edit { path } | Tool::Write { path }) if is_memory(&path) => {
             Tool::Memory { path }
         }
@@ -291,7 +300,7 @@ pub fn output(tool: &Tool, outcome: Outcome, line: &Line, result: &Block) -> Opt
     }
     if matches!(
         tool,
-        Tool::Edit { .. } | Tool::Write { .. } | Tool::Memory { .. }
+        Tool::Edit { .. } | Tool::Write { .. } | Tool::Note { .. } | Tool::Memory { .. }
     ) && outcome == Outcome::Done
     {
         // Claude Code does not say what changed in a notebook, or when it is a lot.

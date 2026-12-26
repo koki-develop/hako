@@ -1,18 +1,25 @@
 import type { ChangeEvent, KeyboardEvent, RefObject } from "react";
 
-import { CrossButton } from "../CrossButton";
+import { CrossButton } from "./CrossButton";
+
+import "./search.css";
 
 type SearchFieldProps = {
   ref: RefObject<HTMLInputElement | null>;
+  // What it is called, where that is not clear from its place.
+  label?: string;
   value: string;
   onChange: (value: string) => void;
   onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   // The id of the list it searches.
   list: string;
+  // Whether it has the keyboard as it comes.
+  autoFocus?: boolean;
 };
 
-// The search beside the name of a page. It has the keyboard as the page opens.
-export function SearchField({ ref, value, onChange, onKeyDown, list }: SearchFieldProps) {
+// The search beside the name of what it searches.
+export function SearchField(props: SearchFieldProps) {
+  const { ref, label = "検索", value, onChange, onKeyDown, list, autoFocus = false } = props;
   const clear = () => {
     onChange("");
     ref.current?.focus();
@@ -26,15 +33,15 @@ export function SearchField({ ref, value, onChange, onKeyDown, list }: SearchFie
         ref={ref}
         type="text"
         role="searchbox"
-        aria-label="検索"
+        aria-label={label}
         aria-controls={list}
         placeholder="検索"
         value={value}
         onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value)}
         onKeyDown={onKeyDown}
-        // The page is opened to find an app in it.
+        // Only where the page is opened to find something in it.
         // react-doctor-disable-next-line react-doctor/no-autofocus
-        autoFocus
+        autoFocus={autoFocus}
         spellCheck={false}
         autoCorrect="off"
         autoComplete="off"

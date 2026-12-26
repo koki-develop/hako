@@ -336,7 +336,7 @@ impl Talks {
             let hand = all.talks.get(id).and_then(|talk| talk.worker.as_ref());
             hand.map_or(Vec::new(), |hand| hand.is.sessions.clone())
         };
-        let kept = self.kept(&sessions, true)?;
+        let kept = self.kept(&sessions, None)?;
         let mut all = self.lock();
         let is_open = all.view.shows(id);
         let runs = all.hako_bots.is_some();

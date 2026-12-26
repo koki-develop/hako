@@ -1,8 +1,8 @@
-import { memo, type MouseEvent, type ReactNode } from "react";
+import { memo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 
-import { openLink } from "./backend";
+import { Address } from "./Address";
 import { CodeBlock } from "./CodeBlock";
 import { blocksOf, rehypeRuns, remarkGithub, remarkLines, remarkText } from "./markup";
 
@@ -37,20 +37,6 @@ const components: Components = {
     </div>
   ),
 };
-
-// One that is not for a browser, such as the path of a file, goes nowhere.
-function Address({ href = "", children }: { href?: string; children?: ReactNode }) {
-  if (!/^https?:\/\//i.test(href)) return children;
-  const onClick = (event: MouseEvent) => {
-    event.preventDefault();
-    void openLink(href);
-  };
-  return (
-    <a href={href} onClick={onClick} draggable={false}>
-      {children}
-    </a>
-  );
-}
 
 type BlockProps = { text: string; lines: boolean; runs: boolean };
 
