@@ -15,6 +15,7 @@ use super::on_the_way::{Counted, OnTheWay};
 use super::read;
 use super::recorder::{Copied, What};
 use crate::store::Failure;
+use crate::usage;
 
 /// What became of the history.
 pub enum News {
@@ -68,8 +69,11 @@ fn write_all(
     };
     for (copied, _counted) in copies {
         let is_images = matches!(copied.what, What::Images(_));
+        let (count, name, found_at) = (copied.count, copied.what.name(), copied.at);
         match write(&history, copied) {
             Ok(_) => {
+                let after = usage::now() - found_at;
+                log::info!("kept copy {count} as {name}, {after} ms after it was found");
                 tell(News::Kept);
                 if is_images {
                     convert_new();
@@ -125,6 +129,8 @@ fn texts_of<'a>(contents: &'a [Content], form: &str) -> Vec<Cow<'a, str>> {
 mod tests {
     use std::sync::mpsc::{Receiver, channel};
 
+    use log::Level;
+
     use super::*;
     use crate::clipboard::files::testing::{FOLDER, PHOTO, REPORT};
     use crate::clipboard::files::{BOOKMARK, name};
@@ -135,8 +141,7 @@ mod tests {
     use crate::clipboard::recorder::Recorder;
     use crate::clipboard::recorder::testing::{READS, plays};
     use crate::clipboard::watch::Watch;
-    use crate::testing::{Folder, PATIENCE, wait};
-    use crate::usage;
+    use crate::testing::{Folder, PATIENCE, keep_the_record, recorded_with, wait};
 
     /// Nothing is too old for the history.
     const SINCE: i64 = 0;
@@ -147,6 +152,7 @@ mod tests {
 
     fn copied(contents: Vec<Content>) -> Copied {
         Copied {
+            count: 0,
             what: What::Text {
                 contents,
                 whole: true,
@@ -208,6 +214,44 @@ mod tests {
         assert_eq!((clip.kind, clip.text.as_str()), (Kind::Text, "text"));
         assert_eq!(clip.source_app.as_deref(), Some("com.apple.Safari"));
         assert_eq!(history.contents(id).unwrap(), [Content::text("text")]);
+    }
+
+    /// Nothing of what was copied is in the line, which has only these words and
+    /// numbers.
+    #[test]
+    fn records_which_copy_was_kept_and_after_how_long() {
+        keep_the_record();
+        let folder = Folder::new();
+        let history = open(&folder);
+        // Counts that no other test has.
+        let copies = [
+            (9101, "text", text("secret")),
+            (9102, "images", an_image("secret")),
+            (9103, "files", files(&[REPORT], usage::now())),
+        ];
+        for (count, name, copied) in copies {
+            let found = Copied { count, ..copied };
+            let copies = [(found, OnTheWay::default().count())];
+            write_all(
+                || Ok(Arc::clone(&history)),
+                nothing,
+                &Arc::new(|_| {}),
+                copies,
+            )
+            .unwrap();
+
+            let recorded = recorded_with(&format!("copy {count}"));
+            assert_eq!(recorded.len(), 1, "{recorded:?}");
+            let (level, line) = &recorded[0];
+            assert_eq!(*level, Level::Info);
+            let after = line
+                .strip_prefix(&format!("kept copy {count} as {name}, "))
+                .and_then(|rest| rest.strip_suffix(" ms after it was found"));
+            assert!(
+                after.is_some_and(|after| after.parse::<u32>().is_ok()),
+                "{line}"
+            );
+        }
     }
 
     #[test]
@@ -344,6 +388,7 @@ mod tests {
             ]
         });
         Copied {
+            count: 0,
             what: What::Files(contents.collect()),
             source: Some("com.apple.finder".to_owned()),
             at,
@@ -421,6 +466,7 @@ mod tests {
 
     #[test]
     fn goes_on_with_the_next_copy_when_one_cannot_be_written() {
+        keep_the_record();
         let folder = Folder::new();
         let history = open(&folder);
         let pages = |most: i64| {
@@ -446,6 +492,15 @@ mod tests {
         .unwrap();
 
         assert_eq!(texts(&history), ["y".repeat(100_000)]);
+        // What SQLite says is wrong has nothing of the text.
+        let recorded = recorded_with("could not keep what was copied");
+        assert_eq!(
+            recorded,
+            [(
+                Level::Error,
+                "could not keep what was copied: database or disk is full".to_owned()
+            )]
+        );
     }
 
     #[test]

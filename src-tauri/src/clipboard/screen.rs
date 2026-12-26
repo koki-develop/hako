@@ -201,7 +201,12 @@ pub fn turn_away(app: &AppHandle) {
 /// What the page shows of the history first, for the turn `round`.
 #[tauri::command]
 pub async fn first_clips(app: AppHandle, round: u64) -> Result<Answer, String> {
-    in_the_background(move || app.state::<State>().view.shown.first(round)).await
+    in_the_background(move || {
+        let answer = app.state::<State>().view.shown.first(round);
+        log::info!("{}", answer.in_the_record());
+        answer
+    })
+    .await
 }
 
 /// What was copied that has every word of the query.
@@ -425,8 +430,11 @@ fn changed(app: &AppHandle) {
     } else {
         (WINDOW_LABEL, CHANGED_EVENT)
     };
-    if let Err(error) = app.emit_to(label, event, ()) {
-        log::error!("failed to tell the webview the clipboard history changed: {error}");
+    match app.emit_to(label, event, ()) {
+        Ok(()) => log::info!("told the page that the history has changed"),
+        Err(error) => {
+            log::error!("failed to tell the webview the clipboard history changed: {error}");
+        }
     }
 }
 

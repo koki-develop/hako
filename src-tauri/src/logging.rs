@@ -131,54 +131,15 @@ fn one_line(message: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Mutex, Once};
-
-    use log::{Level, Log, Metadata, Record};
+    use log::Level;
 
     use super::*;
-
-    /// What was recorded while the tests ran, by every test at once.
-    static RECORDS: Mutex<Vec<(Level, String)>> = Mutex::new(Vec::new());
-
-    struct Recorder;
-
-    impl Log for Recorder {
-        fn enabled(&self, _metadata: &Metadata) -> bool {
-            true
-        }
-        fn log(&self, record: &Record) {
-            RECORDS
-                .lock()
-                .unwrap()
-                .push((record.level(), record.args().to_string()));
-        }
-        fn flush(&self) {}
-    }
-
-    /// Records into [`RECORDS`], and panics into the record, from now on.
-    fn record_into_records() {
-        static START: Once = Once::new();
-        START.call_once(|| {
-            log::set_logger(&Recorder).expect("no other test sets a logger");
-            log::set_max_level(log::LevelFilter::Info);
-            record_panics();
-        });
-    }
-
-    /// What was recorded with `words` in it.
-    fn recorded_with(words: &str) -> Vec<(Level, String)> {
-        RECORDS
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|(_, message)| message.contains(words))
-            .cloned()
-            .collect()
-    }
+    use crate::testing::{keep_the_record, recorded_with};
 
     #[test]
     fn records_a_panic_as_an_error() {
-        record_into_records();
+        keep_the_record();
+        record_panics();
 
         let result = panic::catch_unwind(|| panic!("a panic only this test makes"));
 
@@ -190,7 +151,7 @@ mod tests {
 
     #[test]
     fn records_a_page_error_on_one_line() {
-        record_into_records();
+        keep_the_record();
 
         record_page_error("a page error only this test makes\n    at line 1".to_owned());
 

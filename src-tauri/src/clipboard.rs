@@ -161,23 +161,26 @@ impl Following {
         if self.stopped.load(Ordering::Relaxed) {
             return false;
         }
-        let found = self.watch.look(platform::count(), || {
-            is_allowed_now(&self.is_allowed, &mut self.was_allowed)
+        let count = platform::count();
+        let found = self.watch.look(count, || {
+            is_kept(count, &self.is_allowed, &mut self.was_allowed)
         });
         self.read(found);
         true
     }
 
     fn came_to_front(&mut self, app: Option<String>) {
-        let found = self.watch.came_to_front(app, platform::count(), || {
-            is_allowed_now(&self.is_allowed, &mut self.was_allowed)
+        let count = platform::count();
+        let found = self.watch.came_to_front(app, count, || {
+            is_kept(count, &self.is_allowed, &mut self.was_allowed)
         });
         self.read(found);
     }
 
     fn keep(&mut self, text: &str, source: &str) {
-        if is_allowed_now(&self.is_allowed, &mut self.was_allowed) {
-            self.recorder.keep(text, source);
+        let count = self.watch.seen();
+        if is_kept(count, &self.is_allowed, &mut self.was_allowed) {
+            self.recorder.keep(count, text, source);
         }
     }
 
@@ -186,6 +189,18 @@ impl Following {
             self.recorder.read(found);
         }
     }
+}
+
+/// Whether the copy that was found, with the count, is to be kept. The record says
+/// what becomes of each: that it was found, and then that it was kept (`keeper.rs`)
+/// or why it was not, so that the last line tells where one got lost.
+fn is_kept(count: i64, is_allowed: impl Fn() -> bool, before: &mut bool) -> bool {
+    let is_allowed = is_allowed_now(is_allowed, before);
+    log::info!("found copy {count}");
+    if !is_allowed {
+        recorder::record_not_kept(count, "macOS does not let Hako read what is copied");
+    }
+    is_allowed
 }
 
 /// Whether what is copied is read now, which is recorded when it was not before,
@@ -231,8 +246,10 @@ pub fn ask_by_reading() {
 
 #[cfg(test)]
 mod tests {
+    use log::Level;
+
     use super::*;
-    use crate::testing::{Folder, PATIENCE};
+    use crate::testing::{Folder, PATIENCE, keep_the_record, recorded_with};
 
     #[test]
     fn looks_until_nothing_can_be_kept() {
@@ -247,6 +264,21 @@ mod tests {
         assert!(following.look());
         stopped.store(true, Ordering::Relaxed);
         assert!(!following.look());
+    }
+
+    #[test]
+    fn records_each_copy_it_finds_and_that_macos_does_not_let_it_read_one() {
+        keep_the_record();
+        // Counts that no other test has.
+        for (count, is_allowed) in [(9201, true), (9202, false), (9203, false)] {
+            assert_eq!(is_kept(count, || is_allowed, &mut false), is_allowed);
+            let mut lines = vec![(Level::Info, format!("found copy {count}"))];
+            if !is_allowed {
+                let why = "macOS does not let Hako read what is copied";
+                lines.push((Level::Info, format!("did not keep copy {count}: {why}")));
+            }
+            assert_eq!(recorded_with(&format!("copy {count}")), lines);
+        }
     }
 
     #[test]

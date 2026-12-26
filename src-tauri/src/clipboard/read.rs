@@ -104,7 +104,7 @@ pub fn read_if_asked(arguments: impl Iterator<Item = String>) -> bool {
     end_this_process_after(LIMIT);
     // Hako itself does not know at once that the user gave this or took it back.
     if !permissions::may_control_apps() {
-        let _ = Sender::new(io::stdout().lock()).ended(End::NotKept);
+        let _ = Sender::new(io::stdout().lock()).ended(End::NotAllowed);
         return true;
     }
     // It fails when Hako is gone, and then nobody waits for it.

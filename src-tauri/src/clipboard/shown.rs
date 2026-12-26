@@ -31,6 +31,17 @@ pub enum Answer {
     Read { clips: Vec<Row>, total: usize },
 }
 
+impl Answer {
+    /// What the page was given, for the record.
+    pub fn in_the_record(&self) -> String {
+        match self {
+            Answer::Reading => "the page shows before the history is read".to_owned(),
+            Answer::Failed => "the page shows that the history could not be read".to_owned(),
+            Answer::Read { total, .. } => format!("the page got {total} clips of the history"),
+        }
+    }
+}
+
 /// One thing that was copied, as the list shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -547,6 +558,33 @@ mod tests {
         match answer {
             Answer::Read { total, .. } => total,
             answer => panic!("not read: {answer:?}"),
+        }
+    }
+
+    #[test]
+    fn records_how_many_clips_the_page_got_and_none_of_them() {
+        let secret = Row {
+            id: 1,
+            copied_at: 0,
+            shows: RowOf::Text {
+                line: "secret".to_owned(),
+            },
+        };
+        for (answer, recorded) in [
+            (Answer::Reading, "the page shows before the history is read"),
+            (
+                Answer::Failed,
+                "the page shows that the history could not be read",
+            ),
+            (
+                Answer::Read {
+                    clips: vec![secret],
+                    total: 1,
+                },
+                "the page got 1 clips of the history",
+            ),
+        ] {
+            assert_eq!(answer.in_the_record(), recorded);
         }
     }
 
