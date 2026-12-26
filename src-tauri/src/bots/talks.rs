@@ -16,7 +16,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use hako_runner::claude::{self, Model, Says, State as Doing, session};
+use hako_runner::claude::{self, Answered, Model, Says, State as Doing, session};
+use hako_runner::hooks::{self, Hooks};
 use hako_runner::keep::{self, KEEPS_ALL};
 use hako_runner::messages::{
     Ask, Choice, Event, INITIALIZED, Keep, Message, NotStarted, Numbered, Request, Session, Start,
@@ -30,7 +31,7 @@ use super::attach::Found;
 use super::bot::{self, Bot, Bots};
 use super::commands::Commands;
 use super::conversation::question::{Answer, Question};
-use super::conversation::{Change, Conversation, Item, Output, said_at};
+use super::conversation::{Change, Conversation, Held, Item, Output, said_at};
 use super::holdup::Holdup;
 use super::memories::{self, Memory};
 use super::news::{self, Came, News};
@@ -94,6 +95,7 @@ pub enum Told {
         compacting: Option<String>,
         state: State,
         queue: Vec<Text>,
+        held: Option<Vec<String>>,
         runs: Box<Runs>,
         asking: Vec<WorkerAsks>,
         known: Vec<Known>,
@@ -102,6 +104,9 @@ pub enum Told {
     Now(State),
     /// All that is in the queue now.
     Queue(Vec<Text>),
+    /// Why hooks of the user held back what is in the box to write in again, or that nothing
+    /// was, any more.
+    Held(Option<Vec<String>>),
     Runs(Runs),
     /// What there is to offer after a `/` is not the same any more ([`Talks::commands`]).
     Commands,
@@ -305,6 +310,8 @@ impl View {
 struct Listed {
     row: Row,
     news: News,
+    /// Whether its file says that it has something new.
+    is_kept: bool,
     /// What its workers wait for answers to, the newest first.
     asking: Vec<WorkerAsks>,
     known: Vec<Known>,
@@ -355,8 +362,19 @@ struct Talk {
     returned: Vec<Returned>,
     /// How often something was returned.
     returns: u64,
+    hooks: Hooks,
+    /// Why hooks of the user held back what they said last, which went back to them, until
+    /// they say something else or the box to write in is empty.
+    held: Option<Whys>,
     runs: Runs,
     commands: Arc<Commands>,
+}
+
+/// Why hooks held something back, each once.
+struct Whys {
+    /// The number of what went back then ([`Returned`]).
+    number: u64,
+    whys: Vec<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -581,6 +599,7 @@ impl Talks {
             writing: String::new(),
             state: State::Failed(Trouble::no_conversation(error.to_string())),
             queue: Vec::new(),
+            held: None,
             runs: Box::default(),
             asking: Vec::new(),
             known: Vec::new(),
@@ -605,6 +624,7 @@ impl Talks {
             compacting: conversation.compacting().map(String::from),
             state: talk.state(),
             queue: talk.waiting.queue().to_vec(),
+            held: talk.whys(),
             runs: Box::new(talk.runs.clone()),
             asking,
             known,
@@ -841,6 +861,7 @@ impl Talks {
                 return Vec::new();
             }
             is_said = true;
+            talk.held = None;
             let answered = if answers {
                 mem::take(&mut talk.asks)
             } else {
@@ -977,6 +998,17 @@ impl Talks {
         }
     }
 
+    /// There is nothing in the box to write in to a Bot or a worker. What is on its way there
+    /// comes after that.
+    pub fn is_empty(&self, id: &str) {
+        self.act(id, |talk, _| {
+            if talk.returned.is_empty() {
+                talk.held = None;
+            }
+            Vec::new()
+        });
+    }
+
     /// The user chooses what a Bot or a worker runs with, from now on.
     pub fn choose(&self, id: &str, choice: Choice) {
         self.act(id, |talk, ask| {
@@ -1100,6 +1132,8 @@ impl Talks {
         let signs_in = |signing_in: &SignIn| signing_in.since.elapsed() < SIGN_IN_TIME;
         !all.deleting.is_empty()
             || all.signing_in.as_ref().is_some_and(signs_in)
+            // It would be lost, and the user is to see it first.
+            || all.list.values().any(|listed| listed.news.held().next().is_some())
             || all.talks.values().any(is_busy)
     }
 
@@ -1134,6 +1168,7 @@ impl Talks {
                 // As it is now: that took a moment.
                 row: row(&self.bot(id)?),
                 news: News::new(words, bot.unread),
+                is_kept: bot.unread,
                 asking: Vec::new(),
                 known: Vec::new(),
             });
@@ -1184,7 +1219,7 @@ impl Talks {
         let bot = bot_of(id);
         let (state, returns) = (talk.state(), talk.returns);
         let (queue, runs) = (talk.waiting.queue().to_vec(), talk.runs.clone());
-        let commands = talk.commands.clone();
+        let (commands, held) = (talk.commands.clone(), talk.whys());
         let unanswered = talk.unanswered();
         let changes = change(talk, &|what| {
             if let Some((_, ask)) = &hako_bots {
@@ -1216,6 +1251,9 @@ impl Talks {
         if shows {
             if talk.waiting.queue() != queue {
                 (self.0.tell)(id, Told::Queue(talk.waiting.queue().to_vec()));
+            }
+            if talk.whys() != held {
+                (self.0.tell)(id, Told::Held(talk.whys()));
             }
             if talk.runs != runs {
                 (self.0.tell)(id, Told::Runs(talk.runs.clone()));
@@ -1263,11 +1301,6 @@ impl Talks {
         let trouble = talk.failure.as_ref().or(trouble);
         let held_up = talk.held_up.as_ref().map(|holdup| holdup.short);
         let short = held_up.or(trouble.map(|trouble| trouble.short));
-        listed.row.says = match (talk.asks.first(), short) {
-            (Some(asks), _) => asks.sentence.clone(),
-            (None, Some(short)) => short.into(),
-            (None, None) => conversation.map_or(String::new(), Conversation::last_words),
-        };
         listed.row.at_work = talk.is_at_work() && talk.asks.is_empty();
         listed.row.workers = workers::rows(&workers);
         let sees = |id: &str| view.in_front && view.shows(id);
@@ -1277,6 +1310,16 @@ impl Talks {
             let id = format!("{}/{}", asking.worker, asking.question.id);
             (id, sees(bot) || sees(&asking.worker))
         });
+        let held = talk.held.iter().map(|held| (held.id(bot), sees(bot)));
+        // It goes back to the conversation with the worker.
+        let of_each = workers.iter().filter_map(|(id, _, talk)| {
+            // One that is stopped is not in the list any more.
+            if talk.is_over() {
+                return None;
+            }
+            let held = talk.held.as_ref()?;
+            Some((held.id(id), sees(id)))
+        });
         let at_work = talk.is_at_work();
         let came = listed.news.look(news::Now {
             seen: sees(bot),
@@ -1285,7 +1328,14 @@ impl Talks {
             stopped: talk.stopped || all.is_ending,
             words: conversation.map_or(0, Conversation::words),
             asks: asks.chain(of_workers).collect(),
+            held: held.chain(of_each).collect(),
         });
+        let held = listed.held(talk);
+        listed.row.says = match (talk.asks.first(), held.or(short)) {
+            (Some(asks), _) => asks.sentence.clone(),
+            (None, Some(short)) => short.into(),
+            (None, None) => conversation.map_or(String::new(), Conversation::last_words),
+        };
         listed.row.unread = listed.news.is_any();
         // What keeps it from going on comes as words too.
         let answered = came.said > 0 && !came.broke_off && trouble.is_none();
@@ -1295,9 +1345,9 @@ impl Talks {
         if let Some(talk) = talks.get_mut(bot) {
             talk.stopped &= at_work;
         }
-        if listed.row.unread != row.unread {
-            let unread = listed.row.unread;
-            self.write(bot, |bot| bot.unread = unread);
+        let is_kept = listed.news.is_kept();
+        if mem::replace(&mut listed.is_kept, is_kept) != is_kept {
+            self.write(bot, |bot| bot.unread = is_kept);
         }
         if listed.row != row {
             (self.0.tell)(bot, Told::Row(listed.row.clone()));
@@ -1717,7 +1767,11 @@ impl Talks {
                 if let Some(commands) = claude::commands(&line) {
                     talk.commands = Arc::new(Commands::new(commands));
                 }
-                match Says::read(&line) {
+                let says = Says::read(&line);
+                if let Some(held) = says.as_ref().and_then(|says| talk.hooks.take(says)) {
+                    changes = talk.hold(held);
+                }
+                match says {
                     Some(Says::Is(doing)) => {
                         let idle = doing == Doing::Idle;
                         talk.busy = !idle;
@@ -1733,12 +1787,15 @@ impl Talks {
                     Some(Says::Began(said)) => {
                         talk.stopped = false;
                         talk.is_signed_in = false;
-                        changes = match talk.waiting.began(&said) {
+                        changes.extend(match talk.waiting.began(&said) {
                             Some(text) => talk.says(&text.id, &text.parts),
                             None => talk.began(&said, said_at(&line)),
-                        };
+                        });
                     }
-                    Some(Says::Dropped(said)) => changes = talk.never_began(Some(&said)),
+                    Some(Says::Dropped(said)) => changes.extend(talk.never_began(Some(&said))),
+                    Some(Says::Answered(Answered::Halted)) => {
+                        changes.extend(self.halted(talk, &line));
+                    }
                     Some(Says::Asks(id, _)) => {
                         match Question::read(id, &line, &|id| self.look_of(id)) {
                             Ok(question) => talk.asks.push(question),
@@ -1752,7 +1809,7 @@ impl Talks {
                         }
                         Some(asked) => {
                             let back = talk.waiting.answered(&asked, &line);
-                            changes = talk.get_back(back);
+                            changes.extend(talk.get_back(back));
                         }
                         None => {}
                     },
@@ -1785,6 +1842,27 @@ impl Talks {
         }
     }
 
+    /// A hook of the user stopped it in the middle of an answer. Claude Code has kept why by
+    /// now, and does not say it. A conversation that is not here is read with that in it.
+    fn halted(&self, talk: &mut Talk, line: &str) -> Vec<Change> {
+        let Some(conversation) = &mut talk.conversation else {
+            return Vec::new();
+        };
+        let kept = session(line).map_or(Ok(None), |session| {
+            let kept = self.kept(&[session], talk.worker.is_some())?;
+            Ok::<_, io::Error>(kept.last_halt(conversation))
+        });
+        let kept = kept.unwrap_or_else(|error| {
+            log::error!("failed to read why a hook stopped a Bot: {error}");
+            None
+        });
+        match (kept, new_uuid()) {
+            (Some(halt), _) => conversation.have(halt),
+            (None, Ok(id)) => conversation.halt(id, said_at(line), &[]),
+            (None, Err(_)) => Vec::new(),
+        }
+    }
+
     /// The name of the Bot with this ID, and what it is to do.
     fn look_of(&self, id: &str) -> Option<(String, String)> {
         Some((self.bot(id).ok()?.name, self.0.bots.task(id).ok()?))
@@ -1812,7 +1890,30 @@ impl Talks {
     }
 }
 
+impl Whys {
+    /// Another one each time, also among the workers of a Bot.
+    fn id(&self, of: &str) -> String {
+        format!("{of}/held/{}", self.number)
+    }
+}
+
+/// What the list and the notices say of what a hook held back.
+const NOT_SENT: &str = "送信できませんでした。";
+const NOT_SENT_TO_WORKER: &str = "ワーカーに送信できませんでした。";
+
 impl Listed {
+    /// What the list says of what a hook held back. The Bot itself is the `talk`. Once the
+    /// user saw it, it is not said of one that is at work, which looks as if that failed,
+    /// nor of a worker, which has it in its own conversation.
+    fn held(&self, talk: &Talk) -> Option<&'static str> {
+        let own = talk.held.as_ref().map(|held| held.id(&self.row.id));
+        let mut unseen = self.news.held();
+        match own {
+            Some(own) if !talk.is_at_work() || unseen.any(|id| id == own) => Some(NOT_SENT),
+            _ => self.news.held().next().map(|_| NOT_SENT_TO_WORKER),
+        }
+    }
+
     /// What the notices say of what came. The Bot itself is the `talk`.
     fn notices(&self, came: &Came, talk: &Talk) -> Vec<notices::Told> {
         let bot = &self.row.id;
@@ -1850,6 +1951,12 @@ impl Listed {
                 say(question(&id), sentence);
             }
         }
+        for id in &came.held {
+            let own = talk.held.as_ref().map(|held| held.id(bot));
+            let is_own = own.as_ref() == Some(id);
+            let body = if is_own { NOT_SENT } else { NOT_SENT_TO_WORKER };
+            say(question(id), body.into());
+        }
         told
     }
 }
@@ -1879,6 +1986,8 @@ impl Talk {
             waiting: Waiting::default(),
             returned: Vec::new(),
             returns: 0,
+            hooks: Hooks::default(),
+            held: None,
             runs: Runs {
                 chosen,
                 ..Runs::default()
@@ -1973,6 +2082,65 @@ impl Talk {
         conversation.map_or(Vec::new(), |conversation| conversation.unsay(&back.shown))
     }
 
+    /// Why hooks held back what is in the box to write in again.
+    fn whys(&self) -> Option<Vec<String>> {
+        self.held.as_ref().map(|held| held.whys.clone())
+    }
+
+    /// A hook of the user held something back. They get back what they said, and the
+    /// conversation says so of the rest.
+    fn hold(&mut self, held: hooks::Held) -> Vec<Change> {
+        let hooks::Held {
+            id,
+            at,
+            kept,
+            whys,
+            texts,
+        } = held;
+        if kept {
+            // Claude Code keeps it, and what was said.
+            let conversation = self.conversation.as_mut();
+            return conversation.map_or(Vec::new(), |here| here.halt(id, at, &whys));
+        }
+        let back = self.waiting.held(&texts);
+        let is_own = back.parts.is_some();
+        let mut changes = self.get_back(back);
+        if is_own {
+            let mut all = self.whys().unwrap_or_default();
+            for why in &whys {
+                if !all.contains(why) {
+                    all.push(why.clone());
+                }
+            }
+            self.held = Some(Whys {
+                number: self.returns,
+                whys: all,
+            });
+        }
+        let is_it = |heard: &&Heard| texts.contains(&heard.id);
+        let heard = self.heard.iter().filter(is_it);
+        // What a Bot heard of its workers has lines of its own.
+        let told: Vec<_> = heard
+            .map(|heard| (heard.id.clone(), heard.text.clone()))
+            .collect();
+        if is_own && let Some(hand) = &mut self.worker {
+            let is_own = |id: &String| !told.iter().any(|(told, _)| told == id);
+            hand.returned.extend(texts.into_iter().filter(is_own));
+        }
+        if is_own && told.is_empty() {
+            return changes;
+        }
+        let mut held = Held { id, at, whys, told };
+        match &mut self.worker {
+            Some(hand) => hand.held.push(held.clone()),
+            None => held.told.clear(),
+        }
+        if let Some(conversation) = &mut self.conversation {
+            changes.extend(conversation.hold(&held));
+        }
+        changes
+    }
+
     /// Nothing of it runs any more, and it is started again first.
     fn off(&mut self, failure: Option<Trouble>) -> Vec<Change> {
         self.stage = Stage::Off;
@@ -2000,6 +2168,8 @@ impl Talk {
         self.held_up = None;
         self.background = false;
         self.is_outdated = false;
+        let held = self.hooks.end();
+        let held = held.map_or(Vec::new(), |held| self.hold(held));
         self.unanswered = self.unanswered();
         self.asks.clear();
         let back = self.waiting.ended();
@@ -2012,7 +2182,7 @@ impl Talk {
         }
         let conversation = self.conversation.as_mut();
         let ended = conversation.map(|conversation| conversation.end_all(&self.unanswered));
-        [self.get_back(back), unread, ended.unwrap_or_default()].concat()
+        [held, self.get_back(back), unread, ended.unwrap_or_default()].concat()
     }
 
     /// There is no Claude Code. What the user said to a worker is given to the next one
@@ -2151,6 +2321,7 @@ mod tests {
     use crate::testing::Folder;
 
     mod bots;
+    mod hooks;
     mod workers;
 
     const LIMIT: Duration = Duration::from_secs(30);
@@ -2742,6 +2913,7 @@ mod tests {
             compacting: None,
             state,
             queue: vec![],
+            held: None,
             runs: Box::default(),
             asking: vec![],
             known: vec![],
