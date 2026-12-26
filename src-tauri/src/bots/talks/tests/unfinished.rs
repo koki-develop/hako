@@ -154,12 +154,20 @@ fn a_worker_that_hako_cut_off_goes_on_apart_from_its_bot() {
     let hako = again(hako);
     hako.talks.tell_of_unfinished().unwrap();
     assert_eq!(hako.notices(), [format!("「ログイン」{STOPPED}")]);
-    assert!(hako.talks.rows().unwrap()[0].unread);
-    assert_eq!(hako.state_of(&hako.bot.id), State::Idle);
-    // The Bot runs then, but has nothing to answer to.
+    let row = hako.talks.rows().unwrap().remove(0);
+    assert_eq!((row.says.as_str(), row.unread), (STOPPED, true));
+    // The user is to find it where they look first.
     hako.open();
+    while !matches!(hako.told(), Told::Opened { state, .. } if state == stopped()) {}
+    assert!(hako.hears.try_recv().is_err());
+    // The Bot does something else, and has nothing to answer to after that.
+    hako.say("a");
     let hear = hako.hears.recv_timeout(LIMIT).unwrap();
     hako.start();
+    let said = hako.sent().0;
+    hako.state(&hear, "running", "s");
+    hako.line(&hear, &began(&said));
+    hako.state(&hear, "idle", "s");
     hako.talks.in_front(true);
     let known = Worker {
         working: false,
@@ -189,6 +197,7 @@ fn a_worker_that_hako_cut_off_goes_on_apart_from_its_bot() {
     assert_eq!(asked.conversation, id);
     assert!(matches!(&asked.ask, Ask::Send { line } if line.contains("続けて")));
     hako.happens_in(&id, &hear, Event::Started);
+    assert_eq!(hako.state_of(&hako.bot.id), State::Idle);
     // Its Bot is done with it.
     let ended = Worker {
         stopped: true,
@@ -198,32 +207,80 @@ fn a_worker_that_hako_cut_off_goes_on_apart_from_its_bot() {
     assert!(hako.unfinished().is_empty());
 }
 
-#[test]
-fn going_on_with_the_bot_leaves_its_worker_where_it_broke_off() {
+/// Two workers, both at work as Hako ends.
+fn with_workers_cut_off(bot_too: bool) -> (Outside, [String; 2]) {
     let (hako, hear) = with_worker();
-    let id = worker_of(&hako);
-    hako.say("a");
-    hako.runs(&hear, &id, "running");
+    let ids = [1, 2].map(|number| format!("{}/w{number}", hako.bot.id));
+    let both = [worker(1, "ログイン"), worker(2, "検索")].map(|is| Worker {
+        sessions: vec![format!("s{}", is.number)],
+        ..is
+    });
+    hako.happens(&hear, Event::Workers(both.to_vec()));
+    if bot_too {
+        hako.runs(&hear, &hako.bot.id, "running");
+    }
+    for id in &ids {
+        hako.runs(&hear, id, "running");
+    }
     let hako = again(hako);
     hako.talks.read_all().unwrap();
-    assert_eq!(hako.notices(), [STOPPED]);
-    assert_eq!(hako.unfinished(), [hako.bot.id.clone(), id.clone()]);
+    assert_eq!(hako.unfinished().len(), if bot_too { 3 } else { 2 });
+    (hako, ids)
+}
 
+#[test]
+fn all_that_hako_cut_off_goes_on_with_the_bot() {
+    for bot_too in [false, true] {
+        let (hako, ids) = with_workers_cut_off(bot_too);
+        let bot = hako.bot.id.clone();
+        hako.open();
+        while !matches!(hako.told(), Told::Opened { state, .. } if state == stopped()) {}
+        hako.talks.go_on(&bot).unwrap();
+        assert!(ids.iter().all(|id| hako.state_of(id) != stopped()));
+        assert_ne!(hako.state_of(&bot), stopped());
+        let hear = hako.hears.recv_timeout(LIMIT).unwrap();
+        hako.start();
+        let mut told: Vec<_> = (0..if bot_too { 3 } else { 2 })
+            .map(|_| hako.asked.recv_timeout(LIMIT).unwrap())
+            .filter(|asked| matches!(&asked.ask, Ask::Send { line } if line.contains("続けて")))
+            .map(|asked| asked.conversation)
+            .collect();
+        told.sort();
+        let mut all = ids.to_vec();
+        all.extend(bot_too.then(|| bot.clone()));
+        all.sort();
+        assert_eq!(told, all, "{bot_too}");
+        hako.asks_nothing();
+        hako.runs(&hear, &ids[0], "running");
+        // What did not start yet is still to go on, if Hako ended now.
+        assert_eq!(hako.unfinished(), all);
+    }
+}
+
+#[test]
+fn the_bot_says_so_until_the_last_worker_goes_on() {
+    let (hako, ids) = with_workers_cut_off(false);
+    let bot = hako.bot.id.clone();
     hako.open();
-    hako.talks.go_on(&hako.bot.id).unwrap();
-    let hear = hako.hears.recv_timeout(LIMIT).unwrap();
+    // Also once it did something else.
+    hako.say("a");
     hako.start();
-    // It did not read that.
-    let (said, text) = hako.sent();
-    assert_eq!(text, "a");
+    let hear = hako.hears.recv_timeout(LIMIT).unwrap();
+    let said = hako.sent().0;
+    assert_eq!(hako.state_of(&bot), State::Working);
+    assert_ne!(hako.talks.rows().unwrap()[0].says, STOPPED);
     hako.state(&hear, "running", "s");
     hako.line(&hear, &began(&said));
     hako.state(&hear, "idle", "s");
-    assert_eq!(hako.unfinished(), [id.as_str()]);
-    let hako = again(hako);
-    hako.talks.read_all().unwrap();
-    assert_eq!(hako.state_of(&hako.bot.id), State::Idle);
-    assert_eq!(hako.state_of(&id), stopped());
+    assert_eq!(hako.state_of(&bot), stopped());
+    hako.asks_nothing();
+
+    hako.talks.go_on(&ids[0]).unwrap();
+    assert_eq!(hako.state_of(&ids[1]), stopped());
+    while hako.told() != Told::Now(stopped()) {}
+    hako.talks.go_on(&ids[1]).unwrap();
+    while hako.told() != Told::Now(State::Idle) {}
+    assert_ne!(hako.talks.rows().unwrap()[0].says, STOPPED);
 }
 
 #[test]

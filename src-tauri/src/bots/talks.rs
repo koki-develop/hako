@@ -333,6 +333,8 @@ struct Talk {
     /// Whether it was in the middle of something when the failure came, which it is to go
     /// on with after that.
     cut_off: bool,
+    /// Whether Hako ended while workers of the Bot were at work, which are still to go on.
+    has_stopped_workers: bool,
     busy: bool,
     held_up: Option<Holdup>,
     /// Whether commands that it left running still do.
@@ -568,7 +570,9 @@ impl Talks {
         let talk = all.talks.get(id).ok_or(io::ErrorKind::NotFound)?;
         let is_here = talk.conversation.is_some();
         let bots = all.talks.get(bot).into_iter();
-        let has_failed = bots.chain([talk]).any(|talk| talk.failure.is_some());
+        let has_failed = bots
+            .chain([talk])
+            .any(|talk| talk.failure.is_some() || matches!(talk.state(), State::Failed(_)));
         let left = all.view.open.replace(id.into());
         if is_here {
             self.show(&all, id);
@@ -639,7 +643,26 @@ impl Talks {
 
     /// The user wants a Bot or a worker to go on that something kept from it. Where it
     /// broke off, it has to be told so, unless there is something else that it is to read.
+    /// The workers that stopped with Hako go on with their Bot.
     pub fn go_on(&self, id: &str) -> io::Result<()> {
+        let stopped = {
+            let all = self.lock();
+            let talk = all.talks.get(id);
+            let talk = talk.filter(|talk| talk.state() == State::Failed(Trouble::stopped()));
+            talk.map(|talk| {
+                let own = talk.failure.is_some().then(|| id.to_string());
+                own.into_iter()
+                    .chain(workers::stopped(id, &all.talks))
+                    .collect::<Vec<_>>()
+            })
+        };
+        if let Some(stopped) = stopped {
+            for id in &stopped {
+                self.have_go_on(id)?;
+            }
+            self.start_for(bot_of(id), &stopped);
+            return Ok(());
+        }
         let signs_in = {
             let all = self.lock();
             match all.talks.get(id) {
@@ -662,6 +685,12 @@ impl Talks {
         if signs_in.is_some() {
             return Ok(());
         }
+        self.have_go_on(id)?;
+        self.start(id);
+        Ok(())
+    }
+
+    fn have_go_on(&self, id: &str) -> io::Result<()> {
         let said = new_uuid()?;
         self.act(id, |talk, ask| {
             talk.waiting.go_on();
@@ -677,7 +706,6 @@ impl Talks {
             talk.give(&self.0.pictures, ask);
             changes
         });
-        self.start(id);
         Ok(())
     }
 
@@ -1359,9 +1387,18 @@ impl Talks {
         let All {
             talks, list, view, ..
         } = all;
-        let (Some(talk), Some(listed)) = (talks.get(bot), list.get_mut(bot)) else {
+        let any_stopped = !workers::stopped(bot, talks).is_empty();
+        let (Some(talk), Some(listed)) = (talks.get_mut(bot), list.get_mut(bot)) else {
             return;
         };
+        let state = talk.state();
+        talk.has_stopped_workers = any_stopped;
+        let now = talk.state();
+        if now != state && view.shows(bot) && talk.conversation.is_some() {
+            (self.0.tell)(bot, Told::Now(now.clone()));
+        }
+
+        let talk = &talks[bot];
         let workers = workers::of(bot, talks);
         if workers::ask(&workers, &mut listed.asking) && view.shows(bot) {
             (self.0.tell)(bot, Told::Asking(listed.asking.clone()));
@@ -1379,7 +1416,11 @@ impl Talks {
         let trouble = conversation.and_then(Conversation::trouble);
         let trouble = talk.failure.as_ref().or(trouble);
         let held_up = talk.held_up.as_ref().map(|holdup| holdup.short);
-        let short = held_up.or(trouble.map(|trouble| trouble.short));
+        let shown = match &now {
+            State::Failed(shown) => Some(shown),
+            _ => trouble,
+        };
+        let short = held_up.or(shown.map(|trouble| trouble.short));
         listed.row.says = match (talk.asks.first(), short) {
             (Some(asks), _) => asks.sentence.clone(),
             (None, Some(short)) => short.into(),
@@ -1435,8 +1476,12 @@ impl Talks {
     /// Runs the Claude Code of a Bot, unless it runs. With a worker, that of its Bot, as
     /// Hako Bots knows of the worker from then on, and the Bot is to hear of it.
     fn start(&self, id: &str) {
+        self.start_for(bot_of(id), &[id.into()]);
+    }
+
+    /// Does so for these of the Bot at once.
+    fn start_for(&self, bot: &str, ids: &[String]) {
         let mut all = self.lock();
-        let bot = bot_of(id);
         let talk = all.talks.get(bot);
         if all.is_ending || !talk.is_some_and(|talk| talk.stage == Stage::Off) {
             return;
@@ -1447,9 +1492,10 @@ impl Talks {
                 if talk.stage == Stage::Off {
                     talk.stage = Stage::Preparing;
                     // One that broke off goes on only when the user wants that one to.
-                    let kept = |trouble: &Trouble| each != id && trouble.is_in_the_middle();
+                    let is_other = !ids.contains(&each);
+                    let kept = |trouble: &Trouble| is_other && trouble.is_in_the_middle();
                     if talk.failure.take_if(|trouble| !kept(trouble)).is_some()
-                        && each != id
+                        && is_other
                         && talk.cut_off
                         && !talk.waiting.is_any_next()
                     {
@@ -2023,6 +2069,7 @@ impl Talk {
             stage: Stage::Off,
             failure: None,
             cut_off: false,
+            has_stopped_workers: false,
             busy: false,
             held_up: None,
             background: false,
@@ -2055,6 +2102,9 @@ impl Talk {
             (None, _) if let Some(holdup) = &self.held_up => State::HeldUp(holdup.clone()),
             (None, Stage::Preparing) => State::Preparing,
             (None, _) if self.is_at_work() => State::Working,
+            // They cannot go on before the user signs in.
+            (None, _) if self.is_signed_out(self.conversation.as_ref()) => State::Idle,
+            (None, _) if self.has_stopped_workers => State::Failed(Trouble::stopped()),
             (None, _) => State::Idle,
         }
     }
@@ -2100,7 +2150,7 @@ impl Talk {
 
     /// The user goes on with it, whatever went wrong. A Bot is started for that.
     fn try_again(&mut self) {
-        if self.stage == Stage::On {
+        if self.stage != Stage::Off {
             self.failure = None;
         }
     }

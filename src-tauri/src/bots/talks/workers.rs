@@ -15,9 +15,10 @@ use hako_runner::messages::{Ask, Choice, Event, Numbered, Worker};
 use serde::Serialize;
 
 use super::super::conversation::{Change, Conversation, said_at};
+use super::super::trouble::Trouble;
 use super::super::waiting::Text;
 use super::super::words;
-use super::{All, Bot, Known, Now, Runs, Stage, Talk, Talks, WorkerAsks};
+use super::{All, Bot, Known, Now, Runs, Stage, State, Talk, Talks, WorkerAsks};
 
 /// What the list shows of a worker.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -88,6 +89,14 @@ pub fn of<'a>(bot: &str, talks: &'a HashMap<String, Talk>) -> Vec<(&'a str, &'a 
         .collect();
     workers.sort_by_key(|(_, hand, _)| hand.is.number);
     workers
+}
+
+/// The names of those that Hako stopped while they were at work, and that are to go on.
+pub fn stopped(bot: &str, talks: &HashMap<String, Talk>) -> Vec<String> {
+    let is_stopped = |talk: &Talk| talk.state() == State::Failed(Trouble::stopped());
+    let workers = of(bot, talks).into_iter();
+    let stopped = workers.filter(|(_, _, talk)| is_stopped(talk));
+    stopped.map(|(id, ..)| id.into()).collect()
 }
 
 /// Has in `asking` what the workers wait for answers to. Whether that is something else
