@@ -34,9 +34,8 @@ extension Checks {
                 try await MenuBar.choose("Hako を再起動", in: hako)
                 try await hako.waitReplaced("Hako restarts without asking")
                 try await waitHotkeys(hako, starts: 2)
-                try check(
-                    try AiFeatures.processes() == atWork,
-                    "others run than before: \(try AiFeatures.processes()), not \(atWork)")
+                let goOn = try AiFeatures.processes()
+                try check(goOn == atWork, "others run than before: \(goOn), not \(atWork)")
                 try await openBots(hako)
                 try await waitText("make a file", hako, "what was said is there")
                 try await waitText(question, hako, "the question is there")
