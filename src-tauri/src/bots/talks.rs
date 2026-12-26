@@ -333,8 +333,11 @@ struct Talk {
     /// Whether it was in the middle of something when the failure came, which it is to go
     /// on with after that.
     cut_off: bool,
-    /// Whether Hako ended while workers of the Bot were at work, which are still to go on.
-    has_stopped_workers: bool,
+    /// Whether Hako stopped a worker in the middle of something, and it did not get to go
+    /// on since.
+    is_left: bool,
+    /// Why such workers of a Bot do not go on.
+    of_workers: Option<Trouble>,
     busy: bool,
     held_up: Option<Holdup>,
     /// Whether commands that it left running still do.
@@ -645,48 +648,45 @@ impl Talks {
     /// broke off, it has to be told so, unless there is something else that it is to read.
     /// The workers that stopped with Hako go on with their Bot.
     pub fn go_on(&self, id: &str) -> io::Result<()> {
-        let stopped = {
+        let failed = {
             let all = self.lock();
+            let left = workers::left(id, &all.talks);
+            let left = left
+                .into_iter()
+                .filter(|(_, trouble)| trouble.goes_on.is_some());
+            let mut failed: Vec<_> = left.map(|(id, _)| id.to_string()).collect();
             let talk = all.talks.get(id);
-            let talk = talk.filter(|talk| talk.state() == State::Failed(Trouble::stopped()));
+            let talk = talk
+                .filter(|talk| talk.failure.is_some() || matches!(talk.state(), State::Failed(_)));
             talk.map(|talk| {
-                let own = talk.failure.is_some().then(|| id.to_string());
-                own.into_iter()
-                    .chain(workers::stopped(id, &all.talks))
-                    .collect::<Vec<_>>()
+                // The Bot hears that they go on before it does.
+                failed.extend(talk.failure.is_some().then(|| id.to_string()));
+                failed
             })
         };
-        if let Some(stopped) = stopped {
-            for id in &stopped {
+        if let Some(failed) = failed {
+            for id in &failed {
                 self.have_go_on(id)?;
             }
-            self.start_for(bot_of(id), &stopped);
+            self.start_for(bot_of(id), &failed);
             return Ok(());
         }
         let signs_in = {
             let all = self.lock();
             match all.talks.get(id) {
-                Some(talk) if talk.failure.is_some() => None,
-                Some(talk) if talk.is_signed_out(talk.conversation.as_ref()) => {
-                    Some(!talk.is_signed_in)
-                }
+                Some(talk) if talk.is_signed_out(talk.conversation.as_ref()) => !talk.is_signed_in,
                 _ => {
                     drop(all);
                     return self.open(id);
                 }
             }
         };
-        match signs_in {
-            Some(true) => self.sign_in(id),
+        if signs_in {
+            self.sign_in(id);
+        } else {
             // For another one.
-            Some(false) => self.say_again(id),
-            None => {}
+            self.say_again(id);
         }
-        if signs_in.is_some() {
-            return Ok(());
-        }
-        self.have_go_on(id)?;
-        self.start(id);
         Ok(())
     }
 
@@ -695,7 +695,8 @@ impl Talks {
         self.act(id, |talk, ask| {
             talk.waiting.go_on();
             let failure = talk.failure.as_ref();
-            let broke_off = talk.cut_off || failure.is_some_and(Trouble::is_in_the_middle);
+            let broke_off =
+                talk.cut_off || talk.is_left || failure.is_some_and(Trouble::is_in_the_middle);
             let changes = if broke_off && !talk.waiting.is_any_next() {
                 talk.waiting.say(&said, vec![GO_ON.into()], false);
                 talk.says(&said, &[GO_ON.into()])
@@ -922,9 +923,25 @@ impl Talks {
             changes
         });
         if is_said {
+            self.give_up(id);
             self.start(id);
         }
         Ok(is_said)
+    }
+
+    /// The user goes on with the Bot, so that it no longer has to show what no worker can
+    /// go on with.
+    fn give_up(&self, id: &str) {
+        let mut all = self.lock();
+        let left = workers::left(id, &all.talks).into_iter();
+        let over = left.filter(|(_, trouble)| trouble.goes_on.is_none());
+        let over: Vec<_> = over.map(|(id, _)| id.to_string()).collect();
+        for id in over {
+            self.change(&mut all, &id, |talk, _| {
+                talk.is_left = false;
+                Vec::new()
+            });
+        }
     }
 
     /// Where Claude Code has the conversations of a Bot, and what it remembers.
@@ -1250,6 +1267,7 @@ impl Talks {
             if bot.unfinished.contains_key(&id) && !talk.is_over() {
                 talk.failure = Some(Trouble::stopped());
                 talk.cut_off = true;
+                talk.is_left = talk.worker.is_some();
             } else {
                 // The user stopped it, or nobody is there to read that any more.
                 let back = talk.waiting.take_all();
@@ -1387,12 +1405,13 @@ impl Talks {
         let All {
             talks, list, view, ..
         } = all;
-        let any_stopped = !workers::stopped(bot, talks).is_empty();
+        let left = workers::left(bot, talks);
+        let trouble = workers::why_left(&left).cloned();
         let (Some(talk), Some(listed)) = (talks.get_mut(bot), list.get_mut(bot)) else {
             return;
         };
         let state = talk.state();
-        talk.has_stopped_workers = any_stopped;
+        talk.of_workers = trouble;
         let now = talk.state();
         if now != state && view.shows(bot) && talk.conversation.is_some() {
             (self.0.tell)(bot, Told::Now(now.clone()));
@@ -1417,7 +1436,7 @@ impl Talks {
         let trouble = talk.failure.as_ref().or(trouble);
         let held_up = talk.held_up.as_ref().map(|holdup| holdup.short);
         let shown = match &now {
-            State::Failed(shown) => Some(shown),
+            State::Failed(shown) if !shown.short.is_empty() => Some(shown),
             _ => trouble,
         };
         let short = held_up.or(shown.map(|trouble| trouble.short));
@@ -1651,7 +1670,10 @@ impl Talks {
                 runs: bot.runs,
             }),
         ));
-        for id in workers::with(id, &all.talks) {
+        // What the Bot is told of its workers comes before what it gets.
+        let mut ids = workers::with(id, &all.talks);
+        ids.sort_by_key(|each| each == id);
+        for id in ids {
             self.change(all, &id, |talk, ask| {
                 if talk.stage != Stage::On {
                     talk.stage = Stage::On;
@@ -1914,6 +1936,7 @@ impl Talks {
                 match Says::read(&line) {
                     Some(Says::Is(doing)) => {
                         let idle = doing == Doing::Idle;
+                        talk.is_left &= idle;
                         if mem::replace(&mut talk.busy, !idle) && idle {
                             talk.waiting.rests();
                         }
@@ -2069,7 +2092,8 @@ impl Talk {
             stage: Stage::Off,
             failure: None,
             cut_off: false,
-            has_stopped_workers: false,
+            is_left: false,
+            of_workers: None,
             busy: false,
             held_up: None,
             background: false,
@@ -2104,7 +2128,7 @@ impl Talk {
             (None, _) if self.is_at_work() => State::Working,
             // They cannot go on before the user signs in.
             (None, _) if self.is_signed_out(self.conversation.as_ref()) => State::Idle,
-            (None, _) if self.has_stopped_workers => State::Failed(Trouble::stopped()),
+            (None, _) if let Some(trouble) = &self.of_workers => State::Failed(trouble.clone()),
             (None, _) => State::Idle,
         }
     }
@@ -2210,6 +2234,7 @@ impl Talk {
         if mem::take(&mut self.cut_off) {
             self.failure = None;
         }
+        self.is_left = false;
         let back = self.waiting.take_all();
         let mut changes = self.get_back(back);
         if self.stage != Stage::Off {

@@ -52,6 +52,18 @@ impl Outside {
         self.happens_in(id, hear, Event::Output { line });
     }
 
+    /// What was said next to the one with this ID, by the ID of that.
+    fn asked_until(&self, id: &str) -> String {
+        loop {
+            let asked = self.asked.recv_timeout(LIMIT).unwrap();
+            if let Ask::Send { line } = &asked.ask
+                && asked.conversation == id
+            {
+                break claude::said(line).unwrap();
+            }
+        }
+    }
+
     fn draft(&self) -> Option<Vec<Part>> {
         self.talks.written().0.remove(&self.bot.id)
     }
@@ -222,6 +234,9 @@ fn with_workers_cut_off(bot_too: bool) -> (Outside, [String; 2]) {
     for id in &ids {
         hako.runs(&hear, id, "running");
     }
+    for session in ["s1", "s2"] {
+        hako.log(session, "");
+    }
     let hako = again(hako);
     hako.talks.read_all().unwrap();
     assert_eq!(hako.unfinished().len(), if bot_too { 3 } else { 2 });
@@ -281,6 +296,69 @@ fn the_bot_says_so_until_the_last_worker_goes_on() {
     hako.talks.go_on(&ids[1]).unwrap();
     while hako.told() != Told::Now(State::Idle) {}
     assert_ne!(hako.talks.rows().unwrap()[0].says, STOPPED);
+}
+
+#[test]
+fn a_worker_that_did_not_get_to_go_on_still_shows_with_the_bot() {
+    let (hako, ids) = with_workers_cut_off(false);
+    let bot = hako.bot.id.clone();
+    hako.open();
+    hako.talks.go_on(&bot).unwrap();
+    let hear = hako.hears.recv_timeout(LIMIT).unwrap();
+    hako.start();
+    hako.runs(&hear, &ids[0], "running");
+    hako.runs(&hear, &ids[0], "idle");
+    let gone = Event::NotStarted(NotStarted::NoFolder("why".into()));
+    hako.happens_in(&ids[1], &hear, gone);
+    assert_eq!(hako.state_of(&bot), State::Failed(Trouble::no_folder()));
+    // There is nothing to do about it but to go on with the Bot.
+    hako.say("a");
+    let said = hako.asked_until(&bot);
+    hako.state(&hear, "running", "s");
+    hako.line(&hear, &began(&said));
+    hako.state(&hear, "idle", "s");
+    assert_eq!(hako.state_of(&bot), State::Idle);
+}
+
+#[test]
+fn trying_again_with_the_bot_has_its_workers_go_on_too() {
+    let (hako, ids) = with_workers_cut_off(false);
+    let bot = hako.bot.id.clone();
+    hako.open();
+    hako.talks.go_on(&bot).unwrap();
+    let hear = hako.hears.recv_timeout(LIMIT).unwrap();
+    hako.start();
+    for id in [&bot, &ids[0], &ids[1]] {
+        let why = NotStarted::Other("why".into());
+        hako.happens_in(id, &hear, Event::NotStarted(why));
+    }
+    let failed = State::Failed(Trouble::not_started("why".into()));
+    assert_eq!(hako.state_of(&bot), failed);
+    while hako.asked.try_recv().is_ok() {}
+
+    hako.talks.go_on(&bot).unwrap();
+    let mut told = Vec::new();
+    while told.len() < 3 {
+        match hako.asked.recv_timeout(LIMIT).unwrap() {
+            Request {
+                conversation,
+                ask: Ask::Send { line },
+            } => {
+                assert!(line.contains("続けて"));
+                told.push(conversation);
+            }
+            Request {
+                ask: Ask::Start(_), ..
+            } => told.push("start".into()),
+            _ => {}
+        }
+    }
+    told.sort();
+    let mut all = ids.to_vec();
+    all.push("start".into());
+    all.sort();
+    assert_eq!(told, all);
+    assert!(ids.iter().all(|id| hako.state_of(id) != failed));
 }
 
 #[test]

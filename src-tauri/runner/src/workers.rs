@@ -28,7 +28,9 @@ use crate::mcp::{self, Asks, Task, Tool};
 use crate::messages::{
     Choice, Ended, Event, NotStarted, OfBots, Session, Start, What, Worker, Workers,
 };
-use crate::reports::{self, CUT_OFF, DONE, FAILED, NOT_ALLOWED, NOT_STARTED, REFUSED, STOPPED};
+use crate::reports::{
+    self, CUT_OFF, DONE, FAILED, GOES_ON, NOT_ALLOWED, NOT_STARTED, REFUSED, STOPPED,
+};
 use crate::worktree;
 
 /// What a worker does without. The first two would have it go on by itself later,
@@ -269,6 +271,12 @@ impl Team {
         // It is only started when there is a conversation to go on with.
         if !open && !is.begun {
             return false;
+        }
+        // The Bot is told to ask the user about that first.
+        let mut of_letters = self.letters.iter().flat_map(|letter| &letter.replies);
+        let is_of = |reply: &Reply| reply.worker == number && reply.cut_off;
+        if self.replies.iter().any(is_of) || of_letters.any(is_of) {
+            self.reply(number, GOES_ON, "", false, false);
         }
         let words = Words {
             id,

@@ -1284,6 +1284,28 @@ fn says_what_became_of_the_workers_before_anything_else() {
     assert!(host.told().0.starts_with("w5 was started"));
 }
 
+/// Else it asks the user whether they are to go on.
+#[test]
+fn tells_the_bot_that_the_user_had_a_worker_go_on() {
+    let host = Hako::new();
+    let known = Worker {
+        cut_off: true,
+        ..worker(&host, 1)
+    };
+    host.write("a/claude.sh", ECHO);
+    let script = format!("settings; hears; answers ok; {LISTENS}");
+    host.ask(Ask::Start(bot(&host, &script, vec![known])));
+    host.say_to("bot/w1", "u2", "go");
+    host.say("u1", "go");
+    let (text, wakes) = host.letter();
+    assert!(text.contains("state=\"cut off\"") && !wakes, "{text}");
+    let (text, wakes) = host.letter();
+    assert!(
+        text.contains("state=\"goes on, as the user wants\"") && !wakes,
+        "{text}"
+    );
+}
+
 /// It takes a moment to stop, and two at once would mix up the conversation.
 #[test]
 fn does_not_go_on_with_a_worker_before_the_last_one_is_gone() {
