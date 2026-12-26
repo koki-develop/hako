@@ -56,7 +56,7 @@ CC_aarch64_apple_darwin=true AR_aarch64_apple_darwin=true cargo clippy --target 
 ## Dependencies
 
 - Add or update only versions published at least 7 days ago (2 for Claude Code), pinned exactly. Bun enforces it for npm packages (`bunfig.toml`). Nothing does for `mise.toml` and Cargo: after a change to `Cargo.lock`, check the publish date of each changed crate and pin back the ones that are too new with `cargo update -p <crate> --precise <version>`.
-- Renovate keeps them up to date, in drafts. Update them one at a time, and mark one ready once you read what changed. Pin a new tool where Renovate sees it, with a custom manager if need be.
+- Renovate updates them, in drafts. Read what changed, then mark one ready, one at a time. Pin a new tool where Renovate sees it, with a custom manager if need be.
 
 ## Keeping these files short
 
