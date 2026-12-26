@@ -1374,7 +1374,7 @@ fn hooks(folder: &Folder) {
         "on-text",
         r#"case "$said" in
         *SECRET*) echo '{"decision": "block", "reason": "it is secret 😀"}' ;;
-        *HALT*) echo '{"continue": false, "stopReason": "not now"}' ;;
+        *'"prompt":"HALT"'*) echo '{"continue": false, "stopReason": "not now"}' ;;
         esac"#,
     );
     let on_tool = hook(
@@ -1506,6 +1506,23 @@ fn tells_the_bot_that_a_hook_stopped_its_worker_and_not_what_the_user_said() {
     hako.say("go");
     hako.open(&bot);
     hako.until(|hako| hako.state == State::Idle && questions.lock().unwrap().len() > held + 1);
+
+    // Claude Code gets to it right after an answer, and is not idle in between.
+    let busy = r#"use Bash {"command":"sleep 3","description":"x"}"#;
+    hako.say(&starts(busy));
+    let before = questions.lock().unwrap().len();
+    hako.say(r#"use mcp__hako__message_worker {"worker":"w2","message":"HALT"}"#);
+    let all = |questions: &Questions| questions.lock().unwrap()[before..].join("\n");
+    hako.until(|hako| {
+        hako.state == State::Idle && all(&questions).contains(r#"<worker id=\"w2\""#)
+    });
+    let last = questions.lock().unwrap().last().unwrap().clone();
+    let last = &last[last.rfind(r#"<worker id=\"w2\""#).unwrap()..];
+    assert!(
+        last.contains(r#"state=\"stopped by a hook of the user\""#),
+        "{last}"
+    );
+    assert!(last.contains("It did nothing with what you said"), "{last}");
     assert!(
         !questions
             .lock()

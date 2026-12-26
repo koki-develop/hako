@@ -614,9 +614,37 @@ fn tells_the_bot_that_a_hook_kept_from_a_worker_what_it_said() {
         text.contains("state=\"message blocked by a hook of the user\""),
         "{text}"
     );
-    assert!(text.contains("did not get to it.") && wakes, "{text}");
-    assert!(text.ends_with("\nwhy\n</worker>"), "{text}");
-    assert!(!text.contains("SECRET"), "{text}");
+    assert!(
+        wakes && text.contains("It did nothing with what you said"),
+        "{text}"
+    );
+    // The reason can quote it.
+    assert!(!text.contains("SECRET") && !text.contains("why"), "{text}");
+}
+
+/// It says so once it is idle, which it is not between what it reads one after the other.
+#[test]
+fn says_last_that_a_hook_kept_from_a_worker_what_the_bot_said() {
+    let more = r#"calls message_worker '{"worker":"w1","message":"more"}'"#;
+    for (kept, why) in [
+        ("false", "message blocked by a hook of the user"),
+        ("true", "stopped by a hook of the user"),
+    ] {
+        let does = format!(
+            r#"{HOOKS}; hears; result '"is_error":false,"result":"first"'
+            reads; blocks why {kept}; ends "\"$id\""; state idle; stay"#
+        );
+        let host = Hako::with(&[("a", &does)], &format!("{more}; answers ok; {LISTENS}"));
+        let (text, wakes) = host.letter();
+        assert!(
+            wakes && text.contains(&format!("state=\"{why}\"")),
+            "{text}"
+        );
+        assert!(
+            text.contains("first") && text.contains("It did nothing with what you said"),
+            "{text}"
+        );
+    }
 }
 
 /// It goes back to the user, and can be what the hook is there to keep from Claude.
@@ -712,9 +740,8 @@ fn does_not_say_that_a_worker_stopped_that_goes_on_without_what_a_hook_kept() {
     );
 }
 
-/// The reason can be that of what the user said.
 #[test]
-fn tells_the_bot_no_reason_when_a_hook_kept_its_text_and_one_of_the_user() {
+fn tells_the_bot_of_its_text_alone_when_a_hook_kept_that_and_one_of_the_user() {
     let host = Hako::with(
         &[(
             "a",
@@ -729,11 +756,10 @@ fn tells_the_bot_no_reason_when_a_hook_kept_its_text_and_one_of_the_user() {
     host.line("bot/w1", "running");
     host.say_to("bot/w1", "u2", "SECRET one");
     let (text, _) = host.letter();
-    assert!(text.contains("did not get to it."), "{text}");
-    assert!(!text.contains("SECRET") && !text.contains("why"), "{text}");
     // It went on with something else.
-    let (text, _) = host.letter();
     assert!(text.contains("state=\"done\""), "{text}");
+    assert!(text.contains("It did nothing with what you said"), "{text}");
+    assert!(!text.contains("SECRET") && !text.contains("why"), "{text}");
 }
 
 #[test]
