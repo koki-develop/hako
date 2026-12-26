@@ -3888,9 +3888,12 @@ mod tests {
     #[test]
     fn starts_none_that_was_on_its_way_as_all_of_them_ended() {
         let (go_on, wait) = channel();
-        let wait = Mutex::new(wait);
+        let (came, comes) = channel();
+        let wait = Mutex::new((came, wait));
         let hako = outside_that(&[], move |_| {
-            wait.lock().unwrap().recv().unwrap();
+            let wait = wait.lock().unwrap();
+            wait.0.send(()).unwrap();
+            wait.1.recv().unwrap();
             Ok(Got::at("/claude"))
         });
         hako.open();
@@ -3902,7 +3905,9 @@ mod tests {
         assert!(!hako.talks.is_any_busy());
         assert_eq!(hako.talks.returned()[&hako.bot.id][0].parts, ["a".into()]);
 
-        // They are on again before the first one is there.
+        // They are on again before the first one is there. That one goes on first, so it has to
+        // wait already: its thread can start later than the next one's.
+        comes.recv().unwrap();
         hako.open();
         go_on.send(()).unwrap();
         hako.asks_nothing();
