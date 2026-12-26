@@ -7,9 +7,10 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
 use super::diff::whole;
-use super::form::{self, Asked, Field, Wants};
+use super::form::{self, Asked, Field, Unknown, Wants};
 use super::line::Text;
 use super::tool::{PLAN, QUESTION};
+use crate::bots::asked::{Became, OfServer};
 use crate::bots::{bot, words};
 
 /// It asks whether it may use a tool, or what the user wants.
@@ -63,7 +64,8 @@ pub enum About {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Wanted {
     Answer,
     /// Only a yes or a no.
@@ -163,13 +165,22 @@ struct Input {
     questions: Option<Vec<Choice>>,
 }
 
+/// What is not asked.
+#[derive(Debug)]
+pub struct Unasked {
+    /// The answer to it.
+    pub line: String,
+    /// What the conversation says of it, if anything.
+    pub what: Option<(String, OfServer)>,
+}
+
 type LookUp<'a> = dyn Fn(&str) -> Option<(String, String)> + 'a;
 
 impl Question {
     /// Reads the `control_request` with this ID. When it is none for the user, this is
     /// the line to answer it with, as Claude Code waits for that one too. `bot` gives the
     /// name of the Bot with an ID, and what it is to do.
-    pub fn read(id: String, line: &str, bot: &LookUp) -> Result<Question, String> {
+    pub fn read(id: String, line: &str, bot: &LookUp) -> Result<Question, Box<Unasked>> {
         let Request {
             subtype,
             tool_name,
@@ -183,20 +194,34 @@ impl Question {
             }
             ("elicitation", ..) => match form::read(line) {
                 Ok(asked) => Ok(Question::of_server(id, asked)),
-                Err(what) => {
-                    log::info!("cannot show what an MCP server asks, for {what}");
-                    Err(response(&id, json!({ "action": "cancel" })))
+                Err(Unknown { why, who }) => {
+                    log::info!("cannot show what an MCP server asks, for {why}");
+                    Err(Box::new(Unasked {
+                        line: response(&id, json!({ "action": "cancel" })),
+                        what: who.map(|(server, message)| {
+                            let what = OfServer {
+                                server,
+                                message,
+                                wanted: Wanted::Answer,
+                                became: Became::Unknown,
+                            };
+                            (id, what)
+                        }),
+                    }))
                 }
             },
-            _ => Err(json!({
-                "type": "control_response",
-                "response": {
-                    "subtype": "error",
-                    "request_id": id,
-                    "error": "Hako does not know this.",
-                },
-            })
-            .to_string()),
+            _ => Err(Box::new(Unasked {
+                what: None,
+                line: json!({
+                    "type": "control_response",
+                    "response": {
+                        "subtype": "error",
+                        "request_id": id,
+                        "error": "Hako does not know this.",
+                    },
+                })
+                .to_string(),
+            })),
         }
     }
 
@@ -285,6 +310,36 @@ impl Question {
     /// Whether Claude stops at this answer.
     pub fn is_stopped_by(&self, answer: &Answer) -> bool {
         *answer == Answer::No && self.input.is_some()
+    }
+
+    /// What there is to say of it once it was answered so. None when it is of no server:
+    /// Claude Code keeps what became of the others.
+    pub fn answered(&self, answer: &Answer) -> Option<OfServer> {
+        self.became(match (answer, &self.shown) {
+            (Answer::Filled(content), Shown::Form { fields, .. }) => {
+                Became::Answered(form::given(fields, content))
+            }
+            (Answer::Yes, _) => Became::Accepted,
+            (Answer::No, _) => Became::Declined,
+            _ => Became::Skipped,
+        })
+    }
+
+    pub fn became(&self, became: Became) -> Option<OfServer> {
+        let About::OfServer {
+            server,
+            message,
+            wants,
+        } = &self.about
+        else {
+            return None;
+        };
+        Some(OfServer {
+            server: server.clone(),
+            message: message.clone(),
+            wanted: *wants,
+            became,
+        })
     }
 
     /// The line for when the user stops all of it.
@@ -420,13 +475,13 @@ fn response(id: &str, response: serde_json::Value) -> String {
 mod tests {
     use super::*;
 
-    fn asks(tool: &str, input: &str) -> Result<Question, String> {
+    fn asks(tool: &str, input: &str) -> Result<Question, Box<Unasked>> {
         read(&format!(
             r#"{{"type":"control_request","request_id":"1","request":{{"subtype":"can_use_tool","tool_name":"{tool}","input":{input},"tool_use_id":"item","description":"outside"}}}}"#
         ))
     }
 
-    fn read(line: &str) -> Result<Question, String> {
+    fn read(line: &str) -> Result<Question, Box<Unasked>> {
         let bot = |id: &str| (id == "a1").then(|| ("レビュー".into(), "a\nb".into()));
         Question::read("1".into(), line, &bot)
     }
@@ -664,7 +719,7 @@ mod tests {
 
     #[test]
     fn answers_itself_what_it_cannot_ask() {
-        let of = |line: &str| json(&read(line).unwrap_err())["response"].clone();
+        let of = |line: &str| json(&read(line).unwrap_err().line)["response"].clone();
         let form = of(
             r#"{"type":"control_request","request_id":"1","request":{"subtype":"elicitation","message":"x"}}"#,
         );

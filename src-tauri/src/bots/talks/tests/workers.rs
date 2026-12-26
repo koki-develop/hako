@@ -154,6 +154,7 @@ fn words(items: &[Item]) -> Vec<String> {
         Shown::Said { parts } => format!("> {}", said::text(parts)),
         Shown::Told { text } => format!(">> {text}"),
         Shown::Answer { text, .. } => text.clone(),
+        Shown::Server(of) => format!("{:?}", of.became),
         other => format!("{other:?}"),
     };
     items.iter().map(word).collect()
@@ -832,6 +833,39 @@ fn what_a_worker_asks_is_done_with_in_both_conversations() {
         hako.catches_up(&hear, vec![]);
         assert!(!matches!(hako.opened().1, State::Asks(_)));
     }
+}
+
+#[test]
+fn has_what_a_server_asked_a_worker_when_the_user_goes_to_it_after_that() {
+    let step = r#"{"type":"assistant","uuid":"of 1","timestamp":"2026-12-24T03:07:04.599Z","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__a__b","input":{}}]}}"#;
+    let (hako, hear) = running();
+    hako.is(&hear, 1, RUNNING);
+    hako.says(&hear, 2, step);
+    hako.says(
+        &hear,
+        3,
+        r#"{"type":"control_request","request_id":"q","request":{"subtype":"elicitation","mcp_server_name":"a","message":"いい？","mode":"form","requested_schema":{"properties":{}},"property_order":[]}}"#,
+    );
+    let Told::Asking(asking) = hako.told() else {
+        panic!();
+    };
+    let expected = "のワーカーが MCP サーバー「a」からの確認への回答を求めています";
+    assert_eq!(asking[0].wish, expected);
+    hako.talks.answer(&hako.worker(), "q", &Answer::Yes);
+    assert_eq!(hako.told(), Told::Asking(vec![]));
+    hako.open_worker();
+    let kept = output(2, step.into());
+    let after = output(4, answer("a1", "終わり"));
+    hako.catches_up(&hear, vec![kept, after]);
+    let shown = hako.opened().0;
+    assert_eq!(
+        shown[shown.len() - 2..],
+        ["Accepted", "終わり"],
+        "{shown:?}"
+    );
+    // It is of the worker, and not of its Bot.
+    let kept = hako.bots.asked(&hako.bot.id).unwrap();
+    assert_eq!((kept.len(), &kept[0].of), (1, &hako.worker()));
 }
 
 #[test]

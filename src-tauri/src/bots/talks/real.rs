@@ -346,6 +346,13 @@ impl Hako {
         let items = &mut self.items;
         match change {
             Change::Add { item, before: None } => items.push(item),
+            Change::Add {
+                item,
+                before: Some(before),
+            } => {
+                let at = items.iter().position(|is| is.id == before).unwrap();
+                items.insert(at, item);
+            }
             Change::Replace(item) => {
                 let at = items.iter().position(|is| is.id == item.id).unwrap();
                 items[at] = item;
@@ -354,7 +361,6 @@ impl Hako {
             Change::Writes(_) => self.is_writing = true,
             Change::Written => self.is_writing = false,
             Change::Compacts(since) => self.is_compacting = since.is_some(),
-            other => panic!("{other:?}"),
         }
     }
 
@@ -424,6 +430,7 @@ impl Hako {
                 removed,
                 ..
             } => format!("{name} {before:?} +{added} -{removed}"),
+            Shown::Server(of) => format!("{:?}", of.became),
             other => panic!("{other:?}"),
         };
         self.items.iter().map(words).collect()
@@ -602,6 +609,22 @@ fn hands_what_an_mcp_server_asks_to_the_user_and_the_answer_back() {
     asks(&mut hako, "{  }");
     hako.reply("やめて");
     assert!(got(r#"got {"action":"cancel"}"#) && got("やめて"));
+
+    let shown = hako.shown();
+    let steps = [
+        r#"Answered([Given { label: "env", value: "staging" }, Given { label: "count", value: "2" }])"#,
+        "Declined",
+        "Skipped",
+    ];
+    for (at, step) in steps.iter().enumerate() {
+        let of_step = shown.iter().position(|text| text == step).unwrap();
+        assert_eq!(shown[of_step - 1], "Done", "{at}: {shown:?}");
+    }
+    // Claude Code does not keep them, and Hako does.
+    let items = hako.quit();
+    let again = self::hako(&folder, &bot, &claude_code);
+    assert_eq!(again.shown(), shown);
+    assert_eq!(again.items.len(), items.len());
 }
 
 #[test]

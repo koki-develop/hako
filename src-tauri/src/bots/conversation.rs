@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use super::asked::{Asked, OfServer};
 use super::markdown;
 use super::picture::{About, Line as Where, Place};
 use super::said::{self, Image, Part};
@@ -94,6 +95,8 @@ pub enum What {
         /// Whether there are any ([`Conversation::output`]).
         output: bool,
     },
+    /// An MCP server asked the user something, and that is over.
+    Server(OfServer),
     /// Claude Code could not go on, for the reason it gives.
     Trouble(Trouble),
 }
@@ -478,6 +481,38 @@ impl Conversation {
         };
         let output = Some(output).filter(Output::shows);
         self.did(id, at, what, output, changes);
+    }
+
+    /// What an MCP server asked is over.
+    pub fn asked(&mut self, asked: &Asked) -> Vec<Change> {
+        let mut changes = Vec::new();
+        let (id, at) = (asked.id.clone(), Some(asked.at.clone()));
+        let what = What::Server(asked.what.clone());
+        self.did(id, at, what, None, &mut changes);
+        changes
+    }
+
+    /// Puts in what became of what MCP servers asked, the oldest first, as it is not in
+    /// what Claude Code keeps. Each is below the tool that ran then. Without one, it is of a
+    /// part of the conversation that is gone.
+    pub fn put_in(&mut self, asked: &[Asked]) {
+        for asked in asked {
+            let ran = |item: &Item| {
+                let is_it = matches!(item.what, What::Step { .. } | What::Server(_));
+                is_it && item.at.as_ref().is_some_and(|at| *at <= asked.at)
+            };
+            let Some(at) = self.items.iter().rposition(ran) else {
+                continue;
+            };
+            if self.ids.insert(asked.id.clone()) {
+                let item = Item {
+                    id: asked.id.clone(),
+                    at: Some(asked.at.clone()),
+                    what: What::Server(asked.what.clone()),
+                };
+                self.items.insert(at + 1, item);
+            }
+        }
     }
 
     /// What the Bot had done, or what became of that.
@@ -1411,6 +1446,7 @@ mod tests {
                 }
                 What::Asked { questions, reply } => format!("{questions:?} {reply:?}"),
                 What::Plan { text, reply } => format!("plan {text:?} {reply:?}"),
+                What::Server(of) => format!("{:?}", of.became),
                 What::Worker { worker, did, .. } => format!("w{worker} {did:?}"),
                 What::Bot {
                     name,

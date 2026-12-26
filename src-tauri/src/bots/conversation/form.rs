@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use super::line::Text;
 
@@ -85,15 +86,35 @@ pub struct Pick {
     pub label: String,
 }
 
+/// What the user filled in, in words.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Given {
+    pub label: String,
+    pub value: String,
+}
+
+/// What Hako does not know how to ask.
+#[derive(Debug, PartialEq)]
+pub struct Unknown {
+    /// What about it that is, with no word of the server, as it goes in the record.
+    pub why: &'static str,
+    /// The server and its message, where there are any.
+    pub who: Option<(String, String)>,
+}
+
 #[derive(Deserialize)]
-struct Line {
-    request: Request,
+struct Line<T> {
+    request: T,
+}
+
+#[derive(Deserialize)]
+struct Who {
+    mcp_server_name: Text,
+    message: Text,
 }
 
 #[derive(Deserialize)]
 struct Request {
-    mcp_server_name: Text,
-    message: Text,
     mode: String,
     url: Option<String>,
     requested_schema: Option<Schema>,
@@ -115,7 +136,7 @@ struct Property {
     r#type: String,
     title: Option<Text>,
     description: Option<Text>,
-    default: Option<serde_json::Value>,
+    default: Option<Value>,
     format: Option<String>,
     min_length: Option<u64>,
     max_length: Option<u64>,
@@ -150,20 +171,70 @@ struct Titled {
     title: Option<String>,
 }
 
-/// Reads the `elicitation` in this line, or says what about it Hako does not know. That
-/// has no word of the server in it, as it goes in the record.
-pub fn read(line: &str) -> Result<Asked, &'static str> {
-    let Line { request } = serde_json::from_str(line).map_err(|_| "its shape")?;
-    let wants = match (request.mode.as_str(), request.url, request.requested_schema) {
-        ("url", Some(url), _) => Wants::Link(url),
-        ("form", _, Some(schema)) => Wants::Form(fields(schema, request.property_order)?),
-        _ => return Err("its mode"),
+/// Reads the `elicitation` in this line.
+pub fn read(line: &str) -> Result<Asked, Unknown> {
+    let who = serde_json::from_str::<Line<Who>>(line).ok();
+    let who = who.map(|line| (line.request.mcp_server_name.0, line.request.message.0));
+    match (wants(line), who) {
+        (Ok(wants), Some((server, message))) => Ok(Asked {
+            server,
+            message,
+            wants,
+        }),
+        (Ok(_), who) => Err(Unknown {
+            why: "who asks",
+            who,
+        }),
+        (Err(why), who) => Err(Unknown { why, who }),
+    }
+}
+
+fn wants(line: &str) -> Result<Wants, &'static str> {
+    let Line::<Request> { request } = serde_json::from_str(line).map_err(|_| "its shape")?;
+    match (request.mode.as_str(), request.url, request.requested_schema) {
+        ("url", Some(url), _) => Ok(Wants::Link(url)),
+        ("form", _, Some(schema)) => Ok(Wants::Form(fields(schema, request.property_order)?)),
+        _ => Err("its mode"),
+    }
+}
+
+/// What was filled in, as the user saw it.
+pub fn given(fields: &[Field], content: &Map<String, Value>) -> Vec<Given> {
+    let given = fields.iter().filter_map(|field| {
+        Some(Given {
+            label: field.label.clone().unwrap_or_else(|| field.key.clone()),
+            value: in_words(&field.takes, content.get(&field.key)?),
+        })
+    });
+    given.collect()
+}
+
+fn in_words(takes: &Takes, value: &Value) -> String {
+    let label = |options: &[Pick], value: &str| {
+        let option = options.iter().find(|option| option.value == value);
+        option.map_or(value.into(), |option| option.label.clone())
     };
-    Ok(Asked {
-        server: request.mcp_server_name.0,
-        message: request.message.0,
-        wants,
-    })
+    match (takes, value) {
+        (Takes::YesNo { .. }, Value::Bool(is)) => if *is { "はい" } else { "いいえ" }.into(),
+        (Takes::One { options, .. }, Value::String(value)) => label(options, value),
+        (Takes::Several { options, .. }, Value::Array(values)) => {
+            let values = values.iter().filter_map(Value::as_str);
+            let labels: Vec<_> = values.map(|value| label(options, value)).collect();
+            labels.join("、")
+        }
+        // Without the seconds and the time zone, which the page added.
+        (
+            Takes::Text {
+                format: Some(Format::DateTime),
+                ..
+            },
+            Value::String(value),
+        ) => value
+            .get(..16)
+            .map_or(value.clone(), |value| value.replace('T', " ")),
+        (_, Value::String(value)) => value.clone(),
+        (_, value) => value.to_string(),
+    }
 }
 
 fn fields(schema: Schema, order: Vec<String>) -> Result<Vec<Field>, &'static str> {
@@ -271,12 +342,12 @@ impl Options {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::*;
 
     /// The parts of the lines are as Claude Code 2.1.356 wrote them.
-    fn asks(mode: &str, more: &str) -> Result<Asked, &'static str> {
+    fn asks(mode: &str, more: &str) -> Result<Asked, Unknown> {
         read(&format!(
             r#"{{"type":"control_request","request_id":"1","request":{{"subtype":"elicitation","mcp_server_name":"deploy","message":"どれ？","mode":"{mode}",{more}}}}}"#
         ))
@@ -406,7 +477,38 @@ mod tests {
                 "its order",
             ),
         ] {
+            let who = Some(("deploy".into(), "どれ？".into()));
+            let expected = Unknown { why: expected, who };
             assert_eq!(asks(mode, more), Err(expected), "{more}");
         }
+        assert_eq!(
+            read(r#"{"request":{"subtype":"elicitation"}}"#)
+                .unwrap_err()
+                .who,
+            None
+        );
+    }
+
+    #[test]
+    fn says_what_was_filled_in_as_the_user_saw_it() {
+        let form = r#""requested_schema":{"properties":{"a":{"type":"boolean","title":"テスト"},"b":{"type":"string","oneOf":[{"const":"r","title":"赤"}]},"c":{"type":"array","items":{"enum":["x","y"],"enumNames":["一","二"]}},"d":{"type":"string","format":"date-time"},"e":{"type":"number"},"f":{"type":"string"}}},"property_order":["f","e","d","c","b","a"]"#;
+        let Wants::Form(fields) = asks("form", form).unwrap().wants else {
+            panic!();
+        };
+        let content = json!({
+            "a": true, "b": "r", "c": ["x", "y"], "d": "2026-12-31T18:00:00+09:00", "e": 0.5,
+        });
+        let given = given(&fields, content.as_object().unwrap());
+        let given: Vec<_> = given.iter().map(|one| (&*one.label, &*one.value)).collect();
+        assert_eq!(
+            given,
+            [
+                ("e", "0.5"),
+                ("d", "2026-12-31 18:00"),
+                ("c", "一、二"),
+                ("b", "赤"),
+                ("テスト", "はい"),
+            ]
+        );
     }
 }
