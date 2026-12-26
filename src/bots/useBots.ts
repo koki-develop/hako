@@ -12,14 +12,15 @@ import {
   earlierWithBot,
   expandBot,
   followBots,
-  forgetMemory,
   freeMark,
   goOnWithBot,
   keepChoosing,
   keepDraft,
+  keepFilled,
   makeBot,
   type News,
   openBot,
+  openPageOfQuestion,
   openSettingsOfBot,
   type Part,
   readQueueNow,
@@ -33,6 +34,7 @@ import {
   takeOutOfQueue,
 } from "./backend";
 import type { Asked } from "./choosing";
+import type { Filled } from "./filling";
 import { type Draft, withoutLoading } from "./parts";
 import { type Talk, told, withEarlier } from "./talk";
 import { useLively } from "./useLively";
@@ -53,6 +55,8 @@ export type BotsNow = {
   drafts: Record<string, Draft>;
   // What is chosen of what they ask, by the IDs of the items.
   choosings: Record<string, Asked>;
+  // What is filled in for MCP servers since the window opened, by the IDs of the questions.
+  filled: Record<string, Filled>;
   // What goes back into the drafts, once the box to write in is there.
   returned: Record<string, Returned[]>;
   // The highest number that is in the draft of each.
@@ -67,6 +71,7 @@ const NOTHING: BotsNow = {
   came: 0,
   drafts: {},
   choosings: {},
+  filled: {},
   returned: {},
   took: {},
 };
@@ -210,12 +215,17 @@ export function useBots() {
   const back = useCallback(() => askFor(null), [askFor]);
   const askSetup = useCallback(async (id: string) => {
     const mine = ++turn.current;
-    tasks.current.clear();
-    const setup = await setupOfBot(id);
-    // It can have changed while that was on its way.
-    const task = tasks.current.get(id) ?? setup.task;
-    if (turn.current === mine) setAsks({ bot: id, ...setup, task });
+    const setup = await readSetup(id, tasks.current);
+    if (turn.current === mine) setAsks({ bot: id, ...setup });
   }, []);
+  // What it did can have changed that.
+  const readAgain = useCallback((id: string) => {
+    void readSetup(id, tasks.current).then(
+      (setup) => setAsks((asks) => withSetup(asks, id, () => setup)),
+      () => {},
+    );
+  }, []);
+  useDone(setup?.row, readAgain);
   const setUp = useCallback(async (id: string, changes: Changes) => {
     const row = await setUpBot(id, changes).catch(() => null);
     if (row === null) return false;
@@ -224,15 +234,6 @@ export function useBots() {
     const task = changes.task?.trim() === "" ? "" : changes.task;
     if (task !== undefined) setAsks((asks) => withSetup(asks, id, () => ({ task })));
     return true;
-  }, []);
-  const forget = useCallback(async (id: string, file: string) => {
-    const forgot = await forgetMemory(id, file).then(
-      () => true,
-      () => false,
-    );
-    if (!forgot) return;
-    const left = ({ memories }: Setup) => memories.filter((memory) => memory.file !== file);
-    setAsks((asks) => withSetup(asks, id, (setup) => ({ memories: left(setup) })));
   }, []);
 
   const expand = useCallback((id: string, expanded: boolean) => {
@@ -283,6 +284,11 @@ export function useBots() {
     void keepChoosing(item, asked);
   }, []);
 
+  const fill = useCallback((id: string, question: string, filled: Filled) => {
+    setNow((now) => ({ ...now, filled: { ...now.filled, [question]: filled } }));
+    void keepFilled(id, question, filled);
+  }, []);
+
   // Each one that was not sent has a number of its own, below those of Rust.
   const refused = useRef(0);
   const say = useCallback(async (id: string, parts: Part[], answers: boolean) => {
@@ -310,7 +316,6 @@ export function useBots() {
     // To the conversation that was open.
     onBack: back,
     onSetUp: setUp,
-    onForget: forget,
     onMake: make,
     onRename: rename,
     onDelete: remove,
@@ -319,6 +324,8 @@ export function useBots() {
     onSay: say,
     onAnswer: answerBot,
     onChoosing: choose,
+    onFill: fill,
+    onOpenPage: openPageOfQuestion,
     onStop: stopBot,
     onNow: readQueueNow,
     onGoOn: goOnWithBot,
@@ -337,6 +344,25 @@ function onlyWrites(news: News): boolean {
 function withRow(rows: Row[], row: Row): Row[] {
   if (rows.some(({ id }) => id === row.id)) return rows.map((is) => (is.id === row.id ? row : is));
   return [...rows, row].sort((one, other) => (one.id < other.id ? -1 : 1));
+}
+
+// `tasks` gets what the Bots are to do as that changes, by their IDs.
+// Tells of the Bot that is shown when it is done. It says nothing when another one is shown,
+// or none, as when it was deleted.
+function useDone(row: Row | undefined, tell: (id: string) => void) {
+  const { id, atWork = false } = row ?? {};
+  const worked = useRef<string | null>(null);
+  useEffect(() => {
+    if (id !== undefined && !atWork && worked.current === id) tell(id);
+    worked.current = (atWork && id) || null;
+  }, [id, atWork, tell]);
+}
+
+async function readSetup(id: string, tasks: Map<string, string>): Promise<Setup> {
+  tasks.delete(id);
+  const setup = await setupOfBot(id);
+  // It can have changed while that was on its way.
+  return { ...setup, task: tasks.get(id) ?? setup.task };
 }
 
 function withSetup(asks: Asks, id: string, change: (setup: Setup) => Partial<Setup>): Asks {

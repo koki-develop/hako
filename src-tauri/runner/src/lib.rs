@@ -17,6 +17,7 @@ pub mod app;
 pub mod claude;
 mod conversation;
 mod conversations;
+pub mod hooks;
 pub mod keep;
 mod kept;
 mod mcp;

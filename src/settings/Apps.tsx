@@ -2,12 +2,12 @@ import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "re
 
 import { type AppId, type Hotkeys, removeHotkeyOf } from "../backend";
 import { isComposing, selectionStep } from "../keys";
+import { SearchField } from "../SearchField";
 import { usePointAt } from "../usePointAt";
 import { AppHotkeyRow, type AppHotkeyRowHandle, GoneAppRow } from "./AppHotkeyRow";
 import type { AppRow } from "./backend";
 import type { CategoryProps } from "./categories";
 import { Group, Page } from "./parts";
-import { SearchField } from "./SearchField";
 import { useAppRows } from "./useAppRows";
 
 // Every app, each with the hotkey that brings it to the front. The keyboard is in the
@@ -102,6 +102,7 @@ export default function Apps({ name, hotkeysChosen }: CategoryProps) {
           onChange={type}
           onKeyDown={handleKeyDown}
           list={listId}
+          autoFocus
         />
       }
     >

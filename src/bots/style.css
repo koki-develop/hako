@@ -104,7 +104,7 @@ button:disabled {
     [aria-pressed="true"],
     [aria-expanded="true"]
   ),
-#root :is(.fold button, .queue li button, .forget, button.line, .worker-of button):hover {
+#root :is(.fold button, .queue li button, button.line, .worker-of button):hover {
   color: var(--ink);
 }
 
@@ -523,7 +523,7 @@ main::before {
   isolation: isolate;
 }
 
-.conversation:focus-visible {
+:is(.conversation, .held):focus-visible {
   border-radius: var(--radius-frame);
   outline: var(--focus-ring);
   outline-offset: -2px;
@@ -1502,7 +1502,8 @@ code[data-goes-on]::after {
   font-weight: 700;
 }
 
-.who a {
+.who a,
+.server a {
   color: inherit;
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--ink) 45%, transparent);
@@ -1510,7 +1511,8 @@ code[data-goes-on]::after {
   text-underline-offset: 4px;
 }
 
-.who a:hover {
+.who a:hover,
+.server a:hover {
   text-decoration-color: currentColor;
 }
 
@@ -1833,6 +1835,276 @@ code[data-goes-on]::after {
   pointer-events: none;
 }
 
+/* What an MCP server asks, in the frame of a question of the Bot. */
+
+.server {
+  margin: 0 0 4px;
+  padding: 0 8px;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
+  overflow-wrap: anywhere;
+}
+
+/* In the words of the server, on its own lines. */
+.server + h2 {
+  white-space: pre-line;
+}
+
+.as-written {
+  white-space: pre-wrap;
+}
+
+.named {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 4px 0 0;
+  padding: 0 8px;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
+  overflow-wrap: anywhere;
+}
+
+.asking :is(.named, .fields) small {
+  color: var(--quiet);
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
+}
+
+.sole .write {
+  margin-top: 8px;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: fit-content(34%) minmax(0, 1fr);
+  gap: 12px 24px;
+  margin-top: 12px;
+  padding: 0 0 12px 8px;
+  line-height: var(--lines-few);
+}
+
+/* On the line of what is written beside it. */
+.fields > label {
+  padding: 5px 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.fields > label small {
+  margin-left: 8px;
+}
+
+.control {
+  min-width: 0;
+}
+
+.control > small {
+  display: block;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.write input,
+.asking .select select {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--control);
+  margin: 0;
+  padding: 0 7px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.write input:hover,
+.asking .select select:hover {
+  border-color: color-mix(in srgb, var(--ink) 75%, transparent);
+}
+
+.write input:focus,
+.asking .select select:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.write input::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+
+.write input[aria-invalid="true"]:not(:focus) {
+  border-color: var(--danger);
+}
+
+.asking .select {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+
+.asking .select select {
+  padding-right: 28px;
+  appearance: none;
+  text-overflow: ellipsis;
+}
+
+.asking .select svg {
+  position: absolute;
+  top: calc(50% - 5px);
+  right: 9px;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+
+/* As wide as what goes in. What it has to be is beside it from the start. */
+.write[data-takes="number"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.write[data-takes="number"] input {
+  flex: none;
+  width: 96px;
+}
+
+.write:is([data-takes="date"], [data-takes="dateTime"]) input {
+  width: 180px;
+}
+
+.write:is([data-takes="number"], [data-takes="date"], [data-takes="dateTime"]) {
+  font-variant-numeric: tabular-nums;
+}
+
+.write :is(.note, .wrong) {
+  display: block;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
+}
+
+.write .note {
+  color: var(--quiet);
+}
+
+.write .wrong {
+  margin-top: 4px;
+}
+
+.write[data-takes="number"] .wrong {
+  margin-top: 0;
+}
+
+.sole .write:not([data-takes="number"]) .wrong {
+  padding: 0 8px;
+}
+
+.asking .wrong {
+  color: var(--danger);
+}
+
+.asking > .wrong {
+  margin: 8px 0 0;
+  padding: 0 8px;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
+}
+
+.picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-left: -8px;
+}
+
+.option.pick {
+  grid-template-columns: 16px minmax(0, auto);
+  column-gap: 8px;
+  padding: 5px 8px 4px;
+}
+
+/* The mark says enough where they are side by side. */
+.option.pick[aria-checked="true"] {
+  --over: var(--lit);
+  background: none;
+  box-shadow: none;
+}
+
+.option:disabled {
+  color: var(--cannot);
+}
+
+.option:disabled .mark {
+  border-color: color-mix(in srgb, var(--ink) 25%, transparent);
+}
+
+.address pre {
+  color: var(--quiet);
+}
+
+.address b {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.odd {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  column-gap: 8px;
+  margin: 4px 0 0;
+  padding: 0 8px;
+  color: var(--danger);
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
+  overflow-wrap: anywhere;
+}
+
+.odd svg {
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+}
+
+/* It is none of the answers beside it. */
+.choices .aside {
+  margin-right: auto;
+}
+
+/* What the user answered to a server. Only the answers are as dark as other words of theirs. */
+.to-server .from {
+  margin: 0 0 8px;
+  color: var(--quiet);
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
+}
+
+.to-server .quoted {
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+}
+
+.to-server .quoted + * {
+  margin-top: 8px;
+}
+
+/* It is no word of the user. */
+.to-server .none {
+  color: var(--quiet);
+}
+
+.given {
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  gap: 0 16px;
+  align-items: baseline;
+}
+
+.given > div {
+  display: contents;
+}
+
 /* The box to write in, which floats on the conversation */
 
 /* What goes on behind it fades out right above it. */
@@ -1879,7 +2151,7 @@ code[data-goes-on]::after {
 }
 
 /* The queue is on a surface of its own, which the box is on too. */
-.composer:has(.queue)::after {
+.composer:has(.queue, .held)::after {
   position: absolute;
   z-index: -1;
   inset: 0;
@@ -1890,6 +2162,23 @@ code[data-goes-on]::after {
 
 .queue {
   padding: 10px 12px 10px 20px;
+}
+
+/* Up to seven lines of what a hook says. Of more, half a line shows that it goes on. */
+.held {
+  box-sizing: border-box;
+  max-height: 187px;
+  margin: 0;
+  padding: 12px 20px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* It is about what is in the box, not about what waits. */
+.queue + div > .held {
+  border-top: 1px solid var(--line);
 }
 
 .queue-head {
@@ -1962,7 +2251,7 @@ code[data-goes-on]::after {
 }
 
 /* On a row that is lit. */
-:is(.queue li button, .forget) {
+.queue li button {
   --over: color-mix(in srgb, var(--ink) 9%, transparent);
   --down: var(--fill-lit);
 }
@@ -2050,133 +2339,128 @@ main > .bot-form {
   right: 18px;
 }
 
-.setup > .memories {
-  outline: 0;
+.setup > .notes {
   box-sizing: border-box;
   margin-top: 34px;
   padding: 0 20px;
+  font-size: var(--text-control);
 }
 
-.memories h2 {
-  margin: 0 0 6px;
+/* As high with the search as without. */
+.notes > .top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control-icon);
+  margin-bottom: 8px;
+}
+
+.notes h2 {
+  margin: 0;
   padding: 0 10px;
   color: inherit;
-  font-size: var(--text-control);
+  font-size: inherit;
   font-weight: 700;
 }
 
-.memories > p {
-  margin: 8px 10px 0;
-  color: var(--quiet);
-  font-size: var(--text-body);
+.notes p {
+  margin: 0;
 }
 
-.memories > ul {
+.notes > [role="status"] {
+  padding: 0 10px;
+  color: var(--quiet);
+}
+
+.notes > ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.memories > ul > li {
+.notes > ul > li {
   border-top: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
 }
 
 /* What is lit goes from line to line, and as far as they do. */
-.memories .head {
-  position: relative;
-}
-
-/* As wide as the lines between the rows. */
-.memories .head:is(:hover, :has(:focus-visible)) {
-  background: var(--lit);
-}
-
-.memories .head:has(.memory:active) {
-  background: var(--fill-lit);
-}
-
-.memory {
-  --over: none;
+.note {
   box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 44px;
-  padding: 0 42px 0 10px;
+  min-height: 36px;
+  padding: 0 10px;
 }
 
 /* Below it, the line would cover it. */
-.memory:focus-visible {
+.note:focus-visible {
   outline-offset: -2px;
 }
 
-.memory > svg {
+.note > svg {
   width: 12px;
   height: 12px;
   color: var(--quiet);
   transform: rotate(-90deg);
 }
 
-.memory[aria-expanded="true"] > svg {
-  margin-top: 16px;
+.note[aria-expanded="true"] > svg {
+  margin-top: 12px;
   transform: none;
 }
 
-.memory > span {
+.note > span {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* All of it, with the rest beside its first line. */
-.memory[aria-expanded="true"] {
+/* All of it, with the rest beside its first line. It is the heading of what is below. */
+.note[aria-expanded="true"] {
   align-items: flex-start;
 }
 
-.memory[aria-expanded="true"] > span {
-  padding: 10px 0;
+.note[aria-expanded="true"] > span {
+  padding: 6px 0;
+  font-weight: 700;
   line-height: 24px;
   overflow-wrap: anywhere;
   white-space: normal;
 }
 
-.memory > time {
+.note > time {
   color: var(--quiet);
-  font-size: var(--text-control);
-  line-height: 44px;
+  line-height: 36px;
   font-variant-numeric: tabular-nums;
 }
 
-.forget {
-  position: absolute;
-  top: 8px;
-  right: 6px;
+.notes .answer {
+  margin: 0 10px 12px 32px;
+  line-height: var(--lines-many);
+  user-select: text;
+}
+
+.notes .answer :is(p, ol, ul, blockquote) {
+  margin-bottom: 8px;
+}
+
+.notes dl {
   display: grid;
-  place-items: center;
-  width: var(--control-icon);
-  height: var(--control-icon);
-  border-radius: var(--radius-control);
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 12px 0 0;
+  line-height: var(--lines-few);
+}
+
+.notes dt {
   color: var(--quiet);
 }
 
-/* There for VoiceOver. */
-.head:not(:hover, :has(:focus-visible)) > .forget {
-  opacity: 0;
-}
-
-.forget > svg {
-  width: 12px;
-  height: 12px;
-}
-
-.memories .answer {
-  margin: 0 10px 14px 32px;
-  color: color-mix(in srgb, var(--ink) 80%, transparent);
-  font-size: var(--text-body);
-  line-height: var(--lines-many);
-  user-select: text;
+.notes dd {
+  min-width: 0;
+  margin: 0;
 }
 
 .named {

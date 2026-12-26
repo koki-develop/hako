@@ -1,5 +1,5 @@
-//! Deletes a Bot: its folder, which goes to the Trash, and what Claude Code keeps of it
-//! and its workers: the conversations, and what it remembers. What the workers made is
+//! Deletes a Bot: its folder with its notes, which goes to the Trash, and what Claude Code
+//! keeps of it and its workers: the conversations, and what it remembered. What the workers made is
 //! the user's own, so their worktrees and branches stay.
 //!
 //! `claude purge` is not for this. Where a folder above is in a git repository, as with
@@ -158,7 +158,7 @@ impl Talks {
             delete_conversation(&self.0.means.logs, session)
                 .map_err(|error| format!("failed to delete a conversation: {error}"))?;
         }
-        // With what it remembers, and what it said while it stopped.
+        // With what it remembered, and what it said while it stopped.
         delete_folder(&kept)
             .and_then(|()| self.0.bots.remove(id))
             .map_err(|error| error.to_string())

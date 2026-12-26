@@ -55,6 +55,7 @@ bots = [
   "dep:base64",
   "dep:comrak",
   "dep:hako-runner",
+  "dep:idna",
   "dep:imagesize",
   "dep:objc2-user-notifications",
   "dep:reqwest",
@@ -62,6 +63,7 @@ bots = [
   "dep:serde-saphyr",
   "dep:similar",
   "dep:unicode-segmentation",
+  "dep:url",
 ]
 
 [build-dependencies]
@@ -109,6 +111,9 @@ rustls = { version = "=0.23.49", default-features = false, features = ["ring"], 
 comrak = { version = "=1.4.0", default-features = false, optional = true }
 # The length of the name of a Bot.
 unicode-segmentation = { version = "=1.14.0", optional = true }
+# What the page of a link is, which an MCP server asks the user to open.
+url = { version = "=2.5.9", optional = true }
+idna = { version = "=1.1.0", optional = true }
 # The lines that changed.
 similar = { version = "=3.3.0", default-features = false, features = ["std"], optional = true }
 # What a file of the memory of a Bot begins with.

@@ -2,7 +2,9 @@
 //! keeps itself. In `bots` of Hako's data folder there is, for each Bot:
 //!
 //! - `<ID>.json`: what is in [`Bot`]
-//! - `<ID>/`: the folder it works in, with what the user has it do in `CLAUDE.md`
+//! - `<ID>.asked.jsonl`: what became of what MCP servers asked ([`asked`])
+//! - `<ID>/`: the folder it works in, with what the user has it do in `CLAUDE.md`, where the
+//!   Bot writes too, and what it notes down in `knowledge/` (`notes.rs`)
 //!
 //! It is not in `hako.db`, which never holds what the user typed. No Tauri types.
 
@@ -17,9 +19,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::asked::{self, Asked};
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bot {
-    /// Lower case letters and digits, so that Claude Code has a memory of its own
+    /// Lower case letters and digits, so that Claude Code has a folder of its own
     /// for each: it makes one name of two folders that differ in Japanese alone.
     /// In the order of the IDs, the Bots are as they were made.
     #[serde(skip)]
@@ -47,6 +51,10 @@ pub struct Bot {
     /// IDs of the items. Claude Code notes them down as if they were cut off.
     #[serde(default)]
     pub unanswered: Vec<String>,
+    /// Whether what Claude Code remembered for it is among its notes, where it was before a
+    /// Bot had any. Only once, or what the Bot deletes would come back.
+    #[serde(default)]
+    pub carried_over: bool,
     /// What another part of Hako, or a newer Hako, has in the file.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -159,6 +167,7 @@ impl Bots {
             expanded: false,
             runs: Choice::default(),
             unanswered: Vec::new(),
+            carried_over: true,
             rest: Map::new(),
         };
         fs::create_dir_all(self.folder(&bot.id))?;
@@ -226,9 +235,26 @@ impl Bots {
         self.changes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// What became of what MCP servers asked the Bot with this ID and its workers.
+    pub fn asked(&self, id: &str) -> io::Result<Vec<Asked>> {
+        asked::read(&self.asked_file(id))
+    }
+
+    pub fn keep_asked(&self, id: &str, asked: &[Asked]) -> io::Result<()> {
+        asked::keep(&self.asked_file(id), asked)
+    }
+
+    fn asked_file(&self, id: &str) -> PathBuf {
+        self.folder.join(format!("{id}.asked.jsonl"))
+    }
+
     /// Forgets the Bot with this ID. Its folder stays.
     pub fn remove(&self, id: &str) -> io::Result<()> {
         let _changes = self.changes();
+        match fs::remove_file(self.asked_file(id)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
         fs::remove_file(self.file(id))
     }
 
@@ -308,8 +334,10 @@ mod tests {
 
         let bot = bots.make("Hako", 0, " \n").unwrap();
         assert_eq!(fs::read_dir(bots.folder(&bot.id)).unwrap().count(), 0);
+        fs::write(data.join(format!("bots/{}.asked.jsonl", bot.id)), "").unwrap();
         bots.remove(&bot.id).unwrap();
         assert_eq!(bots.all().unwrap(), Some(vec![]));
+        assert_eq!(fs::read_dir(data.join("bots")).unwrap().count(), 1);
         // It is not there again with what comes late.
         assert!(bots.change(&bot.id, |bot| bot.unread = true).is_err());
         assert_eq!(bots.all().unwrap(), Some(vec![]));
@@ -446,7 +474,7 @@ mod tests {
             serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap(),
             serde_json::json!({
                 "name": "ghasec", "mark": 2, "sessions": ["s1"], "unread": false,
-                "workers": [], "expanded": false, "runs": {"model": null, "effort": null}, "unanswered": [], "others": [{"name": "w1"}], "later": null,
+                "workers": [], "expanded": false, "runs": {"model": null, "effort": null}, "unanswered": [], "carried_over": false, "others": [{"name": "w1"}], "later": null,
             })
         );
     }

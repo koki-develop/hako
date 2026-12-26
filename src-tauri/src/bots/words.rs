@@ -1,6 +1,7 @@
 //! What a Bot asks before it goes on, in words. No Tauri types.
 
-use super::conversation::question::About;
+use super::conversation::question::{About, Wanted};
+use super::markdown;
 
 pub fn sentence(about: &About) -> String {
     match about {
@@ -11,7 +12,32 @@ pub fn sentence(about: &About) -> String {
         About::ChangeBot(name) => format!("Bot「{name}」の更新を許可しますか？"),
         About::RenameBot(name) => format!("Bot「{name}」の名前の変更を許可しますか？"),
         About::Use(tool) => format!("{}の使用を許可しますか？", named(tool)),
-        About::Ask(question) => question.clone(),
+        About::Ask(question)
+        | About::OfServer {
+            message: question, ..
+        } => question.clone(),
+    }
+}
+
+/// The notice of it, in one line. It is under the name of the Bot, so it says when it is
+/// not the Bot that asks.
+pub fn notice(about: &About) -> String {
+    match about {
+        About::OfServer {
+            server,
+            message,
+            wants,
+        } => {
+            let what = match wants {
+                Wanted::Answer => "質問",
+                Wanted::Confirmation => "確認",
+                Wanted::Visit => "リンク",
+            };
+            let message = message.lines().find(|line| !line.trim().is_empty());
+            let message = message.map_or(String::new(), |line| format!(": {}", line.trim()));
+            format!("MCP サーバー「{server}」からの{what}{message}")
+        }
+        about => markdown::first_line(&sentence(about)),
     }
 }
 
@@ -26,6 +52,14 @@ pub fn wish(about: &About) -> String {
         About::RenameBot(_) => "Bot の名前の変更の許可".into(),
         About::Use(tool) => format!("{}の使用の許可", named(tool)),
         About::Ask(_) => "質問への回答".into(),
+        About::OfServer { server, wants, .. } => {
+            let what = match wants {
+                Wanted::Answer => "質問への回答",
+                Wanted::Confirmation => "確認への回答",
+                Wanted::Visit => "リンクの確認",
+            };
+            format!(" MCP サーバー「{server}」からの{what}")
+        }
     };
     format!("のワーカーが{what}を求めています")
 }
@@ -43,6 +77,21 @@ fn named(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_in_a_notice_when_a_server_asks() {
+        let asks = |message: &str| {
+            notice(&About::OfServer {
+                server: "deploy".into(),
+                message: message.into(),
+                wants: Wanted::Visit,
+            })
+        };
+        let who = "MCP サーバー「deploy」からのリンク";
+        assert_eq!(asks("\n接続して\nね"), format!("{who}: 接続して"));
+        assert_eq!(asks(" "), who);
+        assert_eq!(notice(&About::Ask("**どれ**？".into())), "どれ？");
+    }
 
     #[test]
     fn asks_in_one_sentence() {
@@ -80,6 +129,14 @@ mod tests {
                 "のワーカーがファイルの編集の許可を求めています",
             ),
             (About::Plan, "のワーカーが計画の確認を求めています"),
+            (
+                About::OfServer {
+                    server: "deploy".into(),
+                    message: "どれ？".into(),
+                    wants: Wanted::Answer,
+                },
+                "のワーカーが MCP サーバー「deploy」からの質問への回答を求めています",
+            ),
             (
                 About::Use("WebFetch".into()),
                 "のワーカーがWebFetch の使用の許可を求めています",

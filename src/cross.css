@@ -9,6 +9,10 @@
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, CanvasText 14%, transparent);
   color: CanvasText;
+
+  /* What the sheet of the Bots goes by. */
+  --over: color-mix(in srgb, CanvasText 30%, transparent);
+  --down: color-mix(in srgb, CanvasText 45%, transparent);
 }
 
 .cross svg {
@@ -30,11 +34,11 @@
 }
 
 .cross:hover {
-  background: color-mix(in srgb, CanvasText 30%, transparent);
+  background: var(--over);
 }
 
 .cross:active {
-  background: color-mix(in srgb, CanvasText 45%, transparent);
+  background: var(--down);
 }
 
 @media (prefers-contrast: more) {

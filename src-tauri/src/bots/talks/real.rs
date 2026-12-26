@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::bots::conversation::What as Shown;
-use crate::bots::conversation::question::About;
+use crate::bots::conversation::question::{About, Shown as What};
 use crate::bots::conversation::{Outcome, Tool};
 use crate::testing::Folder;
 
@@ -53,9 +53,9 @@ fn serve() -> (String, Questions) {
     (address, all)
 }
 
-fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
+/// The first line of what is asked for, and the body.
+fn request(stream: &TcpStream) -> Option<(String, Vec<u8>)> {
     let mut from = BufReader::new(stream.try_clone().ok()?);
-    let mut to = stream;
     let mut first = String::new();
     from.read_line(&mut first).ok()?;
     let mut length = 0;
@@ -71,6 +71,12 @@ fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
     }
     let mut body = vec![0; length];
     from.read_exact(&mut body).ok()?;
+    Some((first, body))
+}
+
+fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
+    let (first, body) = request(&stream)?;
+    let mut to = stream;
     if !first.starts_with("POST /v1/messages?") {
         let none = "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
         return to.write_all(none.as_bytes()).ok();
@@ -196,6 +202,7 @@ struct Hako {
     asking: Vec<WorkerAsks>,
     known: Vec<Known>,
     queue: Vec<Text>,
+    held: Option<Vec<String>>,
     returned: Vec<String>,
     runs: Runs,
 }
@@ -278,6 +285,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
         asking: Vec::new(),
         known: Vec::new(),
         queue: Vec::new(),
+        held: None,
         returned: Vec::new(),
         runs: Runs::default(),
     };
@@ -314,7 +322,7 @@ impl Hako {
     fn until_idle_or_asks(&mut self) -> Option<Question> {
         self.until(|hako| matches!(hako.state, State::Idle | State::Asks(_)));
         match &self.state {
-            State::Asks(question) => Some(question.clone()),
+            State::Asks(question) => Some(*question.clone()),
             _ => None,
         }
     }
@@ -340,6 +348,7 @@ impl Hako {
             Told::Now(state) => self.state = state,
             Told::Changed(changes) => changes.into_iter().for_each(|change| self.take(change)),
             Told::Queue(queue) => self.queue = queue,
+            Told::Held(held) => self.held = held,
             Told::Runs(runs) => self.runs = runs,
             Told::Answered | Told::Commands | Told::GoTo | Told::Task(_) => {}
             Told::Returned(back) => self.returned.push(said::text(&back.parts)),
@@ -350,6 +359,13 @@ impl Hako {
         let items = &mut self.items;
         match change {
             Change::Add { item, before: None } => items.push(item),
+            Change::Add {
+                item,
+                before: Some(before),
+            } => {
+                let at = items.iter().position(|is| is.id == before).unwrap();
+                items.insert(at, item);
+            }
             Change::Replace(item) => {
                 let at = items.iter().position(|is| is.id == item.id).unwrap();
                 items[at] = item;
@@ -358,7 +374,6 @@ impl Hako {
             Change::Writes(_) => self.is_writing = true,
             Change::Written => self.is_writing = false,
             Change::Compacts(since) => self.is_compacting = since.is_some(),
-            other => panic!("{other:?}"),
         }
     }
 
@@ -429,6 +444,7 @@ impl Hako {
                 removed,
                 ..
             } => format!("{name} {before:?} +{added} -{removed}"),
+            Shown::Server(of) => format!("{:?}", of.became),
             other => panic!("{other:?}"),
         };
         self.items.iter().map(words).collect()
@@ -448,7 +464,7 @@ fn ready() -> (Folder, Questions, Bots, String, PathBuf) {
     let (address, questions) = serve();
     let claude_code = folder.join("claude");
     let program = std::env::var("HAKO_CLAUDE_CODE").expect("HAKO_CLAUDE_CODE is its path");
-    // An agent that runs the tests can have Claude Code without what it remembers.
+    // An agent that runs the tests can have it set.
     fs::write(
         &claude_code,
         format!(
@@ -501,6 +517,128 @@ fn goes_on_after_hako_quit_and_has_what_was_said_before_a_clear() {
     let items = next.quit();
     let next = hako(&folder, &bot, &claude_code);
     assert_eq!(next.items, items);
+}
+
+/// An MCP server whose one tool asks the user where to go, and then gives back what it got.
+/// It is of MCP 2026-07-28, in which each question is an answer of its own.
+fn mcp_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}/mcp", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            thread::spawn(move || answer_mcp(stream));
+        }
+    });
+    address
+}
+
+fn answer_mcp(mut stream: TcpStream) -> Option<()> {
+    let (_, body) = request(&stream)?;
+    let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
+    let params = &asked["params"];
+    let result = match asked["method"].as_str().unwrap_or_default() {
+        "server/discover" => json!({
+            "supportedVersions": ["2026-07-28"], "capabilities": { "tools": {} },
+            "serverInfo": { "name": "deploy", "version": "1" }, "ttlMs": 0, "cacheScope": "private",
+        }),
+        "tools/list" => json!({
+            "tools": [{ "name": "start", "description": "d", "inputSchema": { "type": "object" } }],
+            "ttlMs": 0, "cacheScope": "private",
+        }),
+        "tools/call" if params["inputResponses"].is_null() => json!({
+            "resultType": "input_required", "requestState": "s",
+            "inputRequests": { "where": { "method": "elicitation/create", "params": {
+                "mode": "form", "message": "どの環境？",
+                "requestedSchema": { "type": "object", "required": ["env"], "properties": "PROPERTIES" },
+            } } },
+        }),
+        "tools/call" => {
+            let got = format!("got {}", params["inputResponses"]["where"]);
+            json!({ "content": [{ "type": "text", "text": got }] })
+        }
+        _ => {
+            let none =
+                "HTTP/1.1 405 Method Not Allowed\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+            return stream.write_all(none.as_bytes()).ok();
+        }
+    };
+    let mut result = result;
+    if result["resultType"].is_null() {
+        result["resultType"] = "complete".into();
+    }
+    let body = json!({ "jsonrpc": "2.0", "id": asked["id"], "result": result }).to_string();
+    // serde_json has them in the order of the alphabet, and this server does not.
+    let properties = r#"{"env":{"type":"string","enum":["staging","production"]},"count":{"type":"integer","minimum":1}}"#;
+    let body = body.replace(r#""PROPERTIES""#, properties);
+    let head = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all((head + &body).as_bytes()).ok()
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn hands_what_an_mcp_server_asks_to_the_user_and_the_answer_back() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    settings(
+        &folder,
+        &json!({ "permissions": { "allow": ["mcp__deploy__start"] } }),
+    );
+    let servers = json!({ "mcpServers": { "deploy": { "type": "http", "url": mcp_server() } } });
+    fs::write(folder.join("home/.claude.json"), servers.to_string()).unwrap();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    // Each call has an ID of its own by how long its input is.
+    let asks = |hako: &mut Hako, input: &str| {
+        hako.send(&format!("use mcp__deploy__start {input}"));
+        let question = hako.until_idle_or_asks().unwrap();
+        assert_eq!(question.sentence, "どの環境？");
+        let What::Form { server, fields } = question.shown else {
+            panic!();
+        };
+        let keys: Vec<_> = fields.iter().map(|field| &*field.key).collect();
+        assert_eq!((&*server, &keys[..]), ("deploy", &["env", "count"][..]));
+        question.id
+    };
+    let got = |answer: &str| {
+        let answer = json!(answer).to_string();
+        let questions = questions.lock().unwrap();
+        questions.last().unwrap().contains(answer.trim_matches('"'))
+    };
+
+    let id = asks(&mut hako, "{}");
+    let filled = json!({ "type": "filled", "value": { "env": "staging", "count": 2 } });
+    let filled = serde_json::from_value(filled).unwrap();
+    hako.talks.answer(&hako.bot, &id, &filled);
+    hako.until_idle();
+    assert!(got(
+        r#"got {"action":"accept","content":{"count":2,"env":"staging"}}"#
+    ));
+
+    let id = asks(&mut hako, "{ }");
+    hako.talks.answer(&hako.bot, &id, &Answer::No);
+    hako.until_idle();
+    assert!(got(r#"got {"action":"decline"}"#));
+
+    asks(&mut hako, "{  }");
+    hako.reply("やめて");
+    assert!(got(r#"got {"action":"cancel"}"#) && got("やめて"));
+
+    let shown = hako.shown();
+    let steps = [
+        r#"Answered([Given { label: "env", value: "staging" }, Given { label: "count", value: "2" }])"#,
+        "Declined",
+        "Skipped",
+    ];
+    for (at, step) in steps.iter().enumerate() {
+        let of_step = shown.iter().position(|text| text == step).unwrap();
+        assert_eq!(shown[of_step - 1], "Done", "{at}: {shown:?}");
+    }
+    // Claude Code does not keep them, and Hako does.
+    let items = hako.quit();
+    let again = self::hako(&folder, &bot, &claude_code);
+    assert_eq!(again.shown(), shown);
+    assert_eq!(again.items.len(), items.len());
 }
 
 /// Claude Code hands on what it does not know either, and asks the model once more.
@@ -1061,27 +1199,28 @@ fn the_user_reads_what_a_worker_does_and_talks_to_it() {
     assert_eq!(last.shown(), shown);
 }
 
-/// Claude Code deletes what is older than a month as it runs, in all of the home folder.
-/// With a `~`, as the home of the Claude Code in here is not the one of the test.
+/// The Bot writes the path from its folder too. What it is to do is another thing, which it
+/// goes by from what is said next.
 #[test]
 #[ignore = "needs Claude Code"]
-fn says_that_its_memory_was_updated_and_what_was_written() {
-    let (folder, _, bots, bot, claude_code) = ready();
+fn says_that_its_notes_were_updated_and_goes_by_what_it_wrote_for_itself() {
+    let (folder, questions, bots, bot, claude_code) = ready();
     let mut hako = hako(&folder, &bot, &claude_code);
-    let project = keep::project_of(&bots.folder(&bot));
-    let path = format!("~/.claude/projects/{}/memory/a.md", project);
-    let content = "---\nname: a\ndescription: b\n---\n\nあ\n";
-    for use_it in [
+    let in_folder = bots.folder(&bot).canonicalize().unwrap();
+    let absolute = in_folder.join("knowledge/x/b.md").display().to_string();
+    let content = "---\ndescription: b\n---\n\nあ\n";
+    let write = |path: &str, content: &str| {
         format!(
             "use Write {}",
             json!({"file_path": path, "content": content})
-        ),
-        format!(
-            "use Edit {}",
-            json!({"file_path": path, "old_string": "あ", "new_string": "い"})
-        ),
-    ] {
-        hako.say(&use_it);
+        )
+    };
+    let edit = |path: &str| {
+        let input = json!({"file_path": path, "old_string": "あ", "new_string": "い"});
+        format!("use Edit {input}")
+    };
+    let mut done = |use_it: &str| {
+        hako.say(use_it);
         let mut steps = hako.items.iter().filter_map(|item| match &item.what {
             Shown::Step {
                 tool,
@@ -1090,14 +1229,69 @@ fn says_that_its_memory_was_updated_and_what_was_written() {
             _ => None,
         });
         let (tool, end) = steps.next_back().unwrap();
-        assert_eq!(tool, Tool::Memory { path: path.clone() });
         assert_eq!((end.outcome, end.output), (Outcome::Done, true));
+        tool
+    };
+    for path in ["knowledge/a.md", &absolute] {
+        let note = Tool::Note { path: path.into() };
+        assert_eq!(done(&write(path, content)), note);
+        assert_eq!(done(&edit(path)), note);
     }
-    let kept = folder
-        .join("home/.claude/projects")
-        .join(project)
-        .join("memory/a.md");
-    assert!(fs::read_to_string(kept).unwrap().ends_with("\nい\n"));
+    for file in ["a.md", "x/b.md"] {
+        let kept = fs::read_to_string(in_folder.join("knowledge").join(file));
+        assert!(kept.unwrap().ends_with("\nい\n"));
+    }
+
+    let path = in_folder.join("CLAUDE.md").display().to_string();
+    let tool = done(&write(&path, "own rule"));
+    assert_eq!(tool, Tool::Write { path });
+    // What it wrote is part of the conversation, and once more in what it reads as it starts.
+    let rules = || {
+        let questions = questions.lock().unwrap();
+        questions.last().unwrap().matches("own rule").count()
+    };
+    let before = rules();
+    hako.say("次");
+    assert_eq!(rules(), before + 1);
+}
+
+/// Nor is it told how to remember something, which would be another place than its notes.
+#[test]
+#[ignore = "needs Claude Code"]
+fn has_nothing_that_claude_code_remembers_however_the_user_has_it_set() {
+    for (of_user, variable) in [
+        (json!({}), "unset"),
+        (json!({"autoMemoryEnabled": true}), "unset"),
+        (
+            json!({"env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "0"}}),
+            "unset",
+        ),
+        (json!({}), "export CLAUDE_CODE_DISABLE_AUTO_MEMORY=0; unset"),
+    ] {
+        let (folder, questions, bots, bot, claude_code) = ready();
+        settings(&folder, &of_user);
+        let script = fs::read_to_string(&claude_code).unwrap();
+        let unset = "unset CLAUDE_CODE_DISABLE_AUTO_MEMORY";
+        assert!(script.contains(unset));
+        fs::write(&claude_code, script.replace(unset, variable)).unwrap();
+        let memory = folder
+            .join("home/.claude/projects")
+            .join(keep::project_of(&bots.folder(&bot)))
+            .join("memory");
+        fs::create_dir_all(&memory).unwrap();
+        fs::write(memory.join("MEMORY.md"), "- [a](a.md): remembered").unwrap();
+
+        let mut hako = hako(&folder, &bot, &claude_code);
+        hako.say("いち");
+        let question = questions.lock().unwrap().last().unwrap().clone();
+        assert!(question.contains("What you have learned is in knowledge/"));
+        for part in ["MEMORY.md", "remembered"] {
+            assert!(
+                !question.contains(part),
+                "{part} with {of_user} and {variable}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -1140,7 +1334,7 @@ fn deletes_nothing_old_that_the_user_has_in_claude_code() {
 #[ignore = "needs Claude Code"]
 fn deletes_a_bot_with_its_worker() {
     for is_in_repository in [false, true] {
-        let (folder, questions, bots, bot, claude_code) = ready();
+        let (folder, _, bots, bot, claude_code) = ready();
         if is_in_repository {
             let git = Command::new("git").arg("init").arg(folder.path()).output();
             assert!(git.unwrap().status.success());
@@ -1184,8 +1378,6 @@ fn deletes_a_bot_with_its_worker() {
         let own = hako.talks.log(&bots.all().unwrap().unwrap()[0].sessions[0]);
         let own = own.unwrap().unwrap();
         let memory = own.with_file_name("memory");
-        let told = |question: &String| question.contains(memory.to_str().unwrap());
-        assert!(questions.lock().unwrap().iter().any(told));
         write(&memory.join("MEMORY.md"), "a");
         let of_user = of_worker.with_file_name("of-the-user.jsonl");
         write(&of_user, "");
@@ -1357,6 +1549,184 @@ fn gives_back_what_a_hook_held_back_when_it_is_stopped() {
     let question = questions.lock().unwrap().last().unwrap().clone();
     assert!(question.contains("two") && question.contains("three"));
     assert_eq!(hako.returned, ["one"]);
+}
+
+/// Hooks that keep each text with `SECRET` in it from Claude, and have Claude not answer to
+/// one with `HALT`. A command that does `true` is the last thing that it does.
+fn hooks(folder: &Folder) {
+    let hook = |name: &str, script: &str| {
+        let file = folder.join(name);
+        fs::write(&file, format!("said=$(cat)\n{script}")).unwrap();
+        json!([{"hooks": [{"type": "command", "command": format!("sh '{}'", file.display())}]}])
+    };
+    let on_text = hook(
+        "on-text",
+        r#"case "$said" in
+        *SECRET*) echo '{"decision": "block", "reason": "it is secret 😀"}' ;;
+        *'"prompt":"HALT"'*) echo '{"continue": false, "stopReason": "not now"}' ;;
+        esac"#,
+    );
+    let on_tool = hook(
+        "on-tool",
+        r#"case "$said" in
+        *'"command":"true"'*) echo '{"continue": false, "stopReason": "no more"}' ;;
+        esac"#,
+    );
+    settings(
+        folder,
+        &json!({
+            "permissions": {"allow": ["Bash(sleep 3)", "Bash(true)", "Bash(touch busy)"]},
+            "hooks": {"UserPromptSubmit": on_text, "UserPromptExpansion": on_text, "PostToolUse": on_tool},
+        }),
+    );
+    let commands = folder.join("home/.claude/commands");
+    fs::create_dir(&commands).unwrap();
+    fs::write(commands.join("greet.md"), "Say hello to $ARGUMENTS").unwrap();
+}
+
+const SECRET: &str = "it is secret 😀";
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn gives_back_what_a_hook_kept_from_claude() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    hooks(&folder);
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let whys = || Some(vec![SECRET.to_string()]);
+    for text in ["SECRET one", "/greet SECRET"] {
+        hako.say(text);
+        assert_eq!(
+            (hako.returned.pop().unwrap(), &hako.held),
+            (text.into(), &whys())
+        );
+        assert_eq!(hako.shown(), Vec::<String>::new());
+    }
+
+    // In the middle of an answer, where Claude reads the others.
+    hako.send(r#"use Bash {"command":"sleep 3","description":"x"}"#);
+    hako.until(|hako| hako.items.len() == 2 && hako.held.is_none());
+    for text in ["two", "SECRET three", "four"] {
+        hako.send(text);
+    }
+    hako.until_idle();
+    assert_eq!(
+        (&hako.returned[..], &hako.held),
+        (&["SECRET three".into()][..], &whys())
+    );
+    assert_eq!(hako.shown()[1..], ["Done", "two", "four", "fine"]);
+
+    // After an answer, all of them are one.
+    hako.busy(&["five", "SECRET six"]);
+    hako.talks.read_now(&bot).unwrap();
+    hako.state = State::Working;
+    hako.until_idle();
+    assert_eq!(hako.returned[1], "five\nSECRET six");
+    assert!(
+        !questions
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|asked| asked.contains("SECRET"))
+    );
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn says_that_a_hook_stopped_it_also_after_hako_quit() {
+    let (folder, _, _, bot, claude_code) = ready();
+    hooks(&folder);
+    let mut first = hako(&folder, &bot, &claude_code);
+    first.say("HALT");
+    first.say(r#"use Bash {"command":"true","description":"x"}"#);
+    let whys = |hako: &Hako| {
+        let items = hako.items.iter();
+        let whys = items.filter_map(|item| match &item.what {
+            Shown::Trouble(trouble) => trouble.why.clone(),
+            _ => None,
+        });
+        whys.collect::<Vec<_>>()
+    };
+    assert_eq!(whys(&first), ["not now", "no more"]);
+    assert_eq!((first.items.len(), &first.held), (5, &None));
+    first.say("and");
+    assert_eq!(first.shown()[5..], ["and", "fine"]);
+    let items = first.quit();
+
+    // It keeps the notice with a time of its own.
+    let next = hako(&folder, &bot, &claude_code);
+    let is = |items: Vec<Item>| {
+        let items = items.into_iter();
+        items.map(|item| (item.id, item.what)).collect::<Vec<_>>()
+    };
+    assert_eq!(is(next.quit()), is(items));
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn tells_the_bot_that_a_hook_stopped_its_worker_and_not_what_the_user_said() {
+    let (folder, questions, bots, bot, claude_code) = ready();
+    hooks(&folder);
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let starts = |prompt: &str| {
+        let task =
+            json!({"title": "題名", "folder": folder.path(), "in_place": true, "prompt": prompt});
+        format!("use mcp__hako__start_worker {task}")
+    };
+    let told = |questions: &Questions, state: &str| {
+        let all = questions.lock().unwrap();
+        all.iter()
+            .any(|question| question.contains(&format!(r#"state=\"{state}\""#)))
+    };
+    let run = r#"use Bash {"command":"true","description":"x"}"#;
+    hako.say(&starts(run));
+    hako.until(|_| told(&questions, "stopped by a hook of the user"));
+    hako.until_idle();
+    let worker = bots.all().unwrap().unwrap()[0].workers[0].number;
+    let worker = format!("{bot}/w{worker}");
+    hako.open(&worker);
+    assert!(
+        hako.shown()
+            .contains(&"Claude Code の hook が処理を停止しました。".to_string())
+    );
+
+    let held = questions.lock().unwrap().len();
+    hako.say("SECRET own");
+    assert_eq!(hako.returned, ["SECRET own"]);
+    hako.say("go");
+    hako.open(&bot);
+    hako.until(|hako| hako.state == State::Idle && questions.lock().unwrap().len() > held + 1);
+
+    // Claude Code gets to it right after an answer, and is not idle in between.
+    let busy = r#"use Bash {"command":"touch busy; sleep 3","description":"x"}"#;
+    hako.say(&starts(busy));
+    let began = Instant::now();
+    while !folder.join("busy").exists() {
+        assert!(began.elapsed() < LIMIT);
+        thread::sleep(Duration::from_millis(20));
+    }
+    let before = questions.lock().unwrap().len();
+    hako.say(r#"use mcp__hako__message_worker {"worker":"w2","message":"HALT"}"#);
+    let all = |questions: &Questions| questions.lock().unwrap()[before..].join("\n");
+    hako.until(|hako| {
+        hako.state == State::Idle && all(&questions).contains(r#"<worker id=\"w2\""#)
+    });
+    let last = questions.lock().unwrap().last().unwrap().clone();
+    let last = &last[last.rfind(r#"<worker id=\"w2\""#).unwrap()..];
+    assert!(
+        last.contains(r#"state=\"stopped by a hook of the user\""#),
+        "{last}"
+    );
+    assert!(
+        last.contains("may not have done all that you said"),
+        "{last}"
+    );
+    assert!(
+        !questions
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|asked| asked.contains("SECRET"))
+    );
 }
 
 /// By itself, before the answer goes on.

@@ -14,7 +14,7 @@ use hako_runner::claude::{Says, State as Doing};
 use hako_runner::messages::{Ask, Choice, Event, Numbered, Worker};
 use serde::Serialize;
 
-use super::super::conversation::{Change, Conversation, said_at};
+use super::super::conversation::{Change, Conversation, Held, said_at};
 use super::super::waiting::Text;
 use super::super::words;
 use super::{All, Bot, Known, Now, Runs, Stage, Talk, Talks, WorkerAsks};
@@ -45,13 +45,18 @@ pub struct Hand {
     pub is_unread: bool,
     /// What Claude Code keeps, while Hako Bots is asked for the rest.
     loading: Option<Conversation>,
+    /// What hooks of the user kept from it that is not theirs, as long as Hako Bots runs.
+    pub held: Vec<Held>,
+    /// The IDs of what they kept and went back to the user, which the lines that are kept
+    /// here still have.
+    pub returned: Vec<String>,
 }
 
 /// What was said to a Bot or a worker that Claude Code does not always say: by its Bot, or
 /// of its workers.
 pub struct Heard {
-    id: String,
-    text: String,
+    pub id: String,
+    pub text: String,
     /// Whether it is in the conversation before that gets to it.
     shown: bool,
     begun: bool,
@@ -103,7 +108,14 @@ pub fn ask(workers: &[(&str, &Hand, &Talk)], asking: &mut Vec<WorkerAsks>) -> bo
     });
     let mut is_other = asking.len() != count;
     for (id, hand, asks) in now() {
-        if !(asking.iter()).any(|asking| asking.worker == id && asking.question.id == asks.id) {
+        let is_it = |asking: &&mut WorkerAsks| asking.worker == id && asking.question.id == asks.id;
+        if let Some(asking) = asking.iter_mut().find(is_it) {
+            // The user had its page opened.
+            if asking.question != *asks {
+                is_other = true;
+                asking.question = asks.clone();
+            }
+        } else {
             is_other = true;
             let asks = WorkerAsks {
                 worker: id.into(),
@@ -180,7 +192,7 @@ impl Talk {
         let now = is.ran_with.model.clone().map(|model| Now { model, effort });
         let mut talk = Talk {
             unanswered: unanswered.to_vec(),
-            ..Talk::new(is.chosen.clone())
+            ..Talk::new(&id, is.chosen.clone())
         };
         talk.runs = Runs { now, ..talk.runs };
         talk.worker = Some(Hand {
@@ -191,6 +203,8 @@ impl Talk {
             running: false,
             is_unread: false,
             loading: None,
+            held: Vec::new(),
+            returned: Vec::new(),
         });
         (id, talk)
     }
@@ -273,9 +287,9 @@ impl Talk {
     /// Hako Bots tells the Bot of it, and the user gets back what Hako Bots does not have.
     pub fn end(&mut self) -> Vec<Change> {
         self.unanswered = self.unanswered();
-        self.asks.clear();
+        let mut changes = self.take_back(|_| true);
         let (unread, back) = self.waiting.end();
-        let mut changes = self.get_back(back);
+        changes.extend(self.get_back(back));
         for Text { id, parts } in unread {
             changes.extend(self.says(&id, &parts));
         }
@@ -305,6 +319,7 @@ impl Talk {
             }
             conversation.take(&line);
         }
+        conversation.unsay(&hand.returned);
         for text in self.waiting.shown() {
             conversation.say(&text.id, &text.parts);
         }
@@ -315,9 +330,13 @@ impl Talk {
         {
             conversation.tell(&heard.id, None, &heard.text);
         }
+        for held in &hand.held {
+            conversation.hold(held);
+        }
         if !self.busy {
             conversation.end_all(&self.unanswered);
         }
+        conversation.put_in(&self.asked);
         // Claude Code deletes it after a month.
         if conversation.items(None, 1).is_empty() {
             conversation.tell("prompt", None, &hand.is.prompt);
@@ -336,7 +355,7 @@ impl Talks {
             let hand = all.talks.get(id).and_then(|talk| talk.worker.as_ref());
             hand.map_or(Vec::new(), |hand| hand.is.sessions.clone())
         };
-        let kept = self.kept(&sessions, true)?;
+        let kept = self.kept(&sessions, None)?;
         let mut all = self.lock();
         let is_open = all.view.shows(id);
         let runs = all.hako_bots.is_some();
