@@ -861,7 +861,7 @@ fn has_what_a_server_asked_a_worker_when_the_user_goes_to_it_after_that() {
     assert_eq!(hako.told(), Told::Asking(vec![]));
     hako.open_worker();
     let kept = output(2, step.into());
-    let after = output(4, answer("a1", "終わり"));
+    let after = output(4, answer("a1", "終わり").replace("2026", "2999"));
     hako.catches_up(&hear, vec![kept, after]);
     let shown = hako.opened().0;
     assert_eq!(

@@ -4409,7 +4409,8 @@ mod tests {
         let filled = serde_json::from_str(filled).unwrap();
         hako.talks.answer(&hako.bot.id, "6", &filled);
         answered("accept");
-        hako.line(&hear, &answer("last", "できました"));
+        let last = answer("last", "できました").replace("2026", "2999");
+        hako.line(&hear, &last);
         let became = [
             "Declined",
             "Skipped",
@@ -4419,11 +4420,11 @@ mod tests {
             r#"Answered([Given { label: "env", value: "staging" }])"#,
         ];
         // Claude did not get to what the user said.
-        let last = [">", "できました"];
-        assert_eq!(shown(&hako)[1..], [&became[..], &last].concat());
+        let end = [">", "できました"];
+        assert_eq!(shown(&hako)[1..], [&became[..], &end].concat());
 
         // Claude Code keeps none of them.
-        let kept = [&tool, &answer("last", "できました")].map(|line| line.clone() + "\n");
+        let kept = [&tool, &last].map(|line| line.clone() + "\n");
         hako.log("a", &kept.concat());
         hako.talks.lock().list.clear();
         hako.open();
