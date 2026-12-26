@@ -1,6 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "A pull request is a draft until someone has read what changed. CI runs on macOS only once it is ready, so an update that nobody has read yet holds no Macs",
   "extends": ["github>koki-develop/renovate-config"],
+  "draftPR": true,
   "customManagers": [
     {
       "description": "The Claude Code that Hako gets for the Bots",
@@ -38,7 +40,6 @@
       "schedule": ["* 0-6 1 * *"],
       "updateNotScheduled": false,
       "automerge": false,
-      "draftPR": true,
       "prBodyNotes": [
         "Before this is ready, the table has to be made of these commits, as `src-tauri/casks/AGENTS.md` says: CI fails until then."
       ]
