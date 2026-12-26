@@ -77,6 +77,9 @@ const ATTACHED: &str = "attached";
 pub enum Told {
     /// What the list shows of it is now this. It can be one that was gone.
     Row(Row),
+    /// It is done with an answer that the user does not see. Comes after the [`Told::Row`]
+    /// that says so too.
+    Answered,
     /// It is not in the list any more.
     Gone,
     /// All that there is to show at first, in the place of what was there.
@@ -1284,20 +1287,24 @@ impl Talks {
             asks: asks.chain(of_workers).collect(),
         });
         listed.row.unread = listed.news.is_any();
+        // What keeps it from going on comes as words too.
+        let answered = came.said > 0 && !came.broke_off && trouble.is_none();
         for told in listed.notices(&came, talk) {
             (self.0.notify)(told);
         }
         if let Some(talk) = talks.get_mut(bot) {
             talk.stopped &= at_work;
         }
-        if listed.row == row {
-            return;
-        }
         if listed.row.unread != row.unread {
             let unread = listed.row.unread;
             self.write(bot, |bot| bot.unread = unread);
         }
-        (self.0.tell)(bot, Told::Row(listed.row.clone()));
+        if listed.row != row {
+            (self.0.tell)(bot, Told::Row(listed.row.clone()));
+        }
+        if answered {
+            (self.0.tell)(bot, Told::Answered);
+        }
     }
 
     fn write(&self, id: &str, change: impl FnOnce(&mut Bot)) {
@@ -2601,11 +2608,11 @@ mod tests {
             self.talks.say(&self.bot.id, &[text.into()], true).unwrap()
         }
 
-        /// The next one besides [`Told::Row`].
+        /// The next one besides what is of the list alone.
         fn told(&self) -> Told {
             loop {
                 match self.told.recv_timeout(LIMIT).unwrap() {
-                    Told::Row(_) => {}
+                    Told::Row(_) | Told::Answered => {}
                     told => return told,
                 }
             }
@@ -4240,6 +4247,7 @@ mod tests {
         hako.talks.close();
         assert!(answers("閉じた").unread);
         assert_eq!(hako.talks.rows().unwrap()[0].says, "閉じた");
+        assert_eq!(hako.told.try_recv(), Ok(Told::Answered));
         hako.talks.in_front(true);
         assert!(hako.told.try_recv().is_err());
         hako.open();
@@ -4419,6 +4427,21 @@ mod tests {
                 ],
             ),
             (
+                "it answered, and the user pays more for that",
+                Some("調べました"),
+                &[
+                    begins,
+                    |hako, hear| {
+                        hako.line(
+                            hear,
+                            r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","isUsingOverage":true}}"#,
+                        );
+                    },
+                    says,
+                    is_done,
+                ],
+            ),
+            (
                 "it broke off while it waited for an answer",
                 Some("異常終了しました。"),
                 &[begins, asks, SEEN, breaks_off],
@@ -4473,11 +4496,62 @@ mod tests {
             for step in steps {
                 step(&hako, &hear);
             }
+            // The page moves the mark of the Bot for an answer alone, once its row has the dot.
+            let is_answer = expected
+                .is_some_and(|says| ["調べました", "ok", "次です"].contains(&says))
+                // Its notice went away again.
+                || what == "it ended after the user saw its answer";
+            let mut answered = 0;
+            let mut unread = false;
+            for told in hako.told.try_iter() {
+                match told {
+                    Told::Row(row) => unread = row.unread,
+                    Told::Answered => {
+                        assert!(unread, "{what}");
+                        answered += 1;
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(answered, usize::from(is_answer), "{what}");
             let is_new = hako.talks.rows().unwrap()[0].unread;
             assert_eq!(is_new, expected.is_some(), "{what}");
             let said = expected.filter(|text| !text.is_empty());
             assert_eq!(hako.notices(), Vec::from_iter(said), "{what}");
         }
+    }
+
+    #[test]
+    fn says_of_each_answer_that_the_user_does_not_see() {
+        let hako = ready(&["a"]);
+        hako.log("a", &(answer("1", "前") + "\n"));
+        hako.open();
+        hako.start();
+        let hear = hako.hears.recv_timeout(LIMIT).unwrap();
+        while hako.told() != Told::Now(State::Idle) {}
+        let answers = |id: &str| {
+            while hako.told.try_recv().is_ok() {}
+            hako.state(&hear, "running", "a");
+            // The same words leave the row as it is.
+            hako.line(&hear, &answer(id, "調べました"));
+            hako.state(&hear, "idle", "a");
+            let is = |told: &_| *told == Told::Answered;
+            hako.told.try_iter().filter(is).count()
+        };
+        assert_eq!(answers("2"), 1);
+        assert_eq!(answers("3"), 1);
+        hako.talks.in_front(true);
+        assert_eq!(answers("4"), 0);
+        hako.talks.in_front(false);
+        assert_eq!(answers("5"), 1);
+
+        // What the user sees is only the worker.
+        hako.happens(&hear, Event::Workers(vec![worker(1, "一つ目")]));
+        hako.talks.open(&worker_of(&hako)).unwrap();
+        hako.talks.in_front(true);
+        assert_eq!(answers("6"), 1);
+        hako.talks.open(&hako.bot.id).unwrap();
+        assert_eq!(answers("7"), 0);
     }
 
     #[test]
