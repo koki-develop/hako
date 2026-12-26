@@ -86,10 +86,11 @@ extension Checks {
 /// What an input method composes in the box is taken as typed once the launcher shows, as
 /// macOS sees to in another app: it is there once, and is not sent.
 private func composes(_ hako: Hako) async throws {
-    // The box gets the keyboard anew.
+    // The box gets the keyboard anew. The hotkey hides the launcher, as an input method
+    // that is still starting keeps Escape for itself.
     try await showLauncher(hako)
-    try await Keyboard.press(.escape)
-    try await Launcher.waitHidden(hako, "Escape hides the launcher")
+    try await Keyboard.optionSpace()
+    try await Launcher.waitHidden(hako, "its hotkey hides the launcher")
     // n i h o n
     try await Keyboard.type(codes: [45, 34, 4, 31, 45])
     try await wait(for: "it is composed in the box", in: hako) {
@@ -100,7 +101,7 @@ private func composes(_ hako: Hako) async throws {
     let composed = try #require(BotsWindow.written(in: hako))
     try check(composed.hasPrefix("にほ") && composed.count == 3, "it is in the box: \(composed)")
     try await Keyboard.press(.escape)
-    try await Launcher.waitHidden(hako, "Escape hides the launcher again")
+    try await Launcher.waitHidden(hako, "Escape hides the launcher")
     try await holdsWritten(hako, composed)
 
     // k a, composed in the box as the history shows.

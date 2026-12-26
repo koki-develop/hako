@@ -1,5 +1,6 @@
 // What the page does with Markdown besides drawing it.
 
+import type { Element, ElementContent, Root as Html, RootContent } from "hast";
 import { marked } from "marked";
 import type { Link, Nodes, PhrasingContent, Root } from "mdast";
 import { gfmStrikethroughFromMarkdown } from "mdast-util-gfm-strikethrough";
@@ -13,7 +14,8 @@ import remend from "remend";
 // The parts that are drawn on their own, so that only the last one is drawn again while
 // Claude writes. With `unfinished`, what is not closed yet at its end is taken as closed.
 export function blocksOf(text: string, unfinished: boolean): string[] {
-  const whole = unfinished ? remend(text, { katex: false }) : text;
+  // A link comes whole (`placeOf`), so that a bracket without its end is one.
+  const whole = unfinished ? remend(text, { katex: false, links: false, images: false }) : text;
   const tokens = marked.lexer(whole);
   // What the links are for that name it elsewhere: [so][1].
   const named = tokens.filter(({ type }) => type === "def").map(({ raw }) => raw);
@@ -43,11 +45,15 @@ export function plain(text: string): string {
 
 type Token = { type: string; text?: string; tokens?: Token[]; items?: Token[] };
 
-// Tables, struck out text and lists of tasks. `remark-gfm` has them too, but its links
+// Tables, struck out text and lists of tasks. One tilde is none, as in 3~5. `remark-gfm` has them too, but its links
 // are found with a lookbehind, which stops the whole page before macOS 13.3.
 export function remarkGithub(this: { data: () => object }) {
   const data: { micromarkExtensions?: unknown[]; fromMarkdownExtensions?: unknown[] } = this.data();
-  (data.micromarkExtensions ??= []).push(gfmTable(), gfmStrikethrough(), gfmTaskListItem());
+  (data.micromarkExtensions ??= []).push(
+    gfmTable(),
+    gfmStrikethrough({ singleTilde: false }),
+    gfmTaskListItem(),
+  );
   (data.fromMarkdownExtensions ??= []).push(
     gfmTableFromMarkdown(),
     gfmStrikethroughFromMarkdown(),
@@ -65,6 +71,34 @@ export function remarkText() {
 // Has each line of the text on a line of its own.
 export function remarkLines() {
   return (tree: Root) => apart(tree);
+}
+
+// Puts each run of text in an element that `Ink` can fade. Code is in one already.
+export function rehypeRuns() {
+  return (tree: Html) => inRuns(tree);
+}
+
+// White space in them is only between their elements.
+const HOLDS = new Set(["table", "thead", "tbody", "tr", "ul", "ol", "li", "blockquote"]);
+
+function inRuns(node: Html | Element) {
+  if (node.type === "element" && node.tagName === "code") {
+    node.properties.dataRun = "";
+    return;
+  }
+  const holds = node.type === "root" || HOLDS.has(node.tagName);
+  const children = (node.children as RootContent[]).map((child) => {
+    if (child.type === "element") inRuns(child);
+    if (child.type !== "text" || (holds && child.value.trim() === "")) return child;
+    const run: Element = {
+      type: "element",
+      tagName: "span",
+      properties: { dataRun: "" },
+      children: [child],
+    };
+    return run;
+  });
+  node.children = children as ElementContent[];
 }
 
 function apart(node: Nodes) {

@@ -7,6 +7,8 @@
 //! macOS tell of something at once.
 
 mod clock;
+#[cfg(any(target_os = "macos", test))]
+mod early;
 mod flow;
 mod keys;
 mod layout;
