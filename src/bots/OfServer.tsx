@@ -1,8 +1,8 @@
-import { type KeyboardEvent, type ReactNode, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 
 import { isComposing } from "../keys";
 import type { AskingProps } from "./Asking";
-import { serverOf, wholeOf } from "./asks";
+import { NEW, serverOf, wholeOf } from "./asks";
 import type { Answer, Page, Question } from "./backend";
 import { begin, contentOf, type Filled, isReady, isYesNo } from "./filling";
 import { Form } from "./Form";
@@ -142,10 +142,17 @@ type LinkProps = Pick<AskedProps, "press" | "onAnswer" | "onOpenPage"> & {
 
 function Link({ shown: { page, opened }, press, onAnswer, onOpenPage }: LinkProps) {
   const [hasFailed, setHasFailed] = useState(false);
+  // A double click opens it once: an address to sign in with can be good for one time.
+  const since = useRef(-Infinity);
   const open = press(() => {
+    if (performance.now() - since.current < NEW) return;
+    since.current = performance.now();
     onOpenPage().then(
       () => setHasFailed(false),
-      () => setHasFailed(true),
+      () => {
+        since.current = -Infinity;
+        setHasFailed(true);
+      },
     );
   });
   // One that may be made to look like another site is not to be opened in passing.

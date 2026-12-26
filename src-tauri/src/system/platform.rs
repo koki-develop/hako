@@ -157,3 +157,25 @@ pub use imp::open_file;
 #[cfg(target_os = "macos")]
 pub use imp::{Described, described, frame, listed, number};
 pub use imp::{open_address, show_in_finder, version};
+
+#[cfg(all(test, target_os = "macos", feature = "bots"))]
+mod tests {
+    use objc2_foundation::{NSString, NSURL};
+
+    // The user is shown the address of a page before it is opened.
+    #[test]
+    fn opens_the_address_it_was_given() {
+        for address in [
+            "https://a.com/b?to=https%3A%2F%2Fc.com&d=%E3%81%82",
+            "https://a.com/b?scope=c|d&to=https%3A%2F%2Fc.com&e[]=%5B",
+        ] {
+            let url = NSURL::URLWithString(&NSString::from_str(address)).unwrap();
+            let opened = url.absoluteString().unwrap().to_string();
+            let read = |url: &str| {
+                let url = url::Url::parse(url).unwrap();
+                url.query_pairs().into_owned().collect::<Vec<_>>()
+            };
+            assert_eq!(read(&opened), read(address), "{opened}");
+        }
+    }
+}

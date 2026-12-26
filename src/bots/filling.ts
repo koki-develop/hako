@@ -5,7 +5,8 @@
 import type { Field } from "./backend";
 
 // What is in each field, by its key, as the user sees it. One to choose from has the values
-// of what is chosen. A yes or no is "true" or "false".
+// of what is chosen, which can be an empty one. A yes or no is "true" or "false". Nothing at
+// all is an empty list, also where the user took away what was written.
 export type Filled = Record<string, string[]>;
 
 export type Option = { value: string; label: string };
@@ -29,6 +30,7 @@ export function begin(fields: Field[]): Filled {
 function first(field: Field): string[] {
   if (field.type === "several") return field.value;
   if (field.value === null) return [];
+  if (field.type === "text" && field.value === "") return [];
   if (field.type !== "text" || field.format !== "dateTime") return [String(field.value)];
   // The user has it in the time of the Mac.
   const at = new Date(field.value);
@@ -43,7 +45,7 @@ export function isYesNo(fields: Field[]): boolean {
 }
 
 export function isEmpty(value: string[]): boolean {
-  return value.length === 0 || value[0] === "";
+  return value.length === 0;
 }
 
 export function isReady(fields: Field[], filled: Filled): boolean {
@@ -71,6 +73,7 @@ export function wrong(field: Field, value: string[]): string | null {
   if (isEmpty(value) || valueOf(field, value) !== null) return null;
   if (field.type === "number") return `${rangeOf(field)}を入力してください`;
   if (field.type !== "text") return null;
+  if (formatted(field, value[0]) !== null) return `${lengthOf(field)}で入力してください`;
   switch (field.format) {
     case "email":
       return "メールアドレスを入力してください";
@@ -81,7 +84,7 @@ export function wrong(field: Field, value: string[]): string | null {
     case "dateTime":
       return "2026-12-31 18:00 の形式で入力してください";
     case null:
-      return `${lengthOf(field)}で入力してください`;
+      return null;
   }
 }
 
@@ -141,8 +144,14 @@ function valueOf(field: Field, value: string[]): unknown {
       const isIn = number >= (field.min ?? -Infinity) && number <= (field.max ?? Infinity);
       return isIn ? number : null;
     }
-    case "text":
-      return textOf(field, text);
+    case "text": {
+      const written = formatted(field, text);
+      if (written === null) return null;
+      // JSON Schema counts an emoji as one or more characters, and never as half of one.
+      const length = [...written].length;
+      const isIn = length >= (field.min ?? 0) && length <= (field.max ?? Infinity);
+      return isIn ? written : null;
+    }
   }
 }
 
@@ -159,7 +168,8 @@ function numberOf(text: string): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
-function textOf({ format, min, max }: Extract<Field, { type: "text" }>, text: string) {
+// In the format that the server wants, whatever its length.
+function formatted({ format }: Extract<Field, { type: "text" }>, text: string): string | null {
   switch (format) {
     case "email": {
       const input = document.createElement("input");
@@ -168,25 +178,20 @@ function textOf({ format, min, max }: Extract<Field, { type: "text" }>, text: st
       return input.value !== "" && input.validity.valid ? input.value : null;
     }
     case "uri":
-      return isUrl(text.trim()) ? text.trim() : null;
+      return urlOf(text.trim());
     case "date":
       return dayOf(narrow(text));
     case "dateTime":
       return timeWithZone(narrow(text));
-    case null: {
-      // JSON Schema counts an emoji as one or more characters, and never as half of one.
-      const length = [...text].length;
-      return length >= (min ?? 0) && length <= (max ?? Infinity) ? text : null;
-    }
+    case null:
+      return text;
   }
 }
 
-function isUrl(text: string): boolean {
-  try {
-    return new URL(text).href !== "";
-  } catch {
-    return false;
-  }
+// A browser takes Japanese letters and spaces in it, and a server need not.
+function urlOf(text: string): string | null {
+  if (!URL.canParse(text)) return null;
+  return /^[!-~]+$/.test(text) ? text : new URL(text).href;
 }
 
 const two = (number: number) => String(number).padStart(2, "0");

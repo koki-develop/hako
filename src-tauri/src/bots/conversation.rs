@@ -1,7 +1,8 @@
 //! What the window shows of a conversation with Claude Code: a list of items,
 //! made from the lines of Claude Code. The same items come of the lines it says
 //! while it works and of the ones it keeps, so that a conversation looks the
-//! same after Hako was opened again. Nothing of a line that Hako does not know
+//! same after Hako was opened again. What became of what an MCP server asked is
+//! in none of these lines, and is put in between them ([`super::asked`]). Nothing of a line that Hako does not know
 //! or does not show gets out of here. No Tauri types.
 
 pub mod diff;

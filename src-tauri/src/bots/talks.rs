@@ -4388,7 +4388,9 @@ mod tests {
         answered("cancel");
 
         asks("3");
+        asks("3b");
         hako.talks.stop(&hako.bot.id).unwrap();
+        answered("cancel");
         answered("cancel");
         answered("interrupt");
         assert!(stopped());
@@ -4413,6 +4415,7 @@ mod tests {
         hako.line(&hear, &last);
         let became = [
             "Declined",
+            "Skipped",
             "Skipped",
             "Skipped",
             "Unknown",
@@ -4500,11 +4503,31 @@ mod tests {
         }
         hako.talks.end();
         assert_eq!(before().len(), 1);
-        let kept = hako.bots.asked(bot).unwrap().pop().unwrap();
-        assert_eq!(
-            (&*kept.id, kept.what.became),
-            ("asked/4", Became::TakenBack)
+        let last = || {
+            let kept = hako.bots.asked(bot).unwrap().pop().unwrap();
+            (kept.id, kept.what.became)
+        };
+        assert_eq!(last(), ("asked/4".into(), Became::TakenBack));
+    }
+
+    #[test]
+    fn keeps_what_a_server_asked_as_claude_code_ended() {
+        let hako = ready(&[]);
+        hako.open();
+        hako.start();
+        let hear = hako.hears.recv().unwrap();
+        hako.line(
+            &hear,
+            r#"{"type":"control_request","request_id":"1","request":{"subtype":"elicitation","mcp_server_name":"a","message":"いい？","mode":"form","requested_schema":{"properties":{}}}}"#,
         );
+        assert_eq!(hako.bots.asked(&hako.bot.id).unwrap(), []);
+        hako.happens(&hear, ENDED);
+        let kept = || hako.bots.asked(&hako.bot.id).unwrap();
+        while kept().is_empty() {
+            thread::yield_now();
+        }
+        let became: Vec<_> = kept().into_iter().map(|asked| asked.what.became).collect();
+        assert_eq!(became, [Became::TakenBack]);
     }
 
     #[test]

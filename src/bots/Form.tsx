@@ -118,9 +118,12 @@ function Options({ field, value, onValue, side, ...names }: FieldProps & Names &
   // The keys go to a line of them as a whole, and there to what is chosen.
   const chosen = new Set(value);
   const first = options.findIndex((option) => chosen.has(option.value));
+  // Only a group of radios can say that it is required.
+  const isOptional = role === "checkbox" && !field.required;
   return (
     <div
       {...names}
+      aria-label={isOptional ? `${names["aria-label"]} 任意` : names["aria-label"]}
       className={side ? "picks" : "options"}
       role={role === "radio" ? "radiogroup" : "group"}
       aria-required={role === "radio" ? field.required : undefined}
@@ -150,18 +153,23 @@ function Options({ field, value, onValue, side, ...names }: FieldProps & Names &
 }
 
 function Select({ field, value, onValue, ...names }: FieldProps & Names) {
+  const options = optionsOf(field)!;
   return (
     <span className="select">
       <select
         {...names}
-        value={value[0] ?? ""}
+        // By its place, as the value of one can be empty.
+        value={options.findIndex((option) => option.value === value[0])}
         aria-required={field.required}
         data-row
-        onChange={({ currentTarget: { value } }) => onValue(value === "" ? [] : [value])}
+        onChange={({ currentTarget }) => {
+          const chosen = options[Number(currentTarget.value)];
+          onValue(chosen ? [chosen.value] : []);
+        }}
       >
-        {(!field.required || isEmpty(value)) && <option value="">選択なし</option>}
-        {optionsOf(field)!.map(({ value, label }) => (
-          <option key={value} value={value}>
+        {(!field.required || isEmpty(value)) && <option value={-1}>選択なし</option>}
+        {options.map(({ value, label }, at) => (
+          <option key={value} value={at}>
             {label}
           </option>
         ))}
@@ -199,7 +207,7 @@ function Write({ field, value, onValue, ...names }: FieldProps & Names) {
         autoComplete="off"
         spellCheck={false}
         data-row
-        onChange={(event) => onValue([event.target.value])}
+        onChange={({ target }) => onValue(target.value === "" ? [] : [target.value])}
         onBlur={() => setIsLeft(true)}
         onKeyDown={(event: KeyboardEvent) => {
           if (event.key === "Enter" && !isComposing(event.nativeEvent)) setIsLeft(true);

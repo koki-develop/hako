@@ -56,13 +56,15 @@ pub enum Became {
 
 /// All that is kept in this file, the oldest first.
 pub fn read(file: &Path) -> io::Result<Vec<Asked>> {
-    let text = match fs::read_to_string(file) {
+    let text = match fs::read(file) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         read => read?,
     };
-    // The last line is cut off when the Mac was as it was written, and a newer Hako can
-    // have lines of another kind.
-    let lines = text.lines().map(serde_json::from_str);
+    // The last line is cut off when the Mac was as it was written, also in the middle of a
+    // letter, and a newer Hako can have lines of another kind.
+    let lines = text
+        .split(|byte| *byte == b'\n')
+        .map(serde_json::from_slice);
     Ok(lines.filter_map(Result::ok).collect())
 }
 
@@ -119,8 +121,9 @@ mod tests {
             asked("2", Became::Declined),
         ];
         keep(&file, &first).unwrap();
-        let mut text = fs::read_to_string(&file).unwrap();
-        text.push_str(r#"{"of":"a","id"#);
+        let mut text = fs::read(&file).unwrap();
+        // In the middle of a letter.
+        text.extend(&r#"{"of":"a","id":"環"#.as_bytes()[..17]);
         fs::write(&file, text).unwrap();
         let last = asked("3", Became::TakenBack);
         keep(&file, std::slice::from_ref(&last)).unwrap();

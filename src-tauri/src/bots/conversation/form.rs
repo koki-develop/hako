@@ -552,6 +552,25 @@ mod tests {
                 "xn--gthub-n4a.com",
                 Some("gıthub.com"),
             ),
+            (
+                "https://例え.jp/あ",
+                "https://xn--r8jz45g.jp/%E3%81%82",
+                "xn--r8jz45g.jp",
+                Some("例え.jp"),
+            ),
+            // As a browser reads them: what the user sees is where it goes.
+            (
+                r"https:\\\\evil.com\\@github.com",
+                "https://evil.com/@github.com",
+                "evil.com",
+                None,
+            ),
+            (
+                r"https://evil\n.com/\ngithub.com",
+                "https://evil.com/github.com",
+                "evil.com",
+                None,
+            ),
         ] {
             let asked = asks("url", &format!(r#""url":"{url}","elicitation_id":"e1""#));
             let page = Page {

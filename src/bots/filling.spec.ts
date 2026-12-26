@@ -135,12 +135,12 @@ test("sends each value as what it is, and nothing for what is empty", () => {
     { ...text({ required: false }), key: "u" },
     { ...one(), key: "o" },
   ];
-  const filled = { n: ["5"], y: ["false"], s: [], t: [], u: [""], o: ["g"] };
+  const filled = { n: ["5"], y: ["false"], s: [], t: [], u: [], o: ["g"] };
   expect(isReady(fields, filled)).toBe(true);
   // An empty list is an answer to what has to be answered.
   expect(contentOf(fields, filled)).toEqual({ n: 5, y: false, s: [], o: "g" });
   expect(isReady(fields, { ...filled, o: [] })).toBe(false);
-  expect(isReady(fields, { ...filled, n: [""] })).toBe(false);
+  expect(isReady(fields, { ...filled, n: [] })).toBe(false);
 });
 
 test("counts how many are chosen", () => {
@@ -165,4 +165,25 @@ test("takes back only what does not have to be answered", () => {
   // In the order that they are shown in.
   expect(toggled(several(), ["b"], "r")).toEqual(["r", "b"]);
   expect(toggled(several(), ["r", "b"], "r")).toEqual(["b"]);
+});
+
+test("takes an option that is an empty text for a choice", () => {
+  const options = ["", "x"].map((value) => ({ value, label: value || "なし" }));
+  expect(isReady([one({ options })], { a: [""] })).toBe(true);
+  expect(contentOf([one({ options, required: false })], { a: [""] })).toEqual({ a: "" });
+  expect(contentOf([several({ options })], { a: ["", "x"] })).toEqual({ a: ["", "x"] });
+  expect(begin([one({ options, value: "" })])).toEqual({ a: [""] });
+  expect(begin([text({ value: "" })])).toEqual({ a: [] });
+});
+
+test("wants the length also of what has a format", () => {
+  const field = text({ format: "email", max: 9 });
+  expect(given(field, "a@b.co")).toBe("a@b.co");
+  expect(given(field, "abc@example.com")).toBe("9文字以内で入力してください");
+});
+
+test("sends an address as any server can read it", () => {
+  const field = text({ format: "uri" });
+  expect(given(field, "https://a.com?b=c|d")).toBe("https://a.com?b=c|d");
+  expect(given(field, "https://例え.jp/あ b")).toBe("https://xn--r8jz45g.jp/%E3%81%82%20b");
 });

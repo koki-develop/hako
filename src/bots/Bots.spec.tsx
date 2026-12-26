@@ -3236,6 +3236,7 @@ test("has a menu for many options, and takes no more of several than there can b
     type: "several",
     key: "s",
     label: "色",
+    required: false,
     options,
     min: null,
     max: 2,
@@ -3244,7 +3245,9 @@ test("has a menu for many options, and takes no more of several than there can b
   await asks(ofServer({ type: "form", server: "deploy", fields: [many, two] }));
   await later();
   const menu = screen.getByRole<HTMLSelectElement>("combobox", { name: "どれ" });
-  fireEvent.change(menu, { target: { value: "7" } });
+  const last = within(menu).getByRole<HTMLOptionElement>("option", { name: "7" });
+  fireEvent.change(menu, { target: { value: last.value } });
+  expect(screen.getByRole("group", { name: "色 任意" })).toBeTruthy();
   const box = (name: string) => screen.getByRole<HTMLButtonElement>("checkbox", { name });
   fireEvent.click(box("3"));
   fireEvent.click(box("1"));
@@ -3278,6 +3281,8 @@ test("opens a page in the browser, and goes on when the user says so", async () 
   await settle();
   expect(screen.getByRole("alert").textContent).toBe("ブラウザで開けませんでした");
   opensPage = true;
+  // A double click opens it once.
+  fireEvent.click(inForm("ブラウザで開く"));
   fireEvent.click(inForm("ブラウザで開く"));
   await asks(link(null, true));
   expect(screen.queryByRole("alert")).toBeNull();
@@ -3285,6 +3290,7 @@ test("opens a page in the browser, and goes on when the user says so", async () 
   // The second press of two is for none of them.
   for (const second of ["続行", "拒否", "再度開く"]) fireEvent.click(inForm(second));
   await later();
+  fireEvent.click(inForm("再度開く"));
   fireEvent.click(inForm("再度開く"));
   fireEvent.click(inForm("続行"));
   await settle();
