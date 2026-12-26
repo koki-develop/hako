@@ -149,9 +149,8 @@ test("has several move one after another", async () => {
   await passes(20);
   expect(moves()).toEqual(["c", "a", "b"]);
   const [first, second, third] = those("moves").map(({ at }) => at);
-  // It moves, there is a pause, and the next one looks ahead first.
-  expect(second - first).toBeCloseTo(1.5 + 1 + 0.4, 1);
-  expect(third - second).toBeCloseTo(1.5 + 1 + 0.4, 1);
+  expect(second - first).toBeCloseTo(1.5 + 1, 1);
+  expect(third - second).toBeCloseTo(1.5 + 1, 1);
 });
 
 test("moves once for answers that come while the Bot moves or waits for its turn", async () => {
@@ -245,7 +244,10 @@ test("keeps the turns and the beat of a Bot whose row is drawn anew", async () =
 test("only blinks while the user writes, and forgets what came meanwhile", async () => {
   list("a", "b", "c");
   lively.start();
-  await passes(30);
+  // Until one looks elsewhere.
+  while (those("looks").length === those("looksAhead").length) await passes(0.1);
+  lively.hold();
+  expect(those("looksAhead")).toHaveLength(those("looks").length);
   answers("a", "b");
   await passes(1);
   did = [];
@@ -255,7 +257,7 @@ test("only blinks while the user writes, and forgets what came meanwhile", async
     await passes(1);
   }
   expect(moves()).toEqual([]);
-  expect(those("looks")).toEqual([]);
+  expect([...those("looks"), ...those("looksAhead")]).toEqual([]);
   expect(those("blinks", "b").length).toBeGreaterThan(8);
   await passes(2.1);
   answers("c");
@@ -274,7 +276,8 @@ test("is still at once when it stops, with no timer left, and begins again", asy
   expect(moves()).toEqual(["a"]);
   lively.stop();
   expect(those("stops", "a")).toHaveLength(1);
-  expect(cancelled).toBe(3);
+  // All three, after what was left of a blink as the first began to move.
+  expect(cancelled).toBe(1 + 3);
   // The one of the picture here, which would have ended by itself.
   await passes(MOVES / SECOND);
   expect(vi.getTimerCount()).toBe(0);

@@ -4539,6 +4539,14 @@ mod tests {
         assert_eq!(answers("4"), 0);
         hako.talks.in_front(false);
         assert_eq!(answers("5"), 1);
+
+        // What the user sees is only the worker.
+        hako.happens(&hear, Event::Workers(vec![worker(1, "一つ目")]));
+        hako.talks.open(&worker_of(&hako)).unwrap();
+        hako.talks.in_front(true);
+        assert_eq!(answers("6"), 1);
+        hako.talks.open(&hako.bot.id).unwrap();
+        assert_eq!(answers("7"), 0);
     }
 
     #[test]

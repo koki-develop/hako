@@ -72,6 +72,10 @@ test("draws the first one as the icon of the Bots in the launcher", () => {
   expect(shapes(documentElement)).toEqual(shapes(drawn(0)));
 });
 
+test("gives no motion in one line without its name, which the build makes none of", () => {
+  expect(css).not.toMatch(/^\s*animation:/m);
+});
+
 test.each(BOT_MARKS.map(({ kind }, mark) => [kind, mark] as const))(
   "moves parts that the %s has, from where they are and back",
   (kind, mark) => {

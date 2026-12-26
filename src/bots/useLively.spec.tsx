@@ -26,7 +26,7 @@ const NIGHT = row("c", "夜の作業", { mark: 11 });
 let news: Channel<News>;
 // What macOS says of Reduce Motion, and the page is told when it changes.
 let isReduced: boolean;
-let onReduced: () => void;
+const onReduced = new Set<() => void>();
 let isHidden: boolean;
 let blinks: number;
 
@@ -41,8 +41,8 @@ beforeEach(async () => {
       get matches() {
         return isReduced;
       },
-      addEventListener: (_: string, listener: () => void) => (onReduced = listener),
-      removeEventListener: () => {},
+      addEventListener: (_: string, listener: () => void) => onReduced.add(listener),
+      removeEventListener: (_: string, listener: () => void) => onReduced.delete(listener),
     };
   });
   vi.stubGlobal(
@@ -225,11 +225,11 @@ const COMES_AND_GOES = [
     "less is to move",
     () => {
       isReduced = true;
-      onReduced();
+      act(() => onReduced.forEach((listener) => listener()));
     },
     () => {
       isReduced = false;
-      onReduced();
+      act(() => onReduced.forEach((listener) => listener()));
     },
   ],
 ] as const;

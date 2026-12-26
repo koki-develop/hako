@@ -22,7 +22,7 @@ const AWAY_AGAIN = 0.25;
 const HELD = 3000;
 // The eyes look ahead again and are open before the box moves.
 const READIES = 400;
-// Between two boxes.
+// Between two boxes that move.
 const PAUSE = 1000;
 // Two that would blink at once would look like one thing.
 const APART = 150;
@@ -50,7 +50,8 @@ export function makeLively() {
   let turns: string[] = [];
   // The one whose turn it is, and what ends that.
   let moving: { id: string; svg: SVGElement | null } | null = null;
-  let movedAt = -PAUSE;
+  // When the next one may get ready.
+  let nextAt = 0;
   let blinkedAt = -APART;
   let heldUntil = 0;
   let isOn = false;
@@ -75,17 +76,21 @@ export function makeLively() {
     }
   }
 
+  function halt(svg: SVGElement | null) {
+    for (const is of svg?.getAnimations({ subtree: true }) ?? []) is.cancel();
+  }
+
   function lookAhead(bot: Bot) {
     bot.isAway = false;
     if (bot.svg) delete bot.svg.dataset.look;
   }
 
   function look(bot: Bot, at: number) {
-    if (bot.isAway && (at < heldUntil || Math.random() >= AWAY_AGAIN)) {
+    if (at < heldUntil) {
+      bot.looksAt = heldUntil + between(0, LOOKS);
+    } else if (bot.isAway && Math.random() >= AWAY_AGAIN) {
       lookAhead(bot);
       bot.looksAt = at + about(LOOKS);
-    } else if (at < heldUntil) {
-      bot.looksAt = heldUntil + between(0, LOOKS);
     } else {
       const to = bot.svg?.dataset.look;
       const other = to === "a" ? "b" : "a";
@@ -98,12 +103,14 @@ export function makeLively() {
   // Goes on with the next one.
   function done() {
     const bot = moving && bots.get(moving.id);
-    if (moving?.svg) delete moving.svg.dataset.play;
+    if (moving?.svg) {
+      delete moving.svg.dataset.play;
+      nextAt = now() + PAUSE - READIES;
+    }
     moving = null;
-    movedAt = now();
     if (bot) {
-      bot.blinksAt = movedAt + between(0.5, BLINKS);
-      bot.looksAt = movedAt + about(LOOKS);
+      bot.blinksAt = now() + between(0.5, BLINKS);
+      bot.looksAt = now() + about(LOOKS);
     }
     plan();
   }
@@ -119,6 +126,8 @@ export function makeLively() {
     const { svg } = bot;
     if (!svg) return done();
     mine.svg = svg;
+    // The second of two blinks can be under way, and would go before what is its own.
+    halt(svg);
     svg.dataset.play = "";
     await Promise.allSettled(svg.getAnimations({ subtree: true }).map((is) => is.finished));
     if (moving === mine) done();
@@ -145,7 +154,7 @@ export function makeLively() {
       }
       if (at >= bot.looksAt) look(bot, at);
     }
-    if (!moving && turns.length > 0 && at >= movedAt + PAUSE) void move();
+    if (!moving && turns.length > 0 && at >= nextAt) void move();
     plan();
   }
 
@@ -156,7 +165,7 @@ export function makeLively() {
     const next = [...bots].flatMap(([id, bot]) =>
       id === moving?.id ? [] : [bot.blinksAt, bot.looksAt],
     );
-    if (!moving && turns.length > 0) next.push(movedAt + PAUSE);
+    if (!moving && turns.length > 0) next.push(nextAt);
     if (next.length > 0) timer = setTimeout(tick, Math.max(0, Math.min(...next) - now()));
   }
 
@@ -205,6 +214,7 @@ export function makeLively() {
       heldUntil = now() + HELD;
       turns = [];
       if (moving && !moving.svg) done();
+      for (const bot of bots.values()) lookAhead(bot);
     },
     start() {
       if (isOn) return;
@@ -222,7 +232,7 @@ export function makeLively() {
       moving = null;
       for (const bot of bots.values()) {
         lookAhead(bot);
-        for (const is of bot.svg?.getAnimations({ subtree: true }) ?? []) is.cancel();
+        halt(bot.svg);
       }
     },
   };
