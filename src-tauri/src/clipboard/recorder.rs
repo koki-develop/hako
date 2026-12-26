@@ -22,6 +22,8 @@ use crate::usage;
 /// Something the user copied.
 #[derive(Debug, PartialEq)]
 pub struct Copied {
+    /// The count the clipboard had, which the record names it by.
+    pub count: i64,
     pub what: What,
     /// The identifier of the app it was copied in, unless it is not known, as
     /// when it was copied on another device.
@@ -40,6 +42,17 @@ pub enum What {
     Images(Vec<Image>),
     /// The place and the bookmark of each file.
     Files(Vec<Content>),
+}
+
+impl What {
+    /// For the record.
+    pub fn name(&self) -> &'static str {
+        match self {
+            What::Text { .. } => "text",
+            What::Images(_) => "images",
+            What::Files(_) => "files",
+        }
+    }
 }
 
 pub struct Recorder {
@@ -111,8 +124,13 @@ impl Recorder {
                         continue;
                     }
                 };
-                if let Some(copied) = read_one(&shared, command(found.count), found, at) {
-                    keep(copied);
+                let count = found.count;
+                match read_one(&shared, command(count), found, at) {
+                    Ok(copied) => {
+                        log::info!("read copy {count}");
+                        keep(copied);
+                    }
+                    Err(why) => record_not_kept(count, why),
                 }
                 left.change(|count| *count -= 1);
             }
@@ -142,9 +160,11 @@ impl Recorder {
         let _ = self.next.send(Next::Read(found, usage::now(), counted));
     }
 
-    /// Keeps text that needs no reading, after every copy made before it.
-    pub fn keep(&self, text: &str, source: &str) {
+    /// Keeps text that needs no reading, which left the clipboard at `count`, after
+    /// every copy made before it.
+    pub fn keep(&self, count: i64, text: &str, source: &str) {
         let copied = Copied {
+            count,
             what: What::Text {
                 contents: vec![Content::text(text)],
                 whole: true,
@@ -169,18 +189,27 @@ pub fn this_executable(path: &std::path::Path, count: i64) -> Command {
     command
 }
 
-/// Reads one copy, and waits until the process that reads it is gone.
+/// Records why the copy with the count does not get into the history. `why` is
+/// written in the code, so nothing of what was copied can be in it.
+pub fn record_not_kept(count: i64, why: &'static str) {
+    log::info!("did not keep copy {count}: {why}");
+}
+
+const A_NEWER_CAME: &str = "a newer copy came";
+
+/// Reads one copy, and waits until the process that reads it is gone. Gives why it
+/// is not kept when it is not.
 fn read_one(
     reading: &Mutex<Reading>,
     mut command: Command,
     found: Found,
     at: i64,
-) -> Option<Copied> {
+) -> Result<Copied, &'static str> {
     let started = Instant::now();
     let output = {
         let mut reading = lock(reading);
         if reading.newest != Some(found.count) {
-            return None;
+            return Err(A_NEWER_CAME);
         }
         let spawned = command
             .stdin(Stdio::null())
@@ -191,10 +220,10 @@ fn read_one(
             Ok(process) => process,
             Err(error) => {
                 log::error!("could not start reading what was copied: {error}");
-                return None;
+                return Err("the process that reads it did not start");
             }
         };
-        let output = process.stdout.take()?;
+        let output = process.stdout.take().expect("its output is piped");
         reading.process = Some(process);
         output
     };
@@ -207,13 +236,31 @@ fn read_one(
     if let Some((level, trouble)) = trouble(&received, status, stopped, started.elapsed()) {
         log::log!(level, "{trouble}");
     }
-    copied(received, found.source, at)
+    let why_not = why_not_kept(received.end, stopped);
+    copied(received, found, at).ok_or(why_not)
+}
+
+/// Why nothing is kept of a copy whose reading ended so. `stopped` says that Hako
+/// stopped it, for the next copy.
+fn why_not_kept(end: Option<End>, stopped: bool) -> &'static str {
+    match end {
+        // Empty text can be all there was.
+        Some(End::Whole | End::NotKept) => "it is nothing Hako keeps",
+        Some(End::ForAMoment) => "an app put it there for a moment",
+        Some(End::NotAllowed) => "Hako may not control the apps",
+        Some(End::Replaced) => A_NEWER_CAME,
+        None if stopped => A_NEWER_CAME,
+        Some(End::Partial | End::NoImage | End::NoFile) | None => "it was not read whole",
+    }
 }
 
 /// What was read, if it is worth keeping: any text, even when the rest of it
 /// did not come, but only all of the images or files that were copied together.
-fn copied(received: Received, source: Option<String>, at: i64) -> Option<Copied> {
-    if matches!(received.end, Some(End::ForAMoment | End::NotKept)) {
+fn copied(received: Received, found: Found, at: i64) -> Option<Copied> {
+    if matches!(
+        received.end,
+        Some(End::ForAMoment | End::NotKept | End::NotAllowed)
+    ) {
         return None;
     }
     let whole = received.end == Some(End::Whole);
@@ -235,8 +282,9 @@ fn copied(received: Received, source: Option<String>, at: i64) -> Option<Copied>
         return None;
     };
     Some(Copied {
+        count: found.count,
         what,
-        source: source.filter(|_| !received.from_another_device),
+        source: found.source.filter(|_| !received.from_another_device),
         at,
     })
 }
@@ -314,7 +362,7 @@ mod tests {
     use crate::clipboard::message::testing::content;
     use crate::clipboard::platform::block_every_signal;
     use crate::system::end_this_process_after;
-    use crate::testing::{Folder, PATIENCE, wait};
+    use crate::testing::{Folder, PATIENCE, keep_the_record, recorded_with, wait};
 
     /// Where a process that hangs leaves a file once it has sent its text.
     const SENT: &str = "HAKO_TEST_SENT";
@@ -331,6 +379,7 @@ mod tests {
     const READS_AN_IMAGE_AND_HANGS: i64 = 12;
     const READS_FILES: i64 = 13;
     const READS_A_FILE_AND_HANGS: i64 = 14;
+    const MAY_NOT_READ: i64 = 15;
 
     #[test]
     fn plays_the_process_that_reads() {
@@ -377,6 +426,7 @@ mod tests {
             }
             FAILS => std::process::exit(3),
             FINDS_WHAT_IS_NOT_KEPT => messages.ended(End::NotKept).unwrap(),
+            MAY_NOT_READ => messages.ended(End::NotAllowed).unwrap(),
             FINDS_WHAT_IS_FOR_A_MOMENT => {
                 messages.began(false).unwrap();
                 messages.content(0, read::TEXT, b"text").unwrap();
@@ -496,7 +546,7 @@ mod tests {
     fn keeps_text_of_hako_without_reading_after_the_copies_before_it() {
         let (recorder, kept) = recorder();
         recorder.read(found(READS));
-        recorder.keep("25.4 cm", "me.koki.hako");
+        recorder.keep(0, "25.4 cm", "me.koki.hako");
         assert_eq!(next(&kept), (b"text".to_vec(), true, safari()));
         let hako = Some("me.koki.hako".to_owned());
         assert_eq!(next(&kept), (b"25.4 cm".to_vec(), true, hako));
@@ -576,7 +626,7 @@ mod tests {
                 end,
                 ..Received::default()
             };
-            assert_eq!(super::copied(received, safari(), 0), None, "{end:?}");
+            assert_eq!(super::copied(received, found(0), 0), None, "{end:?}");
         }
     }
 
@@ -615,6 +665,7 @@ mod tests {
             FINDS_NOTHING_IN_TIME,
             FAILS,
             FINDS_WHAT_IS_NOT_KEPT,
+            MAY_NOT_READ,
             FINDS_WHAT_IS_FOR_A_MOMENT,
             FINDS_EMPTY_TEXT,
         ] {
@@ -655,6 +706,59 @@ mod tests {
         thread::sleep(Duration::from_millis(100));
         recorder.read(found(READS));
         assert_eq!(next(&kept).0, b"text");
+    }
+
+    /// The whole line each time, as nothing of what was copied is to be in it.
+    #[test]
+    fn records_why_a_copy_is_not_kept() {
+        keep_the_record();
+        // Counts that no other test has.
+        for (count, plays_what, why) in [
+            (9001, FINDS_WHAT_IS_NOT_KEPT, "it is nothing Hako keeps"),
+            (9002, FINDS_EMPTY_TEXT, "it is nothing Hako keeps"),
+            (
+                9003,
+                FINDS_WHAT_IS_FOR_A_MOMENT,
+                "an app put it there for a moment",
+            ),
+            (9004, MAY_NOT_READ, "Hako may not control the apps"),
+            (9005, FAILS, "it was not read whole"),
+            (9006, READS_A_FILE_AND_HANGS, "it was not read whole"),
+        ] {
+            let (recorder, kept) = recorder_that_starts(move |_| plays(plays_what));
+            recorder.read(found(count));
+            drop(recorder);
+            assert_eq!(
+                kept.recv_timeout(PATIENCE),
+                Err(RecvTimeoutError::Disconnected)
+            );
+            assert_eq!(
+                recorded_with(&format!("copy {count}")),
+                [(Level::Info, format!("did not keep copy {count}: {why}"))]
+            );
+        }
+    }
+
+    #[test]
+    fn a_copy_is_not_kept_for_a_newer_one_or_when_no_process_starts() {
+        let reading = |newest| {
+            Mutex::new(Reading {
+                newest: Some(newest),
+                process: None,
+            })
+        };
+        let read = |newest, command| super::read_one(&reading(newest), command, found(READS), 0);
+        assert_eq!(read(READS + 1, plays(READS)), Err(A_NEWER_CAME));
+        assert_eq!(
+            read(READS, Command::new("/there/is/no/such/file")),
+            Err("the process that reads it did not start")
+        );
+        // Hako stopped it, or it saw the next copy itself.
+        assert_eq!(super::why_not_kept(None, true), A_NEWER_CAME);
+        assert_eq!(
+            super::why_not_kept(Some(End::Replaced), false),
+            A_NEWER_CAME
+        );
     }
 
     #[test]
