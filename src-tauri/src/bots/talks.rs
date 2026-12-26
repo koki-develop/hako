@@ -30,6 +30,7 @@ use super::asked::{self, Asked, Became, OfServer};
 use super::attach::Found;
 use super::bot::{self, Bot, Bots};
 use super::commands::Commands;
+use super::conversation::form;
 use super::conversation::question::{Answer, Question, Unasked};
 use super::conversation::{Change, Conversation, Item, Output, said_at};
 use super::holdup::Holdup;
@@ -173,7 +174,7 @@ pub enum State {
     /// It waits for something other than the user, and goes on by itself.
     HeldUp(Holdup),
     /// It waits for the answer to this.
-    Asks(Question),
+    Asks(Box<Question>),
     /// It is tried again with the next thing the user says.
     Failed(Trouble),
     /// Nobody is there to say something to: its Bot is done with it, or it never began.
@@ -1019,6 +1020,44 @@ impl Talks {
         });
     }
 
+    /// Keeps what the user filled in so far, for when they come back to it.
+    pub fn fill(&self, id: &str, question: &str, filled: &serde_json::Value) {
+        let mut all = self.lock();
+        let All { talks, list, .. } = &mut *all;
+        let own = talks.get_mut(id).map(|talk| talk.asks.iter_mut());
+        // The one of a worker is also in the conversation of its Bot.
+        let of_worker = list.get_mut(bot_of(id)).map(|listed| {
+            let asking = listed.asking.iter_mut();
+            asking.map(|asking| &mut asking.question)
+        });
+        let all = own
+            .into_iter()
+            .flatten()
+            .chain(of_worker.into_iter().flatten());
+        for asks in all.filter(|asks| asks.id == question) {
+            asks.filled = Some(filled.clone());
+        }
+    }
+
+    /// The page that the question with this ID wants the user to open, while it is asked.
+    pub fn page(&self, id: &str, question: &str) -> Option<String> {
+        let all = self.lock();
+        let mut asks = all.talks.get(id)?.asks.iter();
+        let (page, _) = asks.find(|asks| asks.id == question)?.page()?;
+        Some(page.url.clone())
+    }
+
+    /// The user had it opened.
+    pub fn opened(&self, id: &str, question: &str) {
+        self.act(id, |talk, _| {
+            let mut asks = talk.asks.iter_mut();
+            if let Some(asks) = asks.find(|asks| asks.id == question) {
+                asks.was_opened();
+            }
+            Vec::new()
+        });
+    }
+
     /// The items before the one with the ID `before`.
     pub fn earlier(&self, id: &str, before: &str) -> Vec<Item> {
         let all = self.lock();
@@ -1773,6 +1812,15 @@ impl Talks {
                             changes = talk.is_over_with(&question, became);
                         }
                     }
+                    // The server says that the user is done with a page, so that they do not
+                    // have to.
+                    None if let Some(at) = talk.done_with(&line) => {
+                        let question = talk.asks.remove(at);
+                        let line = question.answer(&Answer::Yes);
+                        ask(Ask::Send { line });
+                        let became = question.answered(&Answer::Yes);
+                        changes = talk.is_over_with(&question, became);
+                    }
                     None => match claude::answered(&line) {
                         Some(asked) if asked == INITIALIZED => {
                             talk.runs.models = claude::models(&line);
@@ -1920,7 +1968,9 @@ impl Talk {
         match (&self.failure, self.stage) {
             _ if self.is_over() => State::Stopped,
             (Some(failure), _) => State::Failed(failure.clone()),
-            (None, _) if let Some(question) = self.asks.first() => State::Asks(question.clone()),
+            (None, _) if let Some(question) = self.asks.first() => {
+                State::Asks(Box::new(question.clone()))
+            }
             (None, _) if let Some(holdup) = &self.held_up => State::HeldUp(holdup.clone()),
             (None, Stage::Preparing) => State::Preparing,
             (None, _) if self.is_at_work() => State::Working,
@@ -2067,6 +2117,21 @@ impl Talk {
         let trouble = Trouble { goes_on, ..trouble };
         changes.extend(self.ended(Some(trouble)));
         changes
+    }
+
+    /// Which of the questions has the page that this line says the user is done with. One
+    /// that they did not open from here is still for them to say.
+    fn done_with(&self, line: &str) -> Option<usize> {
+        let is_open = |asks: &Question| asks.page().is_some_and(|(_, opened)| opened);
+        if !self.asks.iter().any(is_open) {
+            return None;
+        }
+        let done = Some(form::done(line)?);
+        let is_it = |asks: &Question| {
+            let page = asks.page().filter(|(_, opened)| *opened);
+            page.is_some_and(|(page, _)| page.id == done)
+        };
+        self.asks.iter().position(is_it)
     }
 
     /// Notes down what became of a question, when it was of an MCP server.
@@ -4282,12 +4347,22 @@ mod tests {
             });
             words.collect()
         };
+        let filled = || match hako.talks.lock().talks[&hako.bot.id].state() {
+            State::Asks(question) => question.filled,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(filled(), None);
+        let first = json!({ "env": "sta" });
+        hako.talks.fill(&hako.bot.id, "1", &first);
+        assert_eq!(filled(), Some(first));
         // Claude goes on with a no of the user, and so does the Bot.
         hako.talks.answer(&hako.bot.id, "1", &Answer::No);
         answered("decline");
         assert!(row().at_work && !stopped());
 
+        // The server can ask the same again, and that is another question.
         asks("2");
+        assert_eq!(filled(), None);
         assert!(hako.reply("やめて"));
         assert_eq!(hako.sent().1, "やめて");
         answered("cancel");
@@ -4336,6 +4411,58 @@ mod tests {
             shown(&hako),
             [&["step"], &became[..], &["できました"]].concat()
         );
+    }
+
+    #[test]
+    fn goes_on_once_the_user_or_the_server_says_that_a_page_is_done_with() {
+        let hako = ready(&[]);
+        hako.open();
+        hako.start();
+        let hear = hako.hears.recv().unwrap();
+        hako.state(&hear, "running", "a");
+        let asks = |id: &str| {
+            hako.line(
+                &hear,
+                &format!(r#"{{"type":"control_request","request_id":"{id}","request":{{"subtype":"elicitation","mcp_server_name":"a","message":"接続","mode":"url","url":"https://a.b/c?key=1","elicitation_id":"e{id}"}}}}"#),
+            );
+            while !matches!(hako.told(), Told::Now(State::Asks(question)) if question.id == id) {}
+        };
+        let done = |id: &str| {
+            hako.line(
+                &hear,
+                &format!(r#"{{"type":"system","subtype":"elicitation_complete","elicitation_id":"e{id}"}}"#),
+            );
+        };
+        let accepted = |id: &str| {
+            let Ask::Send { line } = hako.asked() else {
+                panic!();
+            };
+            assert!(line.contains(id) && line.contains(r#""accept""#), "{line}");
+        };
+        let bot = &hako.bot.id;
+
+        asks("1");
+        assert_eq!(hako.talks.page(bot, "1").unwrap(), "https://a.b/c?key=1");
+        // The user did not see that page yet.
+        done("1");
+        hako.asks_nothing();
+        hako.talks.opened(bot, "1");
+        assert!(matches!(hako.told(), Told::Now(State::Asks(asks)) if asks.page().unwrap().1));
+        done("2");
+        hako.asks_nothing();
+        done("1");
+        accepted(r#""1""#);
+        assert_eq!(hako.talks.page(bot, "1"), None);
+
+        asks("3");
+        hako.talks.opened(bot, "3");
+        hako.talks.answer(bot, "3", &Answer::Yes);
+        accepted(r#""3""#);
+        // Without the key.
+        let kept = hako.bots.asked(bot).unwrap();
+        let expected = Became::Opened("a.b".into());
+        assert!(kept.iter().all(|asked| asked.what.became == expected));
+        assert_eq!(kept.len(), 2);
     }
 
     #[test]

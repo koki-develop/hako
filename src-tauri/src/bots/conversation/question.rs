@@ -7,7 +7,7 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
 use super::diff::whole;
-use super::form::{self, Asked, Field, Unknown, Wants};
+use super::form::{self, Asked, Field, Page, Unknown, Wants};
 use super::line::Text;
 use super::tool::{PLAN, QUESTION};
 use crate::bots::asked::{Became, OfServer};
@@ -28,6 +28,8 @@ pub struct Question {
     pub description: Option<String>,
     /// All that the user says yes or no to.
     pub shown: Shown,
+    /// What the user filled in so far, as the page has it. It is gone with the question.
+    pub filled: Option<Value>,
     /// What Claude Code wants back with a yes to a tool.
     #[serde(skip)]
     input: Option<Box<RawValue>>,
@@ -35,7 +37,7 @@ pub struct Question {
 
 impl PartialEq for Question {
     fn eq(&self, other: &Question) -> bool {
-        self.id == other.id
+        self.id == other.id && self.shown == other.shown
     }
 }
 
@@ -103,7 +105,9 @@ pub enum Shown {
     /// The page that an MCP server wants the user to open.
     Link {
         server: String,
-        url: String,
+        page: Page,
+        /// Whether the user had it opened, and is to say when they are done there.
+        opened: bool,
     },
 }
 
@@ -272,6 +276,7 @@ impl Question {
             about,
             description: description.filter(|text| !text.is_empty()),
             shown,
+            filled: None,
             input: Some(input),
         }
     }
@@ -301,8 +306,13 @@ impl Question {
             description: None,
             shown: match wants {
                 Wants::Form(fields) => Shown::Form { server, fields },
-                Wants::Link(url) => Shown::Link { server, url },
+                Wants::Link(page) => Shown::Link {
+                    server,
+                    page,
+                    opened: false,
+                },
             },
+            filled: None,
             input: None,
         }
     }
@@ -319,6 +329,7 @@ impl Question {
             (Answer::Filled(content), Shown::Form { fields, .. }) => {
                 Became::Answered(form::given(fields, content))
             }
+            (Answer::Yes, Shown::Link { page, .. }) => Became::Opened(page.host.clone()),
             (Answer::Yes, _) => Became::Accepted,
             (Answer::No, _) => Became::Declined,
             _ => Became::Skipped,
@@ -340,6 +351,20 @@ impl Question {
             wanted: *wants,
             became,
         })
+    }
+
+    /// The page that it wants the user to open, and whether they had it opened.
+    pub fn page(&self) -> Option<(&Page, bool)> {
+        match &self.shown {
+            Shown::Link { page, opened, .. } => Some((page, *opened)),
+            _ => None,
+        }
+    }
+
+    pub fn was_opened(&mut self) {
+        if let Shown::Link { opened, .. } = &mut self.shown {
+            *opened = true;
+        }
     }
 
     /// The line for when the user stops all of it.
@@ -683,7 +708,10 @@ mod tests {
         assert_eq!(form.sentence, "始めますか？");
         assert_eq!(
             serde_json::to_value(&link.shown).unwrap(),
-            json!({ "type": "link", "server": "deploy", "url": "https://a.b" })
+            json!({
+                "type": "link", "server": "deploy", "opened": false,
+                "page": { "url": "https://a.b/", "host": "a.b", "looks": null },
+            })
         );
 
         let filled = r#"{"type":"filled","value":{"a":2}}"#;

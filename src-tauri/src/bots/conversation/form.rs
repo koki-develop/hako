@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use url::Url;
 
 use super::line::Text;
 
@@ -21,8 +22,23 @@ pub struct Asked {
 pub enum Wants {
     /// With no fields, only a yes or a no.
     Form(Vec<Field>),
-    /// To have the user open this page. It is of the server, and can be any text.
-    Link(String),
+    /// To have the user open this page.
+    Link(Page),
+}
+
+/// A page on the web that a server has the user open, to sign in for example.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    /// As the browser gets it, so that nothing else is shown.
+    pub url: String,
+    pub host: String,
+    /// The host with the letters in it that are not of the alphabet. It can look like the
+    /// one of another site, and one in Japanese has them too.
+    pub looks: Option<String>,
+    /// What the server calls it, when it is to say that the user is done there.
+    #[serde(skip)]
+    pub id: Option<String>,
 }
 
 /// A value that the server wants.
@@ -117,6 +133,7 @@ struct Who {
 struct Request {
     mode: String,
     url: Option<String>,
+    elicitation_id: Option<String>,
     requested_schema: Option<Schema>,
     /// The names of the fields as the server has them, which JSON does not keep.
     #[serde(default)]
@@ -192,10 +209,46 @@ pub fn read(line: &str) -> Result<Asked, Unknown> {
 fn wants(line: &str) -> Result<Wants, &'static str> {
     let Line::<Request> { request } = serde_json::from_str(line).map_err(|_| "its shape")?;
     match (request.mode.as_str(), request.url, request.requested_schema) {
-        ("url", Some(url), _) => Ok(Wants::Link(url)),
+        ("url", Some(url), _) => {
+            let page = page(&url, request.elicitation_id).ok_or("its address")?;
+            Ok(Wants::Link(page))
+        }
         ("form", _, Some(schema)) => Ok(Wants::Form(fields(schema, request.property_order)?)),
         _ => Err("its mode"),
     }
+}
+
+/// None when it is not for a browser: any other address could have an app do something, or
+/// open a file. One with a name and a password is made to look like another site.
+fn page(url: &str, id: Option<String>) -> Option<Page> {
+    let url = Url::parse(url).ok()?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    let host = url.host_str()?.to_string();
+    let (looks, _) = idna::domain_to_unicode(&host);
+    Some(Page {
+        looks: Some(looks).filter(|looks| *looks != host),
+        host,
+        url: url.into(),
+        id,
+    })
+}
+
+/// The ID of the page that the user is done with, when this line says so. Only servers of
+/// MCP 2025-11-25 do.
+pub fn done(line: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Done {
+        subtype: String,
+        elicitation_id: String,
+    }
+
+    let done: Done = serde_json::from_str(line).ok()?;
+    (done.subtype == "elicitation_complete").then_some(done.elicitation_id)
 }
 
 /// What was filled in, as the user saw it.
@@ -438,13 +491,48 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_address_as_it_came() {
-        let asked = asks(
-            "url",
-            r#""url":"https://example.com/a?b=c","elicitation_id":"e1""#,
-        );
-        let expected = Wants::Link("https://example.com/a?b=c".into());
-        assert_eq!(asked.unwrap().wants, expected);
+    fn reads_a_page_that_is_for_a_browser() {
+        for (url, shown, host, looks) in [
+            ("https://a.com/b?c=d", "https://a.com/b?c=d", "a.com", None),
+            (
+                "http://localhost:80/a",
+                "http://localhost/a",
+                "localhost",
+                None,
+            ),
+            (
+                "https://gıthub.com",
+                "https://xn--gthub-n4a.com/",
+                "xn--gthub-n4a.com",
+                Some("gıthub.com"),
+            ),
+        ] {
+            let asked = asks("url", &format!(r#""url":"{url}","elicitation_id":"e1""#));
+            let page = Page {
+                url: shown.into(),
+                host: host.into(),
+                looks: looks.map(String::from),
+                id: Some("e1".into()),
+            };
+            assert_eq!(asked.unwrap().wants, Wants::Link(page));
+        }
+        for url in [
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "https://github.com@a.com/",
+            "a.com",
+        ] {
+            let asked = asks("url", &format!(r#""url":"{url}""#));
+            assert_eq!(asked.unwrap_err().why, "its address", "{url}");
+        }
+    }
+
+    #[test]
+    fn hears_that_the_user_is_done_with_a_page() {
+        // As Claude Code 2.1.356 wrote it.
+        let line = r#"{"type":"system","subtype":"elicitation_complete","mcp_server_name":"deploy","elicitation_id":"e1","uuid":"1"}"#;
+        assert_eq!(done(line).as_deref(), Some("e1"));
+        assert_eq!(done(&line.replace("_complete", "_new")), None);
     }
 
     #[test]

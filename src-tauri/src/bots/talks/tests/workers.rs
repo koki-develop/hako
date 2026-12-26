@@ -851,6 +851,12 @@ fn has_what_a_server_asked_a_worker_when_the_user_goes_to_it_after_that() {
     };
     let expected = "のワーカーが MCP サーバー「a」からの確認への回答を求めています";
     assert_eq!(asking[0].wish, expected);
+    let filled = serde_json::json!({ "a": "b" });
+    hako.talks.fill(&hako.worker(), "q", &filled);
+    let listed = hako.talks.lock().list[&hako.bot.id].asking[0]
+        .question
+        .clone();
+    assert_eq!(listed.filled, Some(filled));
     hako.talks.answer(&hako.worker(), "q", &Answer::Yes);
     assert_eq!(hako.told(), Told::Asking(vec![]));
     hako.open_worker();

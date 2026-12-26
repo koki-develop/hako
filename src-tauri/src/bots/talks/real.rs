@@ -310,7 +310,7 @@ impl Hako {
     fn until_idle_or_asks(&mut self) -> Option<Question> {
         self.until(|hako| matches!(hako.state, State::Idle | State::Asks(_)));
         match &self.state {
-            State::Asks(question) => Some(question.clone()),
+            State::Asks(question) => Some(*question.clone()),
             _ => None,
         }
     }

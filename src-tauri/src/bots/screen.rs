@@ -469,6 +469,39 @@ pub async fn answer_bot(
     Ok(())
 }
 
+/// Keeps what the user filled in so far for an MCP server, as long as it asks.
+#[tauri::command]
+pub async fn keep_filled(
+    app: AppHandle,
+    id: String,
+    question: String,
+    filled: serde_json::Value,
+) -> Result<(), String> {
+    talks(&app)?.fill(&id, &question, &filled);
+    Ok(())
+}
+
+/// Opens the page that an MCP server asks the user to open.
+#[tauri::command]
+pub async fn open_page_of_question(
+    app: AppHandle,
+    id: String,
+    question: String,
+) -> Result<(), String> {
+    let talks = talks(&app)?;
+    // It can be over since.
+    let Some(page) = talks.page(&id, &question) else {
+        return Ok(());
+    };
+    // The error has the address in it, which is not for the record.
+    if system::open_address(&page).is_err() {
+        let error = "macOS could not open the page of an MCP server";
+        return Err(record(error.into()));
+    }
+    talks.opened(&id, &question);
+    Ok(())
+}
+
 /// What came out of a step in the conversation, none when there is nothing to show.
 #[tauri::command]
 pub async fn output_of_step(

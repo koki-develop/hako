@@ -40,6 +40,9 @@ pub struct OfServer {
 pub enum Became {
     /// The user filled this in.
     Answered(Vec<Given>),
+    /// The user opened a page of this host, and was done there. The rest of its address can
+    /// have something in it to sign in with.
+    Opened(String),
     /// The user said yes or no to it.
     Accepted,
     Declined,
