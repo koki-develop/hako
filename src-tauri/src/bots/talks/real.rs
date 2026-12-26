@@ -1510,7 +1510,11 @@ fn tells_the_bot_that_a_hook_stopped_its_worker_and_not_what_the_user_said() {
     // Claude Code gets to it right after an answer, and is not idle in between.
     let busy = r#"use Bash {"command":"touch busy; sleep 3","description":"x"}"#;
     hako.say(&starts(busy));
-    hako.until(|_| folder.path().join("busy").exists());
+    let began = Instant::now();
+    while !folder.join("busy").exists() {
+        assert!(began.elapsed() < LIMIT);
+        thread::sleep(Duration::from_millis(20));
+    }
     let before = questions.lock().unwrap().len();
     hako.say(r#"use mcp__hako__message_worker {"worker":"w2","message":"HALT"}"#);
     let all = |questions: &Questions| questions.lock().unwrap()[before..].join("\n");
