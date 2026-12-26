@@ -47,4 +47,6 @@ For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri
 - What failed: 「〜できませんでした」, 「エラーが発生しました」. What is missing: 「〜が見つかりません」. A list with nothing in it: 「〜はありません」, and a search that finds nothing: 「見つかりません」.
 - Before something is deleted: 「〜を削除しますか？」.
 
+For the title and body of a pull request too. A title with `feat` or `fix` is a line of the release notes, so it says what changed for whoever uses Hako: 「fix: アプリを切り替えた直後でも直前のウィンドウに戻る」, not 「fix: MRU の更新順を修正」. The colon and the space after the type are half-width: with 「：」 the change is left out of the release.
+
 For another word, see how apps written in Japanese, not translated, say it: [CotEditor](https://raw.githubusercontent.com/coteditor/CotEditor/main/CotEditor/Localizables/Application/Localizable.xcstrings), [Misskey](https://raw.githubusercontent.com/misskey-dev/misskey/develop/locales/ja-JP.yml), [Clipy](https://raw.githubusercontent.com/Clipy/Clipy/develop/Clipy/Resources/Localizable.xcstrings).

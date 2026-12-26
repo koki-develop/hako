@@ -1,6 +1,6 @@
 # Hako
 
-Everyday tools in one box for macOS. Hako lives in the menu bar, and a hotkey, Option+Space at first, shows its launcher. It is a Tauri 2 app: the behaviour is in Rust (`src-tauri/`), and React pages (`src/`) draw what is in the windows. macOS only.
+Everyday tools in one box for macOS. Hako lives in the menu bar, and a hotkey, Option+Space at first, shows its launcher. It is a Tauri 2 app: the behaviour is in Rust (`src-tauri/`), and React pages (`src/`) draw what is in the windows.
 
 ## Where things are
 
@@ -46,16 +46,17 @@ CC_aarch64_apple_darwin=true AR_aarch64_apple_darwin=true cargo clippy --target 
 
 ## Commits and pull requests
 
-- Run `mise trust && mise bootstrap` in a new clone before the first commit (`npm i -g @jdxcode/mise` where there is no mise). It installs the tools, the dependencies and the git hooks. The hooks lint for macOS too, so add its target first (see Commands), and without the hooks git commits unchecked and says nothing.
+- Run `mise trust && mise bootstrap` in a new clone before the first commit (`npm i -g @jdxcode/mise` where there is no mise). It installs the tools, the dependencies and the git hooks, without which git commits unchecked and says nothing. The hooks lint for macOS too, so add its target first (see Commands).
 - Never go around the hooks (`lefthook.yml`). Where mise is not activated in the shell, go through it: `mise exec -- git commit …`, `mise exec -- git push …`, and `mise exec -- rustup target add …`, which otherwise adds to another Rust.
 - Commits and the titles of pull requests follow Conventional Commits. The title becomes the commit on main, which release-please makes the version and `CHANGELOG.md` from: do not edit either by hand.
-- The repository is public. Put no number or link of a private tracker in the code, a commit, the name of a branch or a pull request.
+- Write the title and body of a pull request in Japanese, only the type in English: see `src/AGENTS.md`.
+- The repository is public. Put no number or link of a private tracker in the code, a commit, a branch name or a pull request.
 - Open a pull request as a draft, and mark it ready once its review is done and the commands above pass, or sooner when the work needs what only all of CI shows. CI checks a draft on Linux alone, where no Rust test runs: one that changes Rust passes `check-rust.yml` before it is ready (`.github/AGENTS.md`).
 
 ## Dependencies
 
 - Add or update only versions published at least 7 days ago (2 for Claude Code), pinned exactly. Bun enforces it for npm packages (`bunfig.toml`). Nothing does for `mise.toml` and Cargo: after a change to `Cargo.lock`, check the publish date of each changed crate and pin back the ones that are too new with `cargo update -p <crate> --precise <version>`.
-- Renovate keeps them up to date. Update them one at a time, and read what changed first. Pin a new tool where Renovate sees it, with a custom manager if need be.
+- Renovate keeps them up to date. Update them one at a time, and read what changed first. Merge a `fix(deps)` with a Japanese `commit_title`, for the release notes. Pin a new tool where Renovate sees it, with a custom manager if need be.
 
 ## Keeping these files short
 
@@ -63,6 +64,6 @@ These files hold what an agent needs before it starts and cannot find in the cod
 
 - What a file does is in the comment at its top or on its main item, and why a line is as it is, beside the line. A rule is here only when someone can break it without opening the file that says it.
 - A rule for one folder goes in the `AGENTS.md` of that folder, and one for how things look or act in `src/DESIGN.md`.
-- Each file is 6,000 bytes at most, which the hooks and CI check. When one is full, move something out rather than write more densely.
+- Each file is 6,000 bytes at most, which CI checks.
 - A pull request that adds a feature usually changes none of these files. When it makes a line in one of them untrue, it fixes the line: read this file and those of the folders you changed again at the end, and search the others for the files you changed.
 - A rule of the owner that holds for later changes too goes in with the first pull request that follows it, unless it is private.
