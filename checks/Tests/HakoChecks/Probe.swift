@@ -194,6 +194,7 @@ private func worksWithWindows(replacedBy replace: Replace) async throws {
     let talk: () throws -> Void = {
         try AiFeatures.write(on: true)
         talked = try TalkedBefore([saidBefore], did: [], server: server)
+        try Remembering.write()
     }
     try await withTestApps(TestApps.init) { apps in
         try apps.make("Obsidian", identifier: "md.obsidian")
@@ -210,6 +211,7 @@ private func worksWithWindows(replacedBy replace: Replace) async throws {
             try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
             try await checkWindows(hako)
             try await makeBot(hako)
+            try await checkRemembers(hako, "the last release")
             let new = try await replace(hako)
             try await checkWindows(new)
             try await checkSearchMoves(new)
@@ -217,6 +219,8 @@ private func worksWithWindows(replacedBy replace: Replace) async throws {
             try await checkUninstalls(new, apps, library)
             try await checkAiStaysOn(new)
             try await checkBotStays(new)
+            try await checkRemembers(new, "the notes of the new one")
+            try Remembering.checkCarriedOver()
             try await checkBotAnswers(new)
             try checkNobodyIsAsked("after an app is uninstalled")
             try await quit(new)
@@ -225,6 +229,8 @@ private func worksWithWindows(replacedBy replace: Replace) async throws {
             try await checkSearchMoves(again)
             try await checkSaysHotkeyAndCopy(again)
             try await checkBotStays(again)
+            try await checkRemembers(again, "the notes, also reopened")
+            try Remembering.checkCarriedOver()
             try checkNobodyIsAsked("after Hako is opened again")
             try await quit(again)
             say("ok: the windows and the uninstall work, also reopened")
@@ -568,6 +574,85 @@ private func checkBotStays(_ hako: Hako) async throws {
     try checkNobodyIsAsked("after the Bots are opened")
     try await closeBots(hako)
     say("ok: the Bots stayed")
+}
+
+/// What Claude Code remembered for the Bot Hako before the update, which goes in its notes.
+private enum Remembering {
+    static let about = "tea-is-liked"
+    static let words = "Green tea without sugar."
+    private static let file = "tea.md"
+    private static let text = """
+        ---
+        name: tea
+        description: \(about)
+        metadata:
+          type: user
+        ---
+
+        \(words)
+
+        """
+    private static let written = Date(timeIntervalSince1970: 1_797_000_000)
+
+    /// The folder that the Bot of `TalkedBefore` works in.
+    private static func folder() throws -> URL {
+        try Remembered.folder().appending(path: "bots/a1b2c3d4e5f6")
+    }
+
+    private static func memory() throws -> URL {
+        let named = String(
+            try folder().path.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: ".claude/projects/\(named)/memory")
+    }
+
+    static func write() throws {
+        let files = FileManager.default
+        let place = try memory()
+        try files.createDirectory(at: place, withIntermediateDirectories: true)
+        try Data("- [tea](\(file)): \(about)\n".utf8).write(to: place.appending(path: "MEMORY.md"))
+        let kept = place.appending(path: file)
+        try Data(text.utf8).write(to: kept)
+        try files.setAttributes([.modificationDate: written], ofItemAtPath: kept.path)
+    }
+
+    static func checkCarriedOver() throws {
+        let files = FileManager.default
+        let notes = try folder().appending(path: "knowledge")
+        let there = try files.contentsOfDirectory(atPath: notes.path)
+        try check(there == [file], "the notes are \(there)")
+        let note = notes.appending(path: file)
+        try check(try Data(contentsOf: note) == Data(text.utf8), "the note has other words")
+        let at = try files.attributesOfItem(atPath: note.path)[.modificationDate] as? Date
+        try check(at == written, "the note is of \(String(describing: at))")
+        let kept = try memory().appending(path: file)
+        try check(try Data(contentsOf: kept) == Data(text.utf8), "what was remembered changed")
+        say("ok: what the Bot remembered is a note, with its date")
+    }
+}
+
+/// The settings of the Bot Hako, from its menu, have it.
+private func checkRemembers(_ hako: Hako, _ what: String) async throws {
+    func waitFocused(_ name: String) async throws {
+        try await wait(
+            for: "the keyboard is on \(name)", in: hako, seen: BotsWindow.focused(in: hako)
+        ) { BotsWindow.focused(in: hako) == name }
+    }
+    try await openBots(hako)
+    try await waitBot("Hako", hako)
+    let row = try BotsWindow.buttonFrame(starting: "Hako", in: hako)
+    try await Pointer.rightClick(at: CGPoint(x: row.minX + 80, y: row.midY))
+    try await waitFocused("名前を変更")
+    try await Keyboard.press(.down, times: 2)
+    try await waitFocused("設定")
+    try await Keyboard.press(.enter)
+    try await waitFocused("名前")
+    try await waitBot(Remembering.about, hako)
+    let one = try BotsWindow.buttonFrame(starting: Remembering.about, in: hako)
+    try await Pointer.click(at: CGPoint(x: one.midX, y: one.midY))
+    try await waitText(Remembering.words, hako, "it is there in \(what)")
+    try await keepPicture("remembers-\(what.filter { $0.isLetter })")
+    try await closeBots(hako)
 }
 
 private let botName = "notes"
