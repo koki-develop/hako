@@ -3,11 +3,13 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::{Mutex, Once, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use log::{Level, Log, Metadata, Record};
 
 /// Longer than anything a test waits for takes, unless it hangs.
 pub const PATIENCE: Duration = Duration::from_secs(20);
@@ -19,6 +21,44 @@ pub fn wait(what: &str, done: impl Fn() -> bool) {
         assert!(started.elapsed() < PATIENCE, "{what}");
         thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// What was recorded while the tests ran, by every test at once.
+static RECORDS: Mutex<Vec<(Level, String)>> = Mutex::new(Vec::new());
+
+struct Recorder;
+
+impl Log for Recorder {
+    fn enabled(&self, _metadata: &Metadata) -> bool {
+        true
+    }
+    fn log(&self, record: &Record) {
+        RECORDS
+            .lock()
+            .unwrap()
+            .push((record.level(), record.args().to_string()));
+    }
+    fn flush(&self) {}
+}
+
+/// Has [`recorded_with`] know what is recorded from now on.
+pub fn keep_the_record() {
+    static START: Once = Once::new();
+    START.call_once(|| {
+        log::set_logger(&Recorder).expect("nothing else sets a logger in the tests");
+        log::set_max_level(log::LevelFilter::Info);
+    });
+}
+
+/// What was recorded with `words` in it.
+pub fn recorded_with(words: &str) -> Vec<(Level, String)> {
+    RECORDS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, message)| message.contains(words))
+        .cloned()
+        .collect()
 }
 
 /// Starts these tests again as another process that runs one `test` alone:

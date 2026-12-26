@@ -303,6 +303,9 @@ extension Checks {
 
                 try Permission.control.turnOff()
                 try await copy("after-copied")
+                try await Record.wait(
+                    for: "the record says why neither copy was kept", in: hako,
+                    lines: "did not keep copy [0-9]+: Hako may not control the apps$", count: 2)
                 try await pressHistory()
                 try await waitAsked(hako, "Shift+Command+V once it is taken back")
                 try await PermissionsWindow.giveControl(hako)
@@ -322,6 +325,16 @@ extension Checks {
                 try await copy(styled: "styled", rtf: bold)
                 try await openEmptyStyledDocument()
                 try await openHistory(hako, listing: ["styled"])
+                // To the end of each line, as nothing of the copy is to follow.
+                for line in [
+                    "found copy [0-9]+$",
+                    "read copy [0-9]+$",
+                    "kept copy [0-9]+ as text, [0-9]+ ms after it was found$",
+                    "the page got 1 clips of the history$",
+                ] {
+                    try await Record.wait(
+                        for: "the record says what became of the copy", in: hako, lines: line)
+                }
                 try await Keyboard.press(.enter)
                 try await TextEdit.wait(toHold: "styled", in: hako, "Enter pastes the text")
                 try check(Launcher.windows(of: hako).isEmpty, "the launcher is hidden")
@@ -631,7 +644,10 @@ private func openHistory(_ hako: Hako, _ lists: (LauncherView) -> Bool) async th
 func waitListed(_ hako: Hako, _ lists: (LauncherView) -> Bool) async throws {
     try await wait(
         for: "the history shows", in: hako,
-        seen: "\(Accessibility.view(of: hako) as Any), \(Launcher.windows(of: hako).count) windows"
+        seen: """
+            \(Accessibility.view(of: hako) as Any), \(Launcher.windows(of: hako).count) windows, \
+            with \(Accessibility.texts(in: hako))
+            """
     ) {
         Launcher.windows(of: hako).count == 1
             && Accessibility.view(of: hako).map { $0.placeholder == placeholder && lists($0) }

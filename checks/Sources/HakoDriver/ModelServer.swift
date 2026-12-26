@@ -24,12 +24,16 @@ public final class ModelServer: Sendable {
     private let answer: String
     private let uses: [Use]
     private let delay: Double
+    private let pace: Double
     private let failure = Mutex<String?>(nil)
 
     /// It answers `delay` seconds after a question, as for one that the user does not
-    /// wait for.
-    public init(saying answer: String, uses: [Use] = [], after delay: Double = 0) throws {
+    /// wait for. With a `pace`, the answer comes in small pieces, as many seconds apart.
+    public init(
+        saying answer: String, uses: [Use] = [], after delay: Double = 0, pace: Double = 0
+    ) throws {
         self.delay = delay
+        self.pace = pace
         self.answer = answer
         self.uses = uses
         let parameters = NWParameters.tcp
@@ -101,50 +105,79 @@ public final class ModelServer: Sendable {
     }
 
     private func respond(_ connection: NWConnection, _ request: Request) {
-        let isQuestion = request.line.hasPrefix("POST /v1/messages?")
-        let text =
-            isQuestion
-            ? "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n"
-                + events(for: request.body)
-            : "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
-        queue.asyncAfter(deadline: .now() + (isQuestion ? delay : 0)) {
-            connection.send(
-                content: Data(text.utf8), completion: .contentProcessed { _ in connection.cancel() }
-            )
+        guard request.line.hasPrefix("POST /v1/messages?") else {
+            send(
+                ["HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"],
+                to: connection)
+            return
+        }
+        let head =
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n"
+        let events = events(for: request.body)
+        queue.asyncAfter(deadline: .now() + delay) { [self] in
+            send(pace == 0 ? [head + events.joined()] : [head] + events, to: connection)
         }
     }
 
-    private func events(for body: String) -> String {
+    /// Sends one after the other, `pace` seconds apart.
+    private func send(_ parts: [String], to connection: NWConnection) {
+        guard let part = parts.first else {
+            connection.cancel()
+            return
+        }
+        connection.send(
+            content: Data(part.utf8),
+            completion: .contentProcessed { [self] _ in
+                queue.asyncAfter(deadline: .now() + pace) { [self] in
+                    send(Array(parts.dropFirst()), to: connection)
+                }
+            })
+    }
+
+    private func events(for body: String) -> [String] {
         // The questions that Claude Code asks for itself have no tools.
         let use = uses.enumerated().first { number, use in
             body.contains(#""tools":[{"#) && body.contains(use.when)
                 && !body.contains("toolu_use\(number)")
         }
         let block: String
-        let delta: String
+        let deltas: [String]
         if let (number, use) = use {
             block =
                 #"{"type":"tool_use","id":"toolu_use\#(number)","name":"\#(use.tool)","input":{}}"#
-            delta = #"{"type":"input_json_delta","partial_json":\#(quoted(use.input))}"#
+            deltas = [#"{"type":"input_json_delta","partial_json":\#(quoted(use.input))}"#]
         } else {
             block = #"{"type":"text","text":""}"#
-            delta = #"{"type":"text_delta","text":\#(quoted(answer))}"#
+            deltas = pieces.map { #"{"type":"text_delta","text":\#(quoted($0))}"# }
         }
         let reason = use == nil ? "end_turn" : "tool_use"
         let usage = #""usage":{"input_tokens":1,"output_tokens":1}"#
-        return [
+        let begin = [
             #"{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","#
                 + #""model":"claude","content":[],"stop_reason":null,"stop_sequence":null,\#(usage)}}"#,
             #"{"type":"content_block_start","index":0,"content_block":\#(block)}"#,
-            #"{"type":"content_block_delta","index":0,"delta":\#(delta)}"#,
+        ]
+        let end = [
             #"{"type":"content_block_stop","index":0}"#,
             #"{"type":"message_delta","delta":{"stop_reason":"\#(reason)","stop_sequence":null},"#
                 + #"\#(usage)}"#,
             #"{"type":"message_stop"}"#,
-        ].map { event in
+        ]
+        let written = deltas.map {
+            #"{"type":"content_block_delta","index":0,"delta":\#($0)}"#
+        }
+        return (begin + written + end).map { event in
             let name = event.split(separator: "\"")[3]
             return "event: \(name)\ndata: \(event)\n\n"
-        }.joined()
+        }
+    }
+
+    private var pieces: [String] {
+        if pace == 0 { return [answer] }
+        let letters = Array(answer)
+        return stride(from: 0, to: letters.count, by: 8).map {
+            String(letters[$0..<min($0 + 8, letters.count)])
+        }
     }
 
     private func quoted(_ text: String) -> String {
