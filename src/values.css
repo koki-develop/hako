@@ -27,7 +27,7 @@
 
   /* A button in a row of settings. */
   --control-row: 24px;
-  /* An icon alone: more to hit than the icon shows. */
+  /* An icon alone, which is more to hit than it shows, and a button in the line of a heading. */
   --control-icon: 28px;
   /* Any other button, and a row of a menu. */
   --control: 32px;
@@ -89,5 +89,6 @@
 @media (prefers-contrast: more) {
   :root {
     --edge-float: 0 0 0 1px color-mix(in srgb, var(--ink, CanvasText) 55%, transparent);
+    --field-edge: color-mix(in srgb, var(--ink, CanvasText) 75%, transparent);
   }
 }

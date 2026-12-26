@@ -34,6 +34,12 @@
   :root {
     --chosen-edge: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
   }
+
+  :is(.ways, .choices, .queue-head) button,
+  .send,
+  .do {
+    box-shadow: var(--chosen-edge);
+  }
 }
 
 html,
@@ -189,8 +195,8 @@ aside {
   right: 16px;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: var(--control-icon);
+  height: var(--control-icon);
   border-radius: var(--radius-control);
   color: color-mix(in srgb, var(--ink) 74%, transparent);
 }
@@ -217,6 +223,10 @@ aside {
 .bot[data-menu="true"],
 .bots > li:has(.fold button:hover) > .bot {
   background: var(--over, var(--lit));
+}
+
+.bots > li:has(.fold button:active) > .bot {
+  background: var(--down, var(--fill-lit));
 }
 
 /* Its shapes say their own colours. */
@@ -1507,11 +1517,7 @@ button.line {
 }
 
 .asking .code {
-  margin: 12px 0 0;
-}
-
-.asking .for + .code {
-  margin-top: 8px;
+  margin: 8px 0 0;
 }
 
 .whole pre {
@@ -1559,10 +1565,6 @@ button.line {
 /* No larger than the question above it, which is read first: its parts have more room instead. */
 .plan :is(h1, h2, h3, h4, h5, h6) {
   font-size: var(--text-body);
-}
-
-.plan :is(h1, h2) {
-  margin-top: 24px;
 }
 
 .asking .plan > :last-child {
@@ -1688,8 +1690,8 @@ button.line {
 .choices .page {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: var(--control-icon);
+  height: var(--control-icon);
   padding: 0;
   border-radius: var(--radius-control);
   --over: var(--lit);
@@ -1876,14 +1878,6 @@ button.line {
   pointer-events: none;
 }
 
-/* The two surfaces are near each other, and a line alone parts them. */
-@media (prefers-contrast: more) {
-  .composer::after,
-  .box {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
-  }
-}
-
 .queue {
   padding: 10px 12px 10px 20px;
 }
@@ -1950,8 +1944,8 @@ button.line {
   position: relative;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: var(--control-icon);
+  height: var(--control-icon);
   /* It fills the row but for 2px, and follows its corners. */
   border-radius: var(--radius-small);
   color: color-mix(in srgb, var(--ink) 66%, transparent);
@@ -2085,6 +2079,10 @@ main > .bot-form {
 /* As wide as the lines between the rows. */
 .memories .head:is(:hover, :has(:focus-visible)) {
   background: var(--lit);
+}
+
+.memories .head:has(.memory:active) {
+  background: var(--fill-lit);
 }
 
 .memory {
@@ -2459,11 +2457,6 @@ main > .bot-form {
   color: var(--ink);
   font-size: var(--text-control);
   line-height: 1.4;
-}
-
-.menu > div[aria-checked="true"] {
-  color: var(--ink);
-  font-weight: 400;
 }
 
 .menu > div[data-selected] {

@@ -177,8 +177,8 @@ button:focus-visible {
 
 .permissions svg {
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: var(--control-icon);
+  height: var(--control-icon);
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;

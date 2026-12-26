@@ -33,6 +33,10 @@
   background: color-mix(in srgb, CanvasText 30%, transparent);
 }
 
+.cross:active {
+  background: color-mix(in srgb, CanvasText 45%, transparent);
+}
+
 @media (prefers-contrast: more) {
   .cross {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 60%, transparent);

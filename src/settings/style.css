@@ -335,7 +335,8 @@ select:focus-visible {
   color: CanvasText;
 }
 
-.hotkey-field .hotkey:enabled:active:not([data-choosing="true"]) {
+.hotkey-field .hotkey:enabled:active:not([data-choosing="true"]),
+.app:not([data-gone]) .app-line:active .hotkey:not([data-choosing="true"]) {
   background: color-mix(in srgb, CanvasText 15%, var(--field));
 }
 
@@ -462,7 +463,7 @@ select:focus-visible {
 }
 
 .app[data-selected="true"] {
-  background: var(--fill);
+  background: var(--chosen);
 }
 
 .app-line {
@@ -524,6 +525,7 @@ button.app-line:focus-visible {
 }
 
 .app[data-gone] .hotkey {
+  box-shadow: none;
   background: color-mix(in srgb, CanvasText 4%, transparent);
 }
 
@@ -603,6 +605,7 @@ svg.app-icon rect {
 
   .group,
   .hotkey,
+  .app[data-gone] .hotkey,
   .hotkey[data-none="true"]:not([data-choosing="true"]),
   .select select,
   .push,

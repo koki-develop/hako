@@ -85,3 +85,7 @@
 .hotkey-take:hover {
   background: var(--fill-lit);
 }
+
+.hotkey-take:active {
+  background: var(--fill-pressed);
+}

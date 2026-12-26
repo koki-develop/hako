@@ -54,7 +54,7 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - Every button changes under the pointer. Where only some do, the others look as if they could not be pressed.
 - The grey shades are shares of the colour of the text and not greys, so that a step is as large on every surface, light or dark. Under the pointer something without a surface gets 6%, which is not to be taken for the chosen row at 11%.
 - The strong button gets lighter in light, as nothing is darker than black. The red one gets darker, as white could not be read on a lighter red.
-- One height for each place: 24px in a row of settings, 28px for an icon, 32px for all else and for the rows of a menu. A place that seems to need another height usually has the wrong kind of part.
+- One height for each place: 24px in a row of settings, 28px for an icon or in the line of a heading, 32px for all else and for the rows of a menu. The keys under the launcher are a hint first and a button second, and as high as their line. A place that seems to need another height usually has the wrong kind of part.
 - A button that cannot be pressed yet has the same surface and only fainter text. It stays where it will be.
 - A second button has the grey surface, not an outline: an outline is for what holds a value.
 
@@ -62,7 +62,7 @@ Others go by the same: Raycast has the name of the main action white and the nex
 
 There are two kinds, and which it is decides the shade.
 
-- **It says where to write, press or choose** (`--field-edge`, 50%): the search and the values in the settings, a hotkey, 「自由に入力」, an empty mark. Without the edge nobody could tell where the part is, so it is 3:1 or more, as [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks of what is needed to find a control, and as [Primer](https://primer.style/foundations/color/accessibility) asks of the border of every input. All of them have it, not only the empty ones, or one kind of field would have two looks.
+- **It says where to write, press or choose** (`--field-edge`, 50%): the search and the values in the settings, a hotkey, 「自由に入力」, an empty mark. Without the edge nobody could tell where the part is, so it is 3:1 or more, as [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks of what is needed to find a control, and as [Primer](https://primer.style/foundations/color/accessibility) asks of the border of every input. All that hold a value have it, not only the empty ones, or one kind of field would have two looks. A hotkey that is not set holds none: 「なし」 is plain in a list of hundreds of apps, where the few that are set are what someone looks for, and the edge comes with the pointer. One that cannot be pressed, as of an app that is gone, has none either.
 - **It only parts things** (9 to 16%): around a frame, code, a plan, between rows. The page can be used without it, and a darker one would draw the eye from what is in it.
 
 Measured in the page, the edge against what is around it and what is in it, the lower of the two:

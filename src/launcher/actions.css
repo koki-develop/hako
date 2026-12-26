@@ -144,3 +144,7 @@ button.action {
 .action:active {
   background: var(--fill-pressed);
 }
+
+.action[data-danger][data-selected]:active {
+  background: var(--danger-fill-pressed);
+}
