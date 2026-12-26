@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/koki-develop/hako/compare/v0.24.0...v0.25.0) (2026-12-26)
+
+
+### 新機能
+
+* Bot のアイコンがまばたきし、返事が終わると動くように変更 ([#337](https://github.com/koki-develop/hako/issues/337)) ([4858c59](https://github.com/koki-develop/hako/commit/4858c59edd6e4a4d4fb5f1c35f318562db90e18e))
+
 ## [0.24.0](https://github.com/koki-develop/hako/compare/v0.23.0...v0.24.0) (2026-12-26)
 
 

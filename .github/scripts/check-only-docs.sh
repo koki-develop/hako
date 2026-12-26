@@ -29,6 +29,7 @@ commit() {
 
 mkdir -p .github checks src src-tauri docs
 echo '# Hako' | tee README.md AGENTS.md checks/AGENTS.md docs/README.md >/dev/null
+echo '## Why' >.github/pull_request_template.md
 echo '# Design' | tee src/DESIGN.md src/DESIGN-REASONS.md docs/DESIGN.md >/dev/null
 echo '@AGENTS.md' | tee CLAUDE.md checks/CLAUDE.md >/dev/null
 echo 'code' | tee .github/ci.yml checks/Checks.swift src/main.ts src/old.ts src-tauri/main.rs >/dev/null
@@ -47,7 +48,7 @@ expect() {
 }
 
 expect documents "a change to each document" \
-  'echo more | tee -a README.md AGENTS.md CLAUDE.md checks/AGENTS.md checks/CLAUDE.md src/DESIGN.md src/DESIGN-REASONS.md'
+  'echo more | tee -a README.md AGENTS.md CLAUDE.md checks/AGENTS.md checks/CLAUDE.md src/DESIGN.md src/DESIGN-REASONS.md .github/pull_request_template.md'
 expect documents "a new AGENTS.md in a new folder" 'mkdir new && echo new >new/AGENTS.md'
 expect documents "a change to the web page" 'mkdir -p site/img && echo new | tee site/index.html site/img/new.svg'
 expect more "a change to the web page and to code" 'mkdir site && echo new | tee -a site/index.html src/main.ts'

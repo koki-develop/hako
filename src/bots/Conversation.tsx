@@ -24,6 +24,7 @@ import { Bubble } from "./Said";
 import { Steps } from "./Steps";
 import { lastAnswer, lastItem, lastTrouble, type Talk } from "./talk";
 import { Trouble } from "./Trouble";
+import { Unknown } from "./Unknown";
 import { type Coming, useComing } from "./useComing";
 import { useFollowing } from "./useFollowing";
 import { workOf } from "./work";
@@ -373,6 +374,8 @@ const Shown = memo(function Shown({
           <Markdown text={what.text} />
         </div>
       );
+    case "unknown":
+      return <Unknown bot={talk} id={id} onOpened={onOpened} />;
     case "cleared":
       return <p className="cleared">会話をリセットしました</p>;
     case "compacted":

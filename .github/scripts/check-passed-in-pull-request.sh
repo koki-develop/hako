@@ -144,32 +144,33 @@ run 1 other success
 attempt 1 1 success
 expect_not "a run on other files, as main moved on" "no run of #7 passed"
 
+# When a test fails, the jobs that need it are skipped, until it is run again.
 start
 run 1 same success
-attempt 1 1 success success success success success success success success failure success
+attempt 1 1 success success success success success failure success success skipped skipped skipped skipped skipped success
 attempt 1 2 success
-expect_not "a run that passed when it was run again" "a job failed on the same files"
-
-start
-run 2 same success
-attempt 2 1 success
-run 1 same-too cancelled
-attempt 1 1 success success success success success success success success failure cancelled
-expect_not "a run that passed after another was stopped with a failed job" "a job failed on the same files"
+expect_passed "a run that passed when its failed jobs were run again" 1
 
 start
 run 1 same success
 attempt 1 1 success success success success success success success cancelled success
 attempt 1 2 success
-expect_not "a run that passed when a job that ran out of its time was run again" "a job failed on the same files"
+expect_passed "a run that passed when a job that ran out of its time was run again" 1
 
-# With more jobs than GitHub gives at once, the one that failed after those of
-# the later attempts.
 start
-run 1 same success
-for ((number = 12; number > 1; number--)); do attempt 1 "$number" success; done
-attempt 1 1 failure
-expect_not "a failed job behind 132 others" "a job failed on the same files"
+run 3 same failure
+attempt 3 1 success success success success success success success success failure success
+run 2 same success
+attempt 2 1 success
+run 1 same-too cancelled
+attempt 1 1 success success success success success success success success failure cancelled
+expect_passed "a run that passed, with others that failed on the same files" 2
+
+start
+run 1 same failure
+attempt 1 1 success
+attempt 1 2 success success success success success success success success failure success
+expect_not "a run that failed when it was run again" "no run of #7 passed"
 
 start
 run 1 same success
@@ -193,14 +194,18 @@ run 1 same success 6
 attempt 1 1 success
 expect_not "a run of another pull request from the same branch" "no run of #7 passed"
 
-# The one that failed is the oldest of more than GitHub gives at once.
+# The one that passed is the oldest of more than GitHub gives at once.
 start
 for ((id = 120; id > 1; id--)); do run "$id" other success; done
-run 1 same failure
-attempt 1 1 failure
-run 0 same success
-attempt 0 1 success
-expect_not "a failed run behind 119 others" "a job failed on the same files"
+run 1 same success
+attempt 1 1 success
+expect_passed "a run that passed behind 119 others" 1
+
+# With more jobs than GitHub gives at once, the skipped one after the others.
+start
+run 1 same success
+jq -n '{jobs: [range(140) | {name: "\(.)", run_attempt: 1, conclusion: (if . == 139 then "skipped" else "success" end)}]}' >jobs-1.json
+expect_not "a skipped job behind 139 others" "no run of #7 passed"
 
 start
 jq '.[0].merge_commit_sha = "another"' pulls.json >changed && mv changed pulls.json
@@ -213,10 +218,8 @@ expect_not "a commit without a pull request" "no pull request was merged as merg
 # GitHub gives no answer to one of the requests.
 for missing in pulls.json tree-merged.json tree-same-too.json runs.json jobs-1.json; do
   start
-  run 2 same success
-  attempt 2 1 success
-  run 1 same-too failure
-  attempt 1 1 failure
+  run 1 same-too success
+  attempt 1 1 success
   rm "$missing"
   expect_not "a pull request GitHub gives no $missing for" "a request to GitHub failed"
 done

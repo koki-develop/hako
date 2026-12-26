@@ -2,7 +2,7 @@
 
 import type { Tool, What } from "./backend";
 import type { Words } from "./past";
-import { fileName } from "./work";
+import { fileName, firstLine } from "./work";
 
 // How long nothing answers a question after it came, in milliseconds: the user can have
 // meant what was there before it.
@@ -33,7 +33,7 @@ export function decided(what: What): Decided | null {
   switch (tool.type) {
     case "run": {
       const command = tool.command.trim();
-      const words = [{ code: command.split("\n")[0] }, { text: "を拒否しました" }];
+      const words = [firstLine(command), { text: "を拒否しました" }];
       return { words, more: { code: command } };
     }
     case "edit":
