@@ -1,0 +1,25 @@
+# Draws frozen pages with the fonts of a Mac. Never merged.
+name: Look
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches:
+      - claude/mac-look
+
+jobs:
+  look:
+    permissions: {}
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - run: |
+          git clone -q --depth 1 --branch claude/mac-look https://github.com/koki-develop/hako.git .
+          tar xzf look/pages.tgz -C "$RUNNER_TEMP"
+          swiftc -O -o "$RUNNER_TEMP/shoot" look/shoot.swift
+          "$RUNNER_TEMP/shoot" "$RUNNER_TEMP/pages"
