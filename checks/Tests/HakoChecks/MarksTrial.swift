@@ -67,6 +67,14 @@ extension Checks {
             }
         }
 
+        @Test func cost3() async throws {
+            try await withBots(3, first: "レビュー") { try await cost("ordinary 3", $0) }
+        }
+
+        @Test func costStill3() async throws {
+            try await withBots(3, first: "Still") { try await cost("still 3", $0) }
+        }
+
         @Test func costStill24() async throws {
             try await withBots(24, first: "Still") { try await cost("still 24", $0) }
         }
