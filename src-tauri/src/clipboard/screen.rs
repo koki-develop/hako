@@ -212,7 +212,15 @@ pub async fn first_clips(app: AppHandle, round: u64) -> Result<Answer, String> {
 /// What was copied that has every word of the query.
 #[tauri::command]
 pub async fn search_clips(app: AppHandle, query: String) -> Result<Answer, String> {
-    in_the_background(move || app.state::<State>().view.shown.search(&query)).await
+    in_the_background(move || {
+        let answer = app.state::<State>().view.shown.search(&query);
+        // The page asks for all of them again once the history has changed.
+        if query.is_empty() {
+            log::info!("{}", answer.in_the_record());
+        }
+        answer
+    })
+    .await
 }
 
 /// The whole of what was copied, as the page gets it.

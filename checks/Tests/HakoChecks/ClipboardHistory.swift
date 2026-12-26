@@ -325,12 +325,12 @@ extension Checks {
                 try await copy(styled: "styled", rtf: bold)
                 try await openEmptyStyledDocument()
                 try await openHistory(hako, listing: ["styled"])
-                // To the end of each line, as nothing of the copy is to follow. The page is
-                // told of the clip later when it does not wait for the history.
+                // To the end of each line, as nothing of the copy is to follow.
                 for line in [
                     "found copy [0-9]+$",
+                    "read copy [0-9]+$",
                     "kept copy [0-9]+ as text, [0-9]+ ms after it was found$",
-                    "(the page got 1 clips of the history|told the page that the history has changed)$",
+                    "the page got 1 clips of the history$",
                 ] {
                     try await Record.wait(
                         for: "the record says what became of the copy", in: hako, lines: line)

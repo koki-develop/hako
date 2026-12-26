@@ -32,11 +32,11 @@ pub enum Answer {
 }
 
 impl Answer {
-    /// What the page was given, for the record.
+    /// For the record.
     pub fn in_the_record(&self) -> String {
         match self {
-            Answer::Reading => "the page shows before the history is read".to_owned(),
-            Answer::Failed => "the page shows that the history could not be read".to_owned(),
+            Answer::Reading => "the page got no clips: the history is not read yet".to_owned(),
+            Answer::Failed => "the page got no clips: the history could not be read".to_owned(),
             Answer::Read { total, .. } => format!("the page got {total} clips of the history"),
         }
     }
@@ -571,10 +571,13 @@ mod tests {
             },
         };
         for (answer, recorded) in [
-            (Answer::Reading, "the page shows before the history is read"),
+            (
+                Answer::Reading,
+                "the page got no clips: the history is not read yet",
+            ),
             (
                 Answer::Failed,
-                "the page shows that the history could not be read",
+                "the page got no clips: the history could not be read",
             ),
             (
                 Answer::Read {

@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::process::Command;
 use std::sync::Arc;
-use std::sync::mpsc;
+use std::sync::mpsc::{self, SendError};
 use std::thread;
 
 use super::convert;
@@ -13,7 +13,7 @@ use super::history::{Clip, Digest, History, Kind};
 use super::message::Content;
 use super::on_the_way::{Counted, OnTheWay};
 use super::read;
-use super::recorder::{Copied, What};
+use super::recorder::{Copied, What, record_not_kept};
 use crate::store::Failure;
 use crate::usage;
 
@@ -46,8 +46,9 @@ pub fn keep_in(
         }
     });
     move |copied| {
-        // It fails only once nothing can be written any more.
-        let _ = sender.send((copied, on_the_way.count()));
+        if let Err(SendError((copied, _counted))) = sender.send((copied, on_the_way.count())) {
+            record_not_kept(copied.count, "nothing can be written any more");
+        }
     }
 }
 
@@ -79,8 +80,15 @@ fn write_all(
                     convert_new();
                 }
             }
-            Err(Failure::Broken(error)) => return Err(error),
-            Err(Failure::Other(error)) => log::error!("could not keep what was copied: {error}"),
+            Err(failure) => {
+                record_not_kept(count, "it could not be written");
+                match failure {
+                    Failure::Broken(error) => return Err(error),
+                    Failure::Other(error) => {
+                        log::error!("could not keep what was copied: {error}");
+                    }
+                }
+            }
         }
     }
     Ok(())
@@ -481,7 +489,12 @@ mod tests {
             .into_iter()
             .map(|(letter, most)| {
                 pages(most);
-                (text(&letter.repeat(100_000)), OnTheWay::default().count())
+                let copied = Copied {
+                    // Counts that no other test has.
+                    count: 9110 + most.min(2),
+                    ..text(&letter.repeat(100_000))
+                };
+                (copied, OnTheWay::default().count())
             });
         write_all(
             || Ok(Arc::clone(&history)),
@@ -492,6 +505,13 @@ mod tests {
         .unwrap();
 
         assert_eq!(texts(&history), ["y".repeat(100_000)]);
+        assert_eq!(
+            recorded_with("copy 9111"),
+            [(
+                Level::Info,
+                "did not keep copy 9111: it could not be written".to_owned()
+            )]
+        );
         // What SQLite says is wrong has nothing of the text.
         let recorded = recorded_with("could not keep what was copied");
         assert_eq!(
@@ -533,6 +553,7 @@ mod tests {
 
     #[test]
     fn stops_when_the_history_cannot_be_opened() {
+        keep_the_record();
         let (stop, stopped) = stopped();
         let mut keep = keep_in(
             || Err("no key".to_owned()),
@@ -541,6 +562,17 @@ mod tests {
             stop,
         );
         stopped.recv_timeout(PATIENCE).unwrap();
-        keep(text("lost"));
+        keep(Copied {
+            // A count that no other test has.
+            count: 9120,
+            ..text("lost")
+        });
+        assert_eq!(
+            recorded_with("copy 9120"),
+            [(
+                Level::Info,
+                "did not keep copy 9120: nothing can be written any more".to_owned()
+            )]
+        );
     }
 }

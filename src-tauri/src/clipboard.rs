@@ -192,8 +192,9 @@ impl Following {
 }
 
 /// Whether the copy that was found, with the count, is to be kept. The record says
-/// what becomes of each: that it was found, and then that it was kept (`keeper.rs`)
-/// or why it was not, so that the last line tells where one got lost.
+/// what becomes of each: that it was found, that it was read (`recorder.rs`), and that
+/// it was kept (`keeper.rs`) or why it was not, so that the last line tells where one
+/// got lost.
 fn is_kept(count: i64, is_allowed: impl Fn() -> bool, before: &mut bool) -> bool {
     let is_allowed = is_allowed_now(is_allowed, before);
     log::info!("found copy {count}");
@@ -283,6 +284,7 @@ mod tests {
 
     #[test]
     fn keeps_text_of_hako_only_while_it_may_read_what_is_copied() {
+        keep_the_record();
         let (send, kept) = std::sync::mpsc::channel();
         let allowed = Arc::new(AtomicBool::new(false));
         let is_allowed = Arc::clone(&allowed);
@@ -297,7 +299,17 @@ mod tests {
             is_allowed: Box::new(move || is_allowed.load(Ordering::Relaxed)),
             was_allowed: false,
         };
+        // A count that no other test has.
+        following.watch.put(9301);
         following.keep("25.4 cm", "not allowed");
+        let why = "macOS does not let Hako read what is copied";
+        assert_eq!(
+            recorded_with("copy 9301"),
+            [
+                (Level::Info, "found copy 9301".to_owned()),
+                (Level::Info, format!("did not keep copy 9301: {why}")),
+            ]
+        );
         allowed.store(true, Ordering::Relaxed);
         following.keep("25.4 cm", "allowed");
         let source = kept.recv_timeout(PATIENCE).unwrap();

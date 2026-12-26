@@ -126,7 +126,10 @@ impl Recorder {
                 };
                 let count = found.count;
                 match read_one(&shared, command(count), found, at) {
-                    Ok(copied) => keep(copied),
+                    Ok(copied) => {
+                        log::info!("read copy {count}");
+                        keep(copied);
+                    }
                     Err(why) => record_not_kept(count, why),
                 }
                 left.change(|count| *count -= 1);
@@ -247,7 +250,7 @@ fn why_not_kept(end: Option<End>, stopped: bool) -> &'static str {
         Some(End::NotAllowed) => "Hako may not control the apps",
         Some(End::Replaced) => A_NEWER_CAME,
         None if stopped => A_NEWER_CAME,
-        Some(End::Partial | End::NoImage | End::NoFile) | None => "not all of it was read",
+        Some(End::Partial | End::NoImage | End::NoFile) | None => "it was not read whole",
     }
 }
 
@@ -719,8 +722,8 @@ mod tests {
                 "an app put it there for a moment",
             ),
             (9004, MAY_NOT_READ, "Hako may not control the apps"),
-            (9005, FAILS, "not all of it was read"),
-            (9006, READS_A_FILE_AND_HANGS, "not all of it was read"),
+            (9005, FAILS, "it was not read whole"),
+            (9006, READS_A_FILE_AND_HANGS, "it was not read whole"),
         ] {
             let (recorder, kept) = recorder_that_starts(move |_| plays(plays_what));
             recorder.read(found(count));
