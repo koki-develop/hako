@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import type { Holdup } from "./backend";
+import { Named } from "./Line";
 import { Spinner } from "./marks";
 import { duration, saying, type Work } from "./work";
 
@@ -41,11 +42,12 @@ export function Working({ work }: { work: Work }) {
   // What is over is in the line above already.
   const isOver = tool !== null && id !== work.id;
   const time = isOver ? "" : duration(now - (since ?? shown.from));
-  const { code, rest } = tool && !isOver ? saying(tool) : { code: "", rest: time ? "考え中" : "" };
+  const { rest, ...name } =
+    tool && !isOver ? saying(tool) : { code: "", rest: time ? "考え中" : "" };
   return (
     <div className="working">
       <Spinner />
-      {code && <code>{code}</code>}
+      {name.code && <Named {...name} />}
       {rest && <span>{rest}</span>}
       {time && <time>{time}</time>}
     </div>

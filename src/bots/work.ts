@@ -77,12 +77,21 @@ export function workedFor(milliseconds: number): string | null {
   return duration(milliseconds)?.replace(/分\d+秒$/, "分") ?? null;
 }
 
+// The name of something, or the first line of a command. `goesOn` when it has more lines,
+// which the line says with a sign that is no part of the command.
+export type Code = { code: string; goesOn?: boolean };
+
+export function firstLine(command: string): Code {
+  const [code, ...more] = command.trim().split("\n");
+  return more.length > 0 ? { code, goesOn: true } : { code };
+}
+
 // What the line says: the part in `code` is the name of something, and the rest is
 // around it.
-export function saying(tool: Doing): { code: string; rest: string } {
+export function saying(tool: Doing): Code & { rest: string } {
   switch (tool.type) {
     case "run":
-      return { code: tool.command.trim().split("\n")[0], rest: "" };
+      return { ...firstLine(tool.command), rest: "" };
     case "edit":
       return { code: fileName(tool.path), rest: "を編集しています" };
     case "write":

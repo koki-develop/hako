@@ -7,6 +7,7 @@ import {
   counts,
   isOpen,
   type Opened,
+  openedOne,
   type Step,
   title,
   titleOfOne,
@@ -51,7 +52,10 @@ export function Steps({ steps, opened, onOpened, onOpen }: StepsProps) {
               step={step}
               all={steps}
               output={opened.alone.get(step.id)}
-              onOpen={() => onOpen(step.id)}
+              onOpen={() => {
+                if (step.what.end.output) onOpen(step.id);
+                else onOpened(openedOne(opened, step.id, null));
+              }}
               onClose={() => onOpened(closedOne(opened, steps, step.id))}
             />
           ))}
@@ -64,7 +68,8 @@ export function Steps({ steps, opened, onOpened, onOpen }: StepsProps) {
 type OneStepProps = {
   step: Step;
   all: Step[];
-  output: Output | undefined;
+  // None for what is closed, and null when only the command is there to show.
+  output: Output | null | undefined;
   onOpen: () => void;
   onClose: () => void;
 };
@@ -82,17 +87,17 @@ function OneStep({ step, all, output, onOpen, onClose }: OneStepProps) {
   useInSight(item, isOpen, !isWhole);
 
   const command = tool.type === "run" ? tool.command.trim() : null;
-  const said = command !== null && (!isWhole || command.includes("\n")) ? command : null;
+  const isSaid = output !== null && isWhole && !command?.includes("\n");
   return (
     <li ref={item}>
       <Line
         words={titleOfOne(step, all)}
         isOpen={isOpen}
-        onToggle={end.output ? (isOpen ? onClose : onOpen) : undefined}
+        onToggle={end.output || command !== null ? (isOpen ? onClose : onOpen) : undefined}
       >
         <Sums steps={[step]} />
       </Line>
-      {isOpen && <StepOutput command={said} output={output} />}
+      {isOpen && <StepOutput command={isSaid ? null : command} output={output} />}
     </li>
   );
 }
