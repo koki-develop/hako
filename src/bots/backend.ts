@@ -4,6 +4,7 @@
 import { Channel, invoke, type InvokeArgs } from "@tauri-apps/api/core";
 
 import type { Asked } from "./choosing";
+import type { Filled } from "./filling";
 
 // What the list shows of a Bot.
 export type Row = {
@@ -103,6 +104,7 @@ export type What =
   // Claude knows a summary of what is above it. `took` is in milliseconds.
   | { type: "compacted"; took: number | null }
   | { type: "cleared" }
+  | ({ type: "server" } & OfServer)
   // Something between the Bot and the worker with this number. `output` is whether there is
   // a text to it.
   | { type: "worker"; worker: number; did: Did; output: boolean }
@@ -121,6 +123,18 @@ export type OfBot = {
   removed: number;
   output: boolean;
 };
+
+// What an MCP server asked while a tool of it ran, in its words, and what became of that.
+export type OfServer = { server: string; message: string; wanted: Wanted; became: Became };
+export type Wanted = "answer" | "confirmation" | "visit";
+export type Became =
+  | { type: "answered"; value: Given[] }
+  // The user was at a page of this host.
+  | { type: "opened"; value: string }
+  | { type: "accepted" | "declined" | "skipped" | "takenBack" }
+  // Hako does not know how to ask it.
+  | { type: "unknown" };
+export type Given = { label: string; value: string };
 
 export type Did = "started" | "messaged" | "done" | "failed" | "notAllowed" | "finished";
 
@@ -170,8 +184,44 @@ export type Question = {
     // Of a file, or of what a Bot is to do. Each line starts with a plus, a minus or a space.
     | { type: "change"; path: string | null; renamed: [string, string] | null; lines: string[] }
     | { type: "plan"; text: string }
-    | { type: "choices"; questions: ChoiceQuestion[] };
+    | { type: "choices"; questions: ChoiceQuestion[] }
+    // Of an MCP server. Without a field, it is only a yes or a no.
+    | { type: "form"; server: string; fields: Field[] }
+    // `opened` is whether the user had the page opened from here.
+    | { type: "link"; server: string; page: Page; opened: boolean };
+  // What the user filled in when the window was last open.
+  filled: Filled | null;
 };
+
+// `value` is there from the start.
+export type Field = {
+  key: string;
+  label: string | null;
+  description: string | null;
+  required: boolean;
+} & (
+  | {
+      type: "text";
+      format: "email" | "uri" | "date" | "dateTime" | null;
+      min: number | null;
+      max: number | null;
+      value: string | null;
+    }
+  | { type: "number"; whole: boolean; min: number | null; max: number | null; value: number | null }
+  | { type: "yesNo"; value: boolean | null }
+  | { type: "one"; options: { value: string; label: string }[]; value: string | null }
+  | {
+      type: "several";
+      options: { value: string; label: string }[];
+      min: number | null;
+      max: number | null;
+      value: string[];
+    }
+);
+
+// `looks` is the host with the letters in it that are not of the alphabet, if there are
+// any. It can look like another site then.
+export type Page = { url: string; host: string; looks: string | null };
 
 // What a worker waits for an answer to, which goes to its conversation. The wish is what it
 // wants, after its title.
@@ -184,7 +234,9 @@ export type Answer =
   | { type: "yes" }
   | { type: "no" }
   // For each of the choices, what was chosen and written.
-  | { type: "chosen"; value: string[][] };
+  | { type: "chosen"; value: string[][] }
+  // For an MCP server, by the keys of the fields.
+  | { type: "filled"; value: Record<string, unknown> };
 
 export type State =
   | { type: "idle" }
@@ -354,6 +406,16 @@ export function outputOfStep(id: string, step: string): Promise<Output | null> {
 // Keeps what the user chose of what the item with this ID asks.
 export function keepChoosing(item: string, asked: Asked): Promise<void> {
   return inTurn("keep_choosing", { item, asked });
+}
+
+// Keeps what the user filled in for an MCP server, for as long as it asks.
+export function keepFilled(id: string, question: string, filled: Filled): Promise<void> {
+  return inTurn("keep_filled", { id, question, filled });
+}
+
+// Opens the page that an MCP server asks for. It fails when no browser opened.
+export function openPageOfQuestion(id: string, question: string): Promise<void> {
+  return inTurn("open_page_of_question", { id, question });
 }
 
 // Stops what the Bot does, and gives back what it did not read.

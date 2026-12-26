@@ -2,6 +2,7 @@
 //! keeps itself. In `bots` of Hako's data folder there is, for each Bot:
 //!
 //! - `<ID>.json`: what is in [`Bot`]
+//! - `<ID>.asked.jsonl`: what became of what MCP servers asked ([`asked`])
 //! - `<ID>/`: the folder it works in, with what the user has it do in `CLAUDE.md`
 //!
 //! It is not in `hako.db`, which never holds what the user typed. No Tauri types.
@@ -16,6 +17,8 @@ use hako_runner::messages::{Choice, Worker};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use unicode_segmentation::UnicodeSegmentation;
+
+use super::asked::{self, Asked};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bot {
@@ -226,9 +229,26 @@ impl Bots {
         self.changes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// What became of what MCP servers asked the Bot with this ID and its workers.
+    pub fn asked(&self, id: &str) -> io::Result<Vec<Asked>> {
+        asked::read(&self.asked_file(id))
+    }
+
+    pub fn keep_asked(&self, id: &str, asked: &[Asked]) -> io::Result<()> {
+        asked::keep(&self.asked_file(id), asked)
+    }
+
+    fn asked_file(&self, id: &str) -> PathBuf {
+        self.folder.join(format!("{id}.asked.jsonl"))
+    }
+
     /// Forgets the Bot with this ID. Its folder stays.
     pub fn remove(&self, id: &str) -> io::Result<()> {
         let _changes = self.changes();
+        match fs::remove_file(self.asked_file(id)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
         fs::remove_file(self.file(id))
     }
 
@@ -308,8 +328,10 @@ mod tests {
 
         let bot = bots.make("Hako", 0, " \n").unwrap();
         assert_eq!(fs::read_dir(bots.folder(&bot.id)).unwrap().count(), 0);
+        fs::write(data.join(format!("bots/{}.asked.jsonl", bot.id)), "").unwrap();
         bots.remove(&bot.id).unwrap();
         assert_eq!(bots.all().unwrap(), Some(vec![]));
+        assert_eq!(fs::read_dir(data.join("bots")).unwrap().count(), 1);
         // It is not there again with what comes late.
         assert!(bots.change(&bot.id, |bot| bot.unread = true).is_err());
         assert_eq!(bots.all().unwrap(), Some(vec![]));

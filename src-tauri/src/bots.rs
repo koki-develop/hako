@@ -5,6 +5,7 @@
 //! They run in an app of their own, Hako Bots, which is a package of its own,
 //! `runner/`.
 
+mod asked;
 pub mod attach;
 pub mod bot;
 mod commands;

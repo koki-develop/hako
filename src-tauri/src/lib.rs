@@ -338,6 +338,10 @@ pub fn run() {
             bots::screen::show_file,
             #[cfg(feature = "bots")]
             bots::screen::open_link,
+            #[cfg(feature = "bots")]
+            bots::screen::open_page_of_question,
+            #[cfg(feature = "bots")]
+            bots::screen::keep_filled,
         ])
         .on_menu_event(menu::on_event)
         .on_page_load(launcher::on_page_load)

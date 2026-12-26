@@ -230,6 +230,9 @@ pub fn end(app: &AppHandle) {
     if let Some(notices) = app.state::<State>().notices.get() {
         notices.end();
     }
+    if let Some(talks) = app.state::<State>().talks.get() {
+        talks.end();
+    }
 }
 
 /// Hako started. The conversations are to last while it does so once a year.
@@ -466,6 +469,39 @@ pub async fn answer_bot(
     answer: Answer,
 ) -> Result<(), String> {
     talks(&app)?.answer(&id, &question, &answer);
+    Ok(())
+}
+
+/// Keeps what the user filled in so far for an MCP server, as long as it asks.
+#[tauri::command]
+pub async fn keep_filled(
+    app: AppHandle,
+    id: String,
+    question: String,
+    filled: serde_json::Value,
+) -> Result<(), String> {
+    talks(&app)?.fill(&id, &question, &filled);
+    Ok(())
+}
+
+/// Opens the page that an MCP server asks the user to open.
+#[tauri::command]
+pub async fn open_page_of_question(
+    app: AppHandle,
+    id: String,
+    question: String,
+) -> Result<(), String> {
+    let talks = talks(&app)?;
+    // It can be over since.
+    let Some(page) = talks.page(&id, &question) else {
+        return Ok(());
+    };
+    // The error has the address in it, which is not for the record.
+    if system::open_address(&page).is_err() {
+        let error = "macOS could not open the page of an MCP server";
+        return Err(record(error.into()));
+    }
+    talks.opened(&id, &question);
     Ok(())
 }
 

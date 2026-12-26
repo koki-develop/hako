@@ -108,7 +108,14 @@ pub fn ask(workers: &[(&str, &Hand, &Talk)], asking: &mut Vec<WorkerAsks>) -> bo
     });
     let mut is_other = asking.len() != count;
     for (id, hand, asks) in now() {
-        if !(asking.iter()).any(|asking| asking.worker == id && asking.question.id == asks.id) {
+        let is_it = |asking: &&mut WorkerAsks| asking.worker == id && asking.question.id == asks.id;
+        if let Some(asking) = asking.iter_mut().find(is_it) {
+            // The user had its page opened.
+            if asking.question != *asks {
+                is_other = true;
+                asking.question = asks.clone();
+            }
+        } else {
             is_other = true;
             let asks = WorkerAsks {
                 worker: id.into(),
@@ -185,7 +192,7 @@ impl Talk {
         let now = is.ran_with.model.clone().map(|model| Now { model, effort });
         let mut talk = Talk {
             unanswered: unanswered.to_vec(),
-            ..Talk::new(is.chosen.clone())
+            ..Talk::new(&id, is.chosen.clone())
         };
         talk.runs = Runs { now, ..talk.runs };
         talk.worker = Some(Hand {
@@ -280,9 +287,9 @@ impl Talk {
     /// Hako Bots tells the Bot of it, and the user gets back what Hako Bots does not have.
     pub fn end(&mut self) -> Vec<Change> {
         self.unanswered = self.unanswered();
-        self.asks.clear();
+        let mut changes = self.take_back(|_| true);
         let (unread, back) = self.waiting.end();
-        let mut changes = self.get_back(back);
+        changes.extend(self.get_back(back));
         for Text { id, parts } in unread {
             changes.extend(self.says(&id, &parts));
         }
@@ -329,6 +336,7 @@ impl Talk {
         if !self.busy {
             conversation.end_all(&self.unanswered);
         }
+        conversation.put_in(&self.asked);
         // Claude Code deletes it after a month.
         if conversation.items(None, 1).is_empty() {
             conversation.tell("prompt", None, &hand.is.prompt);

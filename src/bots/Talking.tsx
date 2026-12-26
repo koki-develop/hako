@@ -34,7 +34,7 @@ type TalkingProps = {
 
 // The conversation with a Bot or a worker, and the box to write to it in.
 export function Talking({ bots, who, talk, asked, box, attaching, isOver }: TalkingProps) {
-  const { came, drafts, choosings, returned } = bots;
+  const { came, drafts, choosings, filled, returned } = bots;
   const { asks, question, isMeant, isRevised, onRevise, onWrite } = asked;
   const [sent, setSent] = useState(0);
   const [height, setHeight] = useState(0);
@@ -73,6 +73,9 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
           if (shown.type !== "choices") return;
           bots.onChoosing(item ?? asked, { questions: shown.questions, choosing });
         }}
+        filled={filled}
+        onFill={bots.onFill}
+        onOpenPage={bots.onOpenPage}
         onRevise={(id, question) => {
           onRevise(question);
           // What is said there gets to the one whose plan it is.

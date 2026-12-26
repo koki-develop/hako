@@ -1,10 +1,13 @@
 //! What the window shows of a conversation with Claude Code: a list of items,
 //! made from the lines of Claude Code. The same items come of the lines it says
 //! while it works and of the ones it keeps, so that a conversation looks the
-//! same after Hako was opened again. Of what Hako does not know, only what Claude
-//! said gets out of here (`unknown.rs`). No Tauri types.
+//! same after Hako was opened again. What became of what an MCP server asked is in
+//! none of these lines, and is put in between them ([`super::asked`]). Of what Hako
+//! does not know, only what Claude said gets out of here (`unknown.rs`). No Tauri
+//! types.
 
 pub mod diff;
+pub mod form;
 mod line;
 pub mod question;
 mod tool;
@@ -20,6 +23,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
+use super::asked::{Asked, OfServer};
 use super::markdown;
 use super::picture::{About, Line as Where, Place};
 use super::said::{self, Image, Part};
@@ -100,6 +104,8 @@ pub enum What {
         /// Whether there are any ([`Conversation::output`]).
         output: bool,
     },
+    /// An MCP server asked the user something, and that is over.
+    Server(OfServer),
     /// Claude Code could not go on, for the reason it gives.
     Trouble(Trouble),
 }
@@ -520,6 +526,40 @@ impl Conversation {
         };
         let output = Some(output).filter(Output::shows);
         self.did(id, at, what, output, changes);
+    }
+
+    /// What an MCP server asked is over.
+    pub fn asked(&mut self, asked: &Asked) -> Vec<Change> {
+        let mut changes = Vec::new();
+        let (id, at) = (asked.id.clone(), Some(asked.at.clone()));
+        let what = What::Server(asked.what.clone());
+        self.did(id, at, what, None, &mut changes);
+        changes
+    }
+
+    /// Puts in what became of what MCP servers asked, the oldest first, as it is not in
+    /// what Claude Code keeps. Each is below what there was then. With nothing before it,
+    /// it is of a part that is gone.
+    pub fn put_in(&mut self, asked: &[Asked]) {
+        for asked in asked {
+            let was = |item: &Item| item.at.as_ref().is_some_and(|at| *at <= asked.at);
+            let Some(last) = self.items.iter().rposition(was) else {
+                continue;
+            };
+            // What the user said while the tool ran is read after it.
+            let is_said = |item: &Item| matches!(item.what, What::Said { .. });
+            let before = self.items[..=last].iter().rposition(|item| !is_said(item));
+            let ran = |item: &Item| matches!(item.what, What::Step { .. } | What::Server(_));
+            let at = before.filter(|at| ran(&self.items[*at])).unwrap_or(last);
+            if self.ids.insert(asked.id.clone()) {
+                let item = Item {
+                    id: asked.id.clone(),
+                    at: Some(asked.at.clone()),
+                    what: What::Server(asked.what.clone()),
+                };
+                self.items.insert(at + 1, item);
+            }
+        }
     }
 
     /// What the Bot had done, or what became of that.
@@ -1559,7 +1599,9 @@ mod tests {
     mod unknown;
     mod workers;
 
+    use super::super::asked::Became;
     use super::super::picture::Pictures;
+    use super::question::Wanted;
     use super::*;
     use crate::testing::Folder;
 
@@ -1576,6 +1618,52 @@ mod tests {
         let files: Vec<_> = names.iter().map(|name| fixture(name)).collect();
         let files: Vec<_> = files.into_iter().map(Some).collect();
         Conversation::kept(&files, false).unwrap()
+    }
+
+    #[test]
+    fn puts_what_a_server_asked_below_what_there_was_then() {
+        let at = |second: u32| format!("2026-12-24T03:07:{second:02}.000Z");
+        let item = |second: u32, what| Item {
+            id: second.to_string(),
+            at: Some(at(second)),
+            what,
+        };
+        let tool = Tool::Other { name: "a".into() };
+        let step = What::Step { tool, end: None };
+        let answer = What::Answer {
+            text: "a".into(),
+            cut: false,
+        };
+        let said = What::Said {
+            parts: vec!["a".into()],
+        };
+        let asked = |second: u32| Asked {
+            of: "a".into(),
+            id: format!("asked {second}"),
+            at: at(second),
+            what: OfServer {
+                server: "a".into(),
+                message: "b".into(),
+                wanted: Wanted::Confirmation,
+                became: Became::Accepted,
+            },
+        };
+        let mut conversation = Conversation {
+            items: vec![
+                item(10, answer.clone()),
+                item(20, step),
+                item(25, said),
+                item(30, answer),
+            ],
+            ..Default::default()
+        };
+        conversation.put_in(&[asked(5), asked(15), asked(26), asked(27), asked(31)]);
+        let ids: Vec<_> = conversation.items.iter().map(|item| &*item.id).collect();
+        // The first was before all that is left of it.
+        let expected = [
+            "10", "asked 15", "20", "asked 26", "asked 27", "25", "30", "asked 31",
+        ];
+        assert_eq!(ids, expected);
     }
 
     /// The conversation, and the items of a page that only followed the changes.
@@ -1647,6 +1735,7 @@ mod tests {
                 }
                 What::Asked { questions, reply } => format!("{questions:?} {reply:?}"),
                 What::Plan { text, reply } => format!("plan {text:?} {reply:?}"),
+                What::Server(of) => format!("{:?}", of.became),
                 What::Worker { worker, did, .. } => format!("w{worker} {did:?}"),
                 What::Bot {
                     name,

@@ -116,6 +116,9 @@ function start() {
       onAnswer={nothing}
       choosings={{}}
       onChoosing={nothing}
+      filled={{}}
+      onFill={nothing}
+      onOpenPage={async () => {}}
       onRevise={nothing}
       onOpenWorker={nothing}
       onSetup={nothing}
