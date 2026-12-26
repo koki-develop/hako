@@ -25,6 +25,11 @@
   /* Many lines as wide as a page: a long line needs more room to find the next one. */
   --lines-many: 1.8;
 
+  /* A button that answers, and a row of a menu. */
+  --control: 32px;
+  /* The least width of a button that answers: 「削除」 alone would be too small to hit. */
+  --answer-width: 80px;
+
   /* The name of what deletes or forces, the line that says what failed, and what a change removed.
      Nothing else is red but the logo and the pictures of the Bots, which have reds of their own. */
   --danger: light-dark(#b8001c, #ff9a92);
@@ -32,6 +37,13 @@
      on which white cannot be read, and it gets darker for the same reason. */
   --danger-fill: light-dark(#b8001c, #cf2f39);
   --danger-fill-lit: light-dark(#9e0018, #b8222c);
+  --danger-fill-pressed: light-dark(#84000f, #9e1822);
+
+  /* A share of the colour of the text, so that a step is as large on any surface.
+     A grey button, under the pointer, and pressed: it answers the press before the act is over. */
+  --fill: color-mix(in srgb, var(--ink, CanvasText) 9%, transparent);
+  --fill-lit: color-mix(in srgb, var(--ink, CanvasText) 15%, transparent);
+  --fill-pressed: color-mix(in srgb, var(--ink, CanvasText) 22%, transparent);
 
   /* For the two below alone. */
   --blue: light-dark(#0a6fe8, #3d9bff);

@@ -48,6 +48,15 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - Two pixels of room around a button show that the ring is no edge of it, on a black button and on a blue switch alike. A field and a row that reach an edge have it inside, where it is not cut off.
 - A box that is the one place to type has none: the caret says it.
 
+## The question before something is lost
+
+- Every window asks it in one way (`question.css`), so that the place to press and what the red button means are learnt once.
+- What is asked and the note under it are one thing, 4px apart. The answer is another, 24px away.
+- The text starts at the left and the answers are at the bottom right, as in every other place where Hako asks: the eye goes down from the question to the act, which is the last thing it meets. Not chosen: all of it centred, with two buttons of half the width. They are easier to hit, but the one that deletes would be as large and as near as the one that does not, and this question alone would be answered in another place.
+- 380px with 24px inside holds 25 letters of 13px in a line, which is the longest note there is.
+- A button is 32px high and 80px wide at least: 「削除」 alone would be too small to hit.
+- The page behind is darker, as it cannot be used until this is answered.
+
 ## Shadow
 
 - A shadow says how near a thing is, and there are three relations: always there with the page passing below, opened by the part that was pressed, and over the whole window. More steps would tell of an order that is not there. [Atlassian](https://atlassian.design/foundations/elevation) ties each step to a kind of surface as well.

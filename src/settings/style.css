@@ -7,6 +7,7 @@
   --selected: -apple-system-selected-content-background;
   --on: AccentColor;
   --quiet: color-mix(in srgb, CanvasText 74%, transparent);
+  --dialog: light-dark(#fff, #2c2c2e);
   --link: light-dark(#0058c4, #8ac4ff);
 }
 
@@ -557,61 +558,6 @@ svg.app-icon rect {
   transform: translateX(12px);
 }
 
-/* Over the whole window, and a little above its middle as a dialog of macOS is. */
-.over {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  padding-bottom: 28px;
-  background: light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 40%));
-}
-
-.question {
-  box-sizing: border-box;
-  min-width: 320px;
-  padding: 20px 18px 16px;
-  border-radius: var(--radius-float);
-  outline: 0;
-  background: light-dark(#fff, #2c2c2e);
-  box-shadow: var(--shadow-dialog);
-  text-align: center;
-  white-space: nowrap;
-}
-
-.question h2 {
-  margin: 0;
-  font-size: var(--text-body);
-  font-weight: 700;
-  line-height: var(--lines-few);
-}
-
-.question p {
-  margin: 4px 0 18px;
-  color: inherit;
-  font-size: var(--text-control);
-  line-height: var(--lines-few);
-}
-
-.answers {
-  display: flex;
-  gap: 8px;
-}
-
-.answers button {
-  flex: 1;
-  height: 30px;
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, CanvasText 9%, transparent);
-}
-
-.answers .danger {
-  background: var(--danger-fill);
-  color: #fff;
-  font-weight: 700;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .knob {
     transition: none;
@@ -627,7 +573,6 @@ svg.app-icon rect {
   .group,
   .hotkey,
   .select select,
-  .answers button,
   .push,
   .replace,
   .search,
