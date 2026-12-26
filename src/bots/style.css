@@ -1184,10 +1184,10 @@ button.line {
 }
 
 /* It has more lines. The sign is that of a line that is cut, and is cut away with it, so there is
-   one at most. It is not copied, and VoiceOver says it in words. */
+   one at most. It is not copied, and VoiceOver says it in words, which more can follow. */
 code[data-goes-on]::after {
   content: "…";
-  content: "…" / "、続きがあります";
+  content: "…" / "（続きあり）";
 }
 
 .did > code:first-child {

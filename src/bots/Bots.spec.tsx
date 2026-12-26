@@ -1026,6 +1026,18 @@ test("opens what was done, and what came out of it", async () => {
   await settle();
   expect(said()[4]).toBe("ls lspwd出力はありません");
 
+  outputs.several = { type: "text", value: "a.md\n" };
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(236);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(400);
+  const several = step("several", { type: "run", command: "cd /a\nls" });
+  await changes({ type: "add", value: { item: several, before: null } });
+  fireEvent.click(screen.getByRole("button", { name: /^cd/ }));
+  await settle();
+  expect(said()[5]).toBe("cd /a cd /alsa.md");
+  // It fades out below, where there is more of it.
+  const whole = screen.getAllByRole("region", { name: "コマンド" }).pop()!;
+  expect(whole.dataset).toMatchObject({ from: "start", more: "true" });
+
   // Nothing came out that Hako could ask for.
   const asked = calls.length;
   fireEvent.click(screen.getByRole("button", { name: /^sleep 9/ }));
