@@ -58,8 +58,10 @@ pub enum End {
     Replaced,
     /// An app put it there for a moment, for itself.
     ForAMoment,
-    /// It is nothing Hako keeps, or Hako may not keep anything.
+    /// It is nothing Hako keeps.
     NotKept,
+    /// The user does not let Hako control the apps, so it keeps nothing.
+    NotAllowed,
     /// What an app gave as an image is none macOS can read.
     NoImage,
     /// macOS cannot tell where a file that was copied is.
