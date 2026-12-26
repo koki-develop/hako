@@ -4,9 +4,10 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::diff::whole;
+use super::form::{self, Asked, Field, Wants};
 use super::line::Text;
 use super::tool::{PLAN, QUESTION};
 use crate::bots::{bot, words};
@@ -26,9 +27,9 @@ pub struct Question {
     pub description: Option<String>,
     /// All that the user says yes or no to.
     pub shown: Shown,
-    /// What Claude Code wants back with a yes.
+    /// What Claude Code wants back with a yes to a tool.
     #[serde(skip)]
-    input: Box<RawValue>,
+    input: Option<Box<RawValue>>,
 }
 
 impl PartialEq for Question {
@@ -54,6 +55,21 @@ pub enum About {
     Use(String),
     /// To know this, and maybe more.
     Ask(String),
+    /// An MCP server asks this while a tool of it runs, and wants something for it.
+    OfServer {
+        server: String,
+        message: String,
+        wants: Wanted,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wanted {
+    Answer,
+    /// Only a yes or a no.
+    Confirmation,
+    /// To have a page opened.
+    Visit,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -76,6 +92,16 @@ pub enum Shown {
     },
     Choices {
         questions: Vec<Choice>,
+    },
+    /// What an MCP server wants to know. With no fields, only whether it may go on.
+    Form {
+        server: String,
+        fields: Vec<Field>,
+    },
+    /// The page that an MCP server wants the user to open.
+    Link {
+        server: String,
+        url: String,
     },
 }
 
@@ -103,7 +129,10 @@ pub enum Answer {
     Yes,
     /// For each of the choices, what was chosen and written.
     Chosen(Vec<Vec<String>>),
-    /// Claude stops, and waits for what the user says next.
+    /// The value of each field, by its key, for the ones that have one.
+    Filled(Map<String, Value>),
+    /// Claude stops, and waits for what the user says next. To an MCP server it is only a
+    /// no: the server and Claude decide how to go on.
     No,
     /// The user says something in the place of an answer, which comes after it.
     Reply,
@@ -152,8 +181,13 @@ impl Question {
             ("can_use_tool", Some(tool), Some(input)) => {
                 Ok(Question::new(id, item, tool, input, bot))
             }
-            // A form of an MCP server.
-            ("elicitation", ..) => Err(response(&id, json!({ "action": "cancel" }))),
+            ("elicitation", ..) => match form::read(line) {
+                Ok(asked) => Ok(Question::of_server(id, asked)),
+                Err(what) => {
+                    log::info!("cannot show what an MCP server asks, for {what}");
+                    Err(response(&id, json!({ "action": "cancel" })))
+                }
+            },
             _ => Err(json!({
                 "type": "control_response",
                 "response": {
@@ -213,12 +247,60 @@ impl Question {
             about,
             description: description.filter(|text| !text.is_empty()),
             shown,
-            input,
+            input: Some(input),
+        }
+    }
+
+    fn of_server(id: String, asked: Asked) -> Question {
+        let Asked {
+            server,
+            message,
+            wants,
+        } = asked;
+        let wanted = match &wants {
+            Wants::Form(fields) if fields.is_empty() => Wanted::Confirmation,
+            Wants::Form(_) => Wanted::Answer,
+            Wants::Link(_) => Wanted::Visit,
+        };
+        let about = About::OfServer {
+            server: server.clone(),
+            message,
+            wants: wanted,
+        };
+        Question {
+            id,
+            // It does not say which tool.
+            item: None,
+            sentence: words::sentence(&about),
+            about,
+            description: None,
+            shown: match wants {
+                Wants::Form(fields) => Shown::Form { server, fields },
+                Wants::Link(url) => Shown::Link { server, url },
+            },
+            input: None,
+        }
+    }
+
+    /// Whether Claude stops at this answer.
+    pub fn is_stopped_by(&self, answer: &Answer) -> bool {
+        *answer == Answer::No && self.input.is_some()
+    }
+
+    /// The line for when the user stops all of it.
+    pub fn stop(&self) -> String {
+        match self.input {
+            Some(_) => self.answer(&Answer::No),
+            // Nobody said no to the server.
+            None => self.answer(&Answer::Reply),
         }
     }
 
     /// The line that gives Claude Code this answer.
     pub fn answer(&self, answer: &Answer) -> String {
+        let Some(input) = &self.input else {
+            return response(&self.id, self.to_server(answer));
+        };
         match answer {
             Answer::Chosen(chosen) => self.choose(chosen, json!({})),
             Answer::Reply if let Shown::Choices { questions } = &self.shown => {
@@ -232,8 +314,9 @@ impl Question {
             Answer::Yes => format!(
                 r#"{{"type":"control_response","response":{{"subtype":"success","request_id":{},"response":{{"behavior":"allow","updatedInput":{}}}}}}}"#,
                 json!(self.id),
-                self.input
+                input
             ),
+            Answer::Filled(_) => refusal(&self.id),
             // Claude Code has words of its own for Claude, and these are not used.
             Answer::No => response(
                 &self.id,
@@ -247,9 +330,20 @@ impl Question {
         }
     }
 
+    /// What an MCP server gets. A no is an answer, and it may do without; a cancel is none.
+    fn to_server(&self, answer: &Answer) -> Value {
+        match (answer, &self.shown) {
+            (Answer::Yes, Shown::Link { .. }) => json!({ "action": "accept" }),
+            (Answer::Yes, _) => json!({ "action": "accept", "content": {} }),
+            (Answer::Filled(content), _) => json!({ "action": "accept", "content": content }),
+            (Answer::No, _) => json!({ "action": "decline" }),
+            (Answer::Reply | Answer::Chosen(_), _) => json!({ "action": "cancel" }),
+        }
+    }
+
     /// The line that says what was chosen for each question, and more about them.
     fn choose(&self, chosen: &[Vec<String>], annotations: Value) -> String {
-        let Shown::Choices { questions } = &self.shown else {
+        let (Shown::Choices { questions }, Some(input)) = (&self.shown, &self.input) else {
             return refusal(&self.id);
         };
         let answers = questions.iter().zip(chosen).map(|(choice, chosen)| {
@@ -260,7 +354,7 @@ impl Question {
             };
             (choice.question.0.clone(), answer)
         });
-        let mut input: Value = serde_json::from_str(self.input.get()).unwrap_or_default();
+        let mut input: Value = serde_json::from_str(input.get()).unwrap_or_default();
         input["answers"] = answers.collect();
         input["annotations"] = annotations;
         allowed(&self.id, &input)
@@ -515,6 +609,57 @@ mod tests {
             given["updatedInput"]["annotations"]["b?"]["unanswered"],
             "replied_in_chat"
         );
+    }
+
+    #[test]
+    fn hands_a_server_what_the_user_does() {
+        let of = |more: &str| {
+            read(&format!(
+                r#"{{"type":"control_request","request_id":"1","request":{{"subtype":"elicitation","mcp_server_name":"deploy","message":"始めますか？",{more}}}}}"#
+            ))
+            .unwrap()
+        };
+        let form = of(
+            r#""mode":"form","requested_schema":{"properties":{"a":{"type":"integer"}}},"property_order":["a"]"#,
+        );
+        let confirm =
+            of(r#""mode":"form","requested_schema":{"properties":{}},"property_order":[]"#);
+        let link = of(r#""mode":"url","url":"https://a.b""#);
+        assert_eq!(form.sentence, "始めますか？");
+        assert_eq!(
+            serde_json::to_value(&link.shown).unwrap(),
+            json!({ "type": "link", "server": "deploy", "url": "https://a.b" })
+        );
+
+        let filled = r#"{"type":"filled","value":{"a":2}}"#;
+        let filled: Answer = serde_json::from_str(filled).unwrap();
+        let accept = json!({ "action": "accept" });
+        for (question, answer, expected) in [
+            (
+                &form,
+                &filled,
+                json!({ "action": "accept", "content": { "a": 2 } }),
+            ),
+            (&form, &Answer::No, json!({ "action": "decline" })),
+            (&form, &Answer::Reply, json!({ "action": "cancel" })),
+            (
+                &confirm,
+                &Answer::Yes,
+                json!({ "action": "accept", "content": {} }),
+            ),
+            (&link, &Answer::Yes, accept),
+        ] {
+            let line = json(&question.answer(answer));
+            assert_eq!(line["response"]["response"], expected);
+            assert!(!question.is_stopped_by(answer));
+        }
+        assert_eq!(
+            json(&form.stop())["response"]["response"]["action"],
+            "cancel"
+        );
+        let run = asks("Bash", r#"{"command":"ls"}"#).unwrap();
+        assert!(run.is_stopped_by(&Answer::No));
+        assert_eq!(run.stop(), run.answer(&Answer::No));
     }
 
     #[test]

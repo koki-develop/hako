@@ -926,7 +926,7 @@ impl Talks {
                 }
                 // Before it stops, as a command would not count as refused after that.
                 for question in mem::take(&mut talk.asks) {
-                    let line = question.answer(&Answer::No);
+                    let line = question.stop();
                     ask(Ask::Send { line });
                 }
                 let (line, back) = talk.waiting.stop(asked);
@@ -1000,9 +1000,10 @@ impl Talks {
     pub fn answer(&self, id: &str, question: &str, answer: &Answer) {
         self.act(id, |talk, ask| {
             if let Some(at) = talk.asks.iter().position(|asks| asks.id == question) {
-                let line = talk.asks.remove(at).answer(answer);
+                let asked = talk.asks.remove(at);
+                let line = asked.answer(answer);
                 ask(Ask::Send { line });
-                talk.stopped |= *answer == Answer::No;
+                talk.stopped |= asked.is_stopped_by(answer);
             }
             Vec::new()
         });
@@ -4173,6 +4174,47 @@ mod tests {
             assert!(line.contains(expected), "{line}");
         }
         assert_eq!(hako.talks.rows().unwrap()[0].says, "");
+    }
+
+    #[test]
+    fn hands_what_an_mcp_server_asks_to_the_user_and_the_answer_back() {
+        let hako = ready(&[]);
+        hako.open();
+        hako.start();
+        let hear = hako.hears.recv().unwrap();
+        hako.state(&hear, "running", "a");
+        let asks = |id: &str| {
+            hako.line(
+                &hear,
+                &format!(r#"{{"type":"control_request","request_id":"{id}","request":{{"subtype":"elicitation","mcp_server_name":"deploy","message":"どの環境？","mode":"form","requested_schema":{{"properties":{{"env":{{"type":"string"}}}}}},"property_order":["env"]}}}}"#),
+            );
+        };
+        let answered = |expected: &str| {
+            let Ask::Send { line } = hako.asked() else {
+                panic!();
+            };
+            assert!(line.contains(expected), "{line}");
+        };
+        let stopped = || hako.talks.lock().talks[&hako.bot.id].stopped;
+        let row = || hako.talks.rows().unwrap().remove(0);
+
+        asks("1");
+        assert_eq!((row().at_work, row().says.as_str()), (false, "どの環境？"));
+        // Claude goes on with a no of the user, and so does the Bot.
+        hako.talks.answer(&hako.bot.id, "1", &Answer::No);
+        answered("decline");
+        assert!(row().at_work && !stopped());
+
+        asks("2");
+        assert!(hako.reply("やめて"));
+        assert_eq!(hako.sent().1, "やめて");
+        answered("cancel");
+
+        asks("3");
+        hako.talks.stop(&hako.bot.id).unwrap();
+        answered("cancel");
+        answered("interrupt");
+        assert!(stopped());
     }
 
     #[test]

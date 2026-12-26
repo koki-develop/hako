@@ -5,6 +5,7 @@
 //! or does not show gets out of here. No Tauri types.
 
 pub mod diff;
+pub mod form;
 mod line;
 pub mod question;
 mod tool;

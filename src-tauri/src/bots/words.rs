@@ -1,6 +1,6 @@
 //! What a Bot asks before it goes on, in words. No Tauri types.
 
-use super::conversation::question::About;
+use super::conversation::question::{About, Wanted};
 
 pub fn sentence(about: &About) -> String {
     match about {
@@ -11,7 +11,10 @@ pub fn sentence(about: &About) -> String {
         About::ChangeBot(name) => format!("Bot「{name}」の更新を許可しますか？"),
         About::RenameBot(name) => format!("Bot「{name}」の名前の変更を許可しますか？"),
         About::Use(tool) => format!("{}の使用を許可しますか？", named(tool)),
-        About::Ask(question) => question.clone(),
+        About::Ask(question)
+        | About::OfServer {
+            message: question, ..
+        } => question.clone(),
     }
 }
 
@@ -26,6 +29,14 @@ pub fn wish(about: &About) -> String {
         About::RenameBot(_) => "Bot の名前の変更の許可".into(),
         About::Use(tool) => format!("{}の使用の許可", named(tool)),
         About::Ask(_) => "質問への回答".into(),
+        About::OfServer { server, wants, .. } => {
+            let what = match wants {
+                Wanted::Answer => "質問への回答",
+                Wanted::Confirmation => "確認への回答",
+                Wanted::Visit => "リンクの確認",
+            };
+            format!(" MCP サーバー「{server}」からの{what}")
+        }
     };
     format!("のワーカーが{what}を求めています")
 }
@@ -80,6 +91,14 @@ mod tests {
                 "のワーカーがファイルの編集の許可を求めています",
             ),
             (About::Plan, "のワーカーが計画の確認を求めています"),
+            (
+                About::OfServer {
+                    server: "deploy".into(),
+                    message: "どれ？".into(),
+                    wants: Wanted::Answer,
+                },
+                "のワーカーが MCP サーバー「deploy」からの質問への回答を求めています",
+            ),
             (
                 About::Use("WebFetch".into()),
                 "のワーカーがWebFetch の使用の許可を求めています",

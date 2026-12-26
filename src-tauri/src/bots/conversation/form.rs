@@ -1,0 +1,412 @@
+//! What an MCP server asks the user while one of its tools runs, which MCP calls an
+//! elicitation: values for a form, or to open a page. Only what is asked is read here. The
+//! page checks what the user fills in, as Claude Code hands it on unchecked.
+//! <https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation>
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::line::Text;
+
+#[derive(Debug, PartialEq)]
+pub struct Asked {
+    pub server: String,
+    pub message: String,
+    pub wants: Wants,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Wants {
+    /// With no fields, only a yes or a no.
+    Form(Vec<Field>),
+    /// To have the user open this page. It is of the server, and can be any text.
+    Link(String),
+}
+
+/// A value that the server wants.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Field {
+    /// What the server calls it.
+    pub key: String,
+    pub label: Option<String>,
+    pub description: Option<String>,
+    pub required: bool,
+    #[serde(flatten)]
+    pub takes: Takes,
+}
+
+/// What can be filled in. `value` is there from the start.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Takes {
+    /// As many characters as this. Those are counted as in Unicode.
+    Text {
+        format: Option<Format>,
+        min: Option<u64>,
+        max: Option<u64>,
+        value: Option<String>,
+    },
+    Number {
+        whole: bool,
+        min: Option<f64>,
+        max: Option<f64>,
+        value: Option<f64>,
+    },
+    YesNo {
+        value: Option<bool>,
+    },
+    One {
+        options: Vec<Pick>,
+        value: Option<String>,
+    },
+    /// As many of them as this.
+    Several {
+        options: Vec<Pick>,
+        min: Option<u64>,
+        max: Option<u64>,
+        value: Vec<String>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Format {
+    Email,
+    Uri,
+    Date,
+    DateTime,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Pick {
+    pub value: String,
+    pub label: String,
+}
+
+#[derive(Deserialize)]
+struct Line {
+    request: Request,
+}
+
+#[derive(Deserialize)]
+struct Request {
+    mcp_server_name: Text,
+    message: Text,
+    mode: String,
+    url: Option<String>,
+    requested_schema: Option<Schema>,
+    /// The names of the fields as the server has them, which JSON does not keep.
+    #[serde(default)]
+    property_order: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Schema {
+    properties: HashMap<String, Property>,
+    #[serde(default)]
+    required: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Property {
+    r#type: String,
+    title: Option<Text>,
+    description: Option<Text>,
+    default: Option<serde_json::Value>,
+    format: Option<String>,
+    min_length: Option<u64>,
+    max_length: Option<u64>,
+    minimum: Option<f64>,
+    maximum: Option<f64>,
+    min_items: Option<u64>,
+    max_items: Option<u64>,
+    items: Option<Items>,
+    #[serde(flatten)]
+    options: Options,
+}
+
+#[derive(Deserialize)]
+struct Items {
+    #[serde(flatten)]
+    options: Options,
+}
+
+/// The three ways there are to name the options.
+#[derive(Deserialize)]
+struct Options {
+    r#enum: Option<Vec<String>>,
+    #[serde(rename = "enumNames")]
+    names: Option<Vec<String>>,
+    #[serde(rename = "oneOf", alias = "anyOf")]
+    titled: Option<Vec<Titled>>,
+}
+
+#[derive(Deserialize)]
+struct Titled {
+    r#const: String,
+    title: Option<String>,
+}
+
+/// Reads the `elicitation` in this line, or says what about it Hako does not know. That
+/// has no word of the server in it, as it goes in the record.
+pub fn read(line: &str) -> Result<Asked, &'static str> {
+    let Line { request } = serde_json::from_str(line).map_err(|_| "its shape")?;
+    let wants = match (request.mode.as_str(), request.url, request.requested_schema) {
+        ("url", Some(url), _) => Wants::Link(url),
+        ("form", _, Some(schema)) => Wants::Form(fields(schema, request.property_order)?),
+        _ => return Err("its mode"),
+    };
+    Ok(Asked {
+        server: request.mcp_server_name.0,
+        message: request.message.0,
+        wants,
+    })
+}
+
+fn fields(schema: Schema, order: Vec<String>) -> Result<Vec<Field>, &'static str> {
+    let Schema {
+        mut properties,
+        required,
+    } = schema;
+    let mut fields = Vec::new();
+    for key in order {
+        let property = properties.remove(&key).ok_or("its order")?;
+        let some = |text: Option<Text>| text.map(|text| text.0).filter(|text| !text.is_empty());
+        fields.push(Field {
+            required: required.contains(&key),
+            label: some(property.title.clone()),
+            description: some(property.description.clone()),
+            takes: takes(property)?,
+            key,
+        });
+    }
+    if properties.is_empty() {
+        Ok(fields)
+    } else {
+        Err("its order")
+    }
+}
+
+fn takes(property: Property) -> Result<Takes, &'static str> {
+    let Property {
+        default, options, ..
+    } = property;
+    let text = default.as_ref().and_then(|value| value.as_str());
+    Ok(match property.r#type.as_str() {
+        "string" => match options.all() {
+            Some(options) => Takes::One {
+                value: text.filter(|text| has(&options, text)).map(String::from),
+                options,
+            },
+            None => Takes::Text {
+                format: property.format.as_deref().and_then(format),
+                min: property.min_length,
+                max: property.max_length,
+                value: text.map(String::from),
+            },
+        },
+        kind @ ("number" | "integer") => Takes::Number {
+            whole: kind == "integer",
+            min: property.minimum,
+            max: property.maximum,
+            value: default.and_then(|value| value.as_f64()),
+        },
+        "boolean" => Takes::YesNo {
+            value: default.and_then(|value| value.as_bool()),
+        },
+        "array" => {
+            let options = property.items.and_then(|items| items.options.all());
+            let options = options.ok_or("a list without options")?;
+            let chosen = default.as_ref().and_then(|value| value.as_array());
+            let chosen = chosen.into_iter().flatten().filter_map(|one| one.as_str());
+            Takes::Several {
+                value: chosen
+                    .filter(|one| has(&options, one))
+                    .map(String::from)
+                    .collect(),
+                options,
+                min: property.min_items,
+                max: property.max_items,
+            }
+        }
+        _ => return Err("the type of a field"),
+    })
+}
+
+/// None is one that nothing is known of, and then any text goes.
+fn format(name: &str) -> Option<Format> {
+    Some(match name {
+        "email" => Format::Email,
+        "uri" => Format::Uri,
+        "date" => Format::Date,
+        "date-time" => Format::DateTime,
+        _ => return None,
+    })
+}
+
+fn has(options: &[Pick], value: &str) -> bool {
+    options.iter().any(|option| option.value == value)
+}
+
+impl Options {
+    fn all(self) -> Option<Vec<Pick>> {
+        if let Some(titled) = self.titled {
+            let option = |Titled { r#const, title }: Titled| Pick {
+                label: title.unwrap_or_else(|| r#const.clone()),
+                value: r#const,
+            };
+            return Some(titled.into_iter().map(option).collect());
+        }
+        let mut names = self.names.unwrap_or_default().into_iter();
+        let options = self.r#enum?.into_iter().map(|value| Pick {
+            label: names.next().unwrap_or_else(|| value.clone()),
+            value,
+        });
+        Some(options.collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    /// The parts of the lines are as Claude Code 2.1.356 wrote them.
+    fn asks(mode: &str, more: &str) -> Result<Asked, &'static str> {
+        read(&format!(
+            r#"{{"type":"control_request","request_id":"1","request":{{"subtype":"elicitation","mcp_server_name":"deploy","message":"どれ？","mode":"{mode}",{more}}}}}"#
+        ))
+    }
+
+    fn takes(property: &str) -> Value {
+        let form = format!(
+            r#""requested_schema":{{"type":"object","properties":{{"a":{property}}}}},"property_order":["a"]"#
+        );
+        let Wants::Form(fields) = asks("form", &form).unwrap().wants else {
+            panic!();
+        };
+        serde_json::to_value(&fields[0].takes).unwrap()
+    }
+
+    #[test]
+    fn reads_the_fields_in_the_order_of_the_server() {
+        let form = r#""requested_schema":{"type":"object","properties":{"b":{"type":"string","title":"環境","description":"デプロイ先"},"a":{"type":"boolean"}},"required":["b"]},"property_order":["b","a"]"#;
+        let asked = asks("form", form).unwrap();
+        assert_eq!((&*asked.server, &*asked.message), ("deploy", "どれ？"));
+        let Wants::Form(fields) = asked.wants else {
+            panic!();
+        };
+        assert_eq!(
+            serde_json::to_value(fields).unwrap(),
+            json!([
+                {
+                    "key": "b", "label": "環境", "description": "デプロイ先", "required": true,
+                    "type": "text", "format": null, "min": null, "max": null, "value": null,
+                },
+                {
+                    "key": "a", "label": null, "description": null, "required": false,
+                    "type": "yesNo", "value": null,
+                },
+            ])
+        );
+        let empty = r#""requested_schema":{"type":"object","properties":{}},"property_order":[]"#;
+        assert_eq!(asks("form", empty).unwrap().wants, Wants::Form(Vec::new()));
+    }
+
+    #[test]
+    fn reads_what_each_field_takes() {
+        let options = json!([{ "value": "r", "label": "赤" }, { "value": "g", "label": "緑" }]);
+        for (property, expected) in [
+            (
+                r#"{"type":"string","minLength":3,"maxLength":5,"default":"abc"}"#,
+                json!({ "type": "text", "format": null, "min": 3, "max": 5, "value": "abc" }),
+            ),
+            (
+                r#"{"type":"string","format":"date-time"}"#,
+                json!({ "type": "text", "format": "dateTime", "min": null, "max": null, "value": null }),
+            ),
+            (
+                r#"{"type":"number","minimum":0.5,"maximum":10,"default":1.5}"#,
+                json!({ "type": "number", "whole": false, "min": 0.5, "max": 10.0, "value": 1.5 }),
+            ),
+            (
+                r#"{"type":"integer","minimum":1}"#,
+                json!({ "type": "number", "whole": true, "min": 1.0, "max": null, "value": null }),
+            ),
+            (
+                r#"{"type":"boolean","default":true}"#,
+                json!({ "type": "yesNo", "value": true }),
+            ),
+            (
+                r#"{"type":"string","enum":["r","g"],"enumNames":["赤","緑"]}"#,
+                json!({ "type": "one", "options": options, "value": null }),
+            ),
+            (
+                r#"{"type":"string","oneOf":[{"const":"r","title":"赤"},{"const":"g","title":"緑"}],"default":"g"}"#,
+                json!({ "type": "one", "options": options, "value": "g" }),
+            ),
+            (
+                r#"{"type":"array","minItems":1,"maxItems":2,"items":{"anyOf":[{"const":"r","title":"赤"},{"const":"g","title":"緑"}]},"default":["g"]}"#,
+                json!({ "type": "several", "options": options, "min": 1, "max": 2, "value": ["g"] }),
+            ),
+            // The default is none of the options.
+            (
+                r#"{"type":"array","items":{"type":"string","enum":["r"]},"default":["g"]}"#,
+                json!({
+                    "type": "several", "options": [{ "value": "r", "label": "r" }],
+                    "min": null, "max": null, "value": [],
+                }),
+            ),
+        ] {
+            assert_eq!(takes(property), expected, "{property}");
+        }
+    }
+
+    #[test]
+    fn reads_the_address_as_it_came() {
+        let asked = asks(
+            "url",
+            r#""url":"https://example.com/a?b=c","elicitation_id":"e1""#,
+        );
+        let expected = Wants::Link("https://example.com/a?b=c".into());
+        assert_eq!(asked.unwrap().wants, expected);
+    }
+
+    #[test]
+    fn says_what_it_does_not_know_and_nothing_of_the_server() {
+        let form = |properties: &str, order: &str| {
+            format!(
+                r#""requested_schema":{{"type":"object","properties":{properties}}},"property_order":{order}"#
+            )
+        };
+        for (mode, more, expected) in [
+            ("voice", r#""url":"a""#, "its mode"),
+            ("url", r#""a":1"#, "its mode"),
+            ("form", r#""requested_schema":[]"#, "its shape"),
+            (
+                "form",
+                &form(r#"{"a":{"type":"object"}}"#, r#"["a"]"#),
+                "the type of a field",
+            ),
+            (
+                "form",
+                &form(
+                    r#"{"a":{"type":"array","items":{"type":"string"}}}"#,
+                    r#"["a"]"#,
+                ),
+                "a list without options",
+            ),
+            (
+                "form",
+                &form(r#"{"a":{"type":"string"}}"#, "[]"),
+                "its order",
+            ),
+        ] {
+            assert_eq!(asks(mode, more), Err(expected), "{more}");
+        }
+    }
+}
