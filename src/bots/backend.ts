@@ -107,6 +107,8 @@ export type What =
       reply: { type: "answers"; value: string[][] } | { type: "skipped" } | null;
     }
   | { type: "plan"; text: string; reply: "approved" | "replied" | "stopped" | "failed" | null }
+  // In a form that Hako does not know. What it is comes when it is opened.
+  | { type: "unknown" }
   | { type: "printed"; text: string }
   // Claude knows a summary of what is above it. `took` is in milliseconds.
   | { type: "compacted"; took: number | null }

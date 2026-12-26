@@ -1762,7 +1762,7 @@ impl Talks {
                     }
                     Some(Says::Background(runs)) => talk.background = runs,
                     // It goes on, also for something else than what it broke off at.
-                    Some(Says::Writes(_) | Says::Wrote(_)) => talk.failure = None,
+                    Some(Says::Writes(_) | Says::Wrote(..)) => talk.failure = None,
                     Some(Says::Began(said)) => {
                         talk.stopped = false;
                         talk.is_signed_in = false;

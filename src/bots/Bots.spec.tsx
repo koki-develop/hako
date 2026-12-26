@@ -1003,7 +1003,7 @@ test("opens what was done, and what came out of it", async () => {
     "cargo test 失敗しました",
     "sleep 9 停止しました",
   ]);
-  expect(screen.queryByRole("button", { name: /a\.md|sleep/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /a\.md/ })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: /^tray\.rsを編集しました/ }));
   scrollIntoView.mockClear();
@@ -1023,7 +1023,27 @@ test("opens what was done, and what came out of it", async () => {
   await changes({ type: "add", value: { item: long, before: null } });
   fireEvent.click(screen.getByRole("button", { name: /^ls/ }));
   await settle();
-  expect(said()[4]).toBe("ls ls\npwd出力はありません");
+  expect(said()[4]).toBe("ls lspwd出力はありません");
+
+  outputs.several = { type: "text", value: "a.md\n" };
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(236);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(400);
+  const several = step("several", { type: "run", command: "cd /a\nls" });
+  await changes({ type: "add", value: { item: several, before: null } });
+  fireEvent.click(screen.getByRole("button", { name: /^cd/ }));
+  await settle();
+  expect(said()[5]).toBe("cd /a cd /alsa.md");
+  // It fades out below, where there is more of it.
+  const whole = screen.getAllByRole("region", { name: "コマンド" }).pop()!;
+  expect(whole.dataset).toMatchObject({ from: "start", more: "true" });
+
+  // Nothing came out that Hako could ask for.
+  const asked = calls.length;
+  fireEvent.click(screen.getByRole("button", { name: /^sleep 9/ }));
+  expect(said()[3]).toBe("sleep 9 停止しました sleep 9");
+  expect(calls).toHaveLength(asked);
+  fireEvent.click(screen.getByRole("button", { name: /^sleep 9/ }));
+  expect(said()[3]).toBe("sleep 9 停止しました");
 });
 
 test("leaves what is open as it is while more ends", async () => {
@@ -1262,6 +1282,19 @@ test("says that the conversation is made shorter, and has the summary then", asy
   expect(screen.getByText("やること").tagName).toBe("STRONG");
   fireEvent.click(line);
   expect(screen.queryByText("やること")).toBeNull();
+});
+
+test("opens an answer in a form that it does not know", async () => {
+  outputs.chart = { type: "text", value: '{\n  "type": "chart"\n}' };
+  kept.a = [{ id: "chart", at: null, what: { type: "unknown" } }];
+  await start();
+  const line = pressed("Hako が対応していない形式の返答です");
+  expect(screen.getAllByRole("status")[0].textContent).toBe(line.textContent);
+  fireEvent.click(line);
+  await settle();
+  expect(document.querySelector("pre")!.textContent).toBe(outputs.chart.value);
+  fireEvent.click(line);
+  expect(document.querySelector("pre")).toBeNull();
 });
 
 test("says why the conversation is not shorter, and that it was cleared", async () => {

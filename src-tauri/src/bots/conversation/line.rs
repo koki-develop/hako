@@ -14,7 +14,7 @@ use serde::de::{DeserializeOwned, IgnoredAny, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::RawValue;
 
-type Raw = Option<Box<RawValue>>;
+pub type Raw = Option<Box<RawValue>>;
 
 #[derive(Debug, Deserialize)]
 pub struct Kind {
@@ -178,7 +178,30 @@ pub struct Origin {
 #[derive(Debug, Deserialize)]
 pub struct Message {
     pub model: Option<String>,
-    pub content: Content,
+    content: Box<RawValue>,
+}
+
+impl Message {
+    pub fn content(&self) -> serde_json::Result<Content> {
+        serde_json::from_str(self.content.get())
+    }
+
+    /// What makes up an answer, each to be read once it is known what it is: what Hako does
+    /// not show can have any form.
+    pub fn parts(&self) -> serde_json::Result<Vec<Box<RawValue>>> {
+        serde_json::from_str(self.content.get())
+    }
+}
+
+/// What is still known of an answer that cannot be read.
+#[derive(Debug, Deserialize)]
+pub struct Unreadable {
+    pub uuid: Option<String>,
+    pub timestamp: Option<String>,
+    #[serde(rename = "isSidechain", default)]
+    pub sidechain: bool,
+    pub parent_tool_use_id: Option<String>,
+    pub message: Raw,
 }
 
 /// What was said while Claude was in the middle of an answer, as it is kept.

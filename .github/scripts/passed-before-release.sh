@@ -6,11 +6,12 @@
 #
 # - The release changes the version and the changelog alone, as release-please
 #   does. Someone can have added a commit to its pull request.
-# - The last run of daily.yml passed, whatever commit it was on. What it looks for
-#   shows only now and then, and a later commit does not make that go away.
 # - The commit before the release passed in its pull request
 #   (passed-in-pull-request.sh). When it changes only documents that no job on
 #   macOS reads (documents.sh), it is the last one before it that changes more.
+#
+# A failed run of daily.yml does not hold up a release: what it finds shows only
+# now and then, and running everything once more is no answer to it.
 #
 # Anything else, such as GitHub giving no answer, makes it fail, and everything
 # runs.
@@ -22,7 +23,6 @@ set -Eeuo pipefail
 
 commit="$1"
 scripts="$(dirname "$0")"
-repo="repos/$GITHUB_REPOSITORY"
 # shellcheck source=.github/scripts/documents.sh
 source "$scripts/documents.sh"
 
@@ -48,21 +48,6 @@ same_but() {
 }
 same_but .version package.json
 same_but '.["."]' .release-please-manifest.json
-
-# From the newest on, up to the first that is over. Those of its earlier attempts
-# count too, and so does what failed in one that is still going.
-runs="$(gh api -X GET "$repo/actions/workflows/daily.yml/runs" -f branch=main -F per_page=10 \
-  --jq '.workflow_runs[] | [.id, .conclusion // "none", .html_url] | @tsv')"
-morning=""
-while IFS=$'\t' read -r run conclusion url; do
-  if [[ -z "$run" ]]; then continue; fi
-  jobs="$(gh api --paginate "$repo/actions/runs/$run/jobs?filter=all&per_page=100" --jq '.jobs[] | .conclusion // "none"')"
-  if [[ "$conclusion" != @(success|none) ]] || grep -qxE "failure|cancelled" <<<"$jobs"; then
-    run_everything "the checks of the morning failed on main, in $url"
-  fi
-  if [[ "$conclusion" == success ]]; then morning=passed && break; fi
-done <<<"$runs"
-[[ -n "$morning" ]] || run_everything "the checks of the morning have not passed on main"
 
 code="$before"
 while git diff --quiet "$code^" "$code" -- . "${without_documents[@]}"; do code="$(git rev-parse "$code^")"; done

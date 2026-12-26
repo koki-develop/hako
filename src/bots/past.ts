@@ -3,7 +3,7 @@
 
 import { decided } from "./asks";
 import type { End, Hunk, Item, OfBot, Output, Tool, What } from "./backend";
-import { fileName, siteOf, time } from "./work";
+import { type Code, fileName, firstLine, siteOf, time } from "./work";
 
 // One that has ended.
 export type Step = Item & { what: Extract<What, { type: "step" }> & { end: End } };
@@ -36,7 +36,7 @@ function didSomething(item: Item): item is Step {
 }
 
 // Words, where the name of something is `code`.
-export type Words = ({ code: string } | { text: string })[];
+export type Words = (Code | { text: string })[];
 
 // What happened with a worker.
 export function ofWorker(title: string, says: string): Words {
@@ -128,7 +128,7 @@ export function titleOfOne({ what: { tool, end } }: Step, all: Step[]): Words {
   const done = (code: string, { done }: Verb): Words => [{ code }, { text: done }];
   switch (tool.type) {
     case "run":
-      return [{ code: tool.command.trim().split("\n")[0] }];
+      return [firstLine(tool.command)];
     case "note":
     case "memory":
       if (all.filter(({ what }) => what.tool.type === tool.type).length <= 1) {
@@ -206,8 +206,12 @@ export function took(steps: Step[]): number | null {
 }
 
 // What is open, by the IDs of the steps. A line of several is open when one of them is
-// in `together`, as others can come before and after it. In `alone` is what came out.
-export type Opened = { together: ReadonlySet<string>; alone: ReadonlyMap<string, Output> };
+// in `together`, as others can come before and after it. In `alone` is what came out, or
+// nothing for a command that has only itself to show.
+export type Opened = {
+  together: ReadonlySet<string>;
+  alone: ReadonlyMap<string, Output | null>;
+};
 export const NOTHING_OPEN: Opened = { together: new Set(), alone: new Map() };
 
 export function isOpen(opened: Opened, steps: Step[]): boolean {
@@ -221,7 +225,7 @@ export function toggled(opened: Opened, steps: Step[]): Opened {
   return { ...opened, together };
 }
 
-export function openedOne({ together, alone }: Opened, id: string, output: Output): Opened {
+export function openedOne({ together, alone }: Opened, id: string, output: Output | null): Opened {
   // It stays open when it was alone and becomes one of several.
   return { together: new Set(together).add(id), alone: new Map(alone).set(id, output) };
 }

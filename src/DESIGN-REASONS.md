@@ -26,11 +26,12 @@ The parts there are, and what each is for. Take one of these before you make ano
 | show what is decided on, a command or a plan   | a grey surface with a faint line, below the question (`bots/Asking.tsx`)       |
 | ask before something is lost                   | `Question.tsx`                                                                 |
 | say what failed                                | one line in `--danger` where it happened; in a conversation `bots/Trouble.tsx` |
+| say in a conversation what is no failure       | the quiet line of a step (`bots/Line.tsx`), which opens what it is about       |
 | say that a list is empty                       | one quiet line in its place                                                    |
 | let something float                            | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                            |
 | say what is not seen yet                       | the blue dot (`--unread`)                                                      |
 
-Not decided, as nothing has needed it: a form or a field of several lines in the settings, a dialog that is filled in, and a notice in a conversation that is no failure. Whoever needs one shows it to the owner first, and adds it here.
+Not decided, as nothing has needed it: a form or a field of several lines in the settings, and a dialog that is filled in. Whoever needs one shows it to the owner first, and adds it here.
 
 The tests hold what can be held. `values.spec.ts` fails on a size, a weight, a red, a ring or a shadow that has no name, and on a surface that changes under the pointer and not when pressed. `contrast.spec.ts` fails when text or an edge gets too faint on one of the surfaces it lists, so a new surface goes in there. Room and measures are not checked, as most are of one part alone. Whether the right part was taken nobody checks but you and the review.
 
@@ -55,6 +56,7 @@ Others go by the same: Raycast has the name of the main action white and the nex
 ## Red
 
 - **It means one thing: stop and read.** So deleting and failing share it, and their shape tells them apart: a name or a button, and a sentence.
+- **What only cannot be shown is no failure.** An answer in a form that Hako does not know has a grey line where it came, also when the rest of the answer is there and nothing went wrong. Red would have the user stop for it.
 - **There is one, with two values in dark.** Text has to be light on a dark page, and a button dark under white text: no single red has 4.5:1 for both.
 - **A deletion the user chose is red too.** Apple advises against that in an alert. Here the button that loses something is to be told from キャンセル before either is read. What prevents a slip is not the red. Where nothing can be undone, no button is chosen at first. What goes to the Trash can be put back, so there Enter goes ahead, but not one pressed as the question comes up (`useSeen.ts`).
 - **Where the button changes under the pointer, it gets darker**, as white text could not be read on a lighter red.

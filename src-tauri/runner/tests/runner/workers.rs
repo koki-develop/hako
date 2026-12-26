@@ -404,6 +404,98 @@ fn hands_on_every_answer_of_a_worker_that_was_told_more_meanwhile() {
     );
 }
 
+/// As Claude Code 2.1.356 does with a kind that is not there yet.
+#[test]
+fn hands_on_what_a_worker_wrote_before_what_hako_does_not_know() {
+    let wrote = |answer: &str, part: &str| {
+        format!(
+            r#"say '{{"type":"assistant","message":{{"id":"{answer}","content":[{part}]}},"parent_tool_use_id":null}}'"#
+        )
+    };
+    let text = |text: &str| format!(r#"{{"type":"text","text":"{text}"}}"#);
+    let chart = r#"{"type":"chart","data":[1,2]}"#;
+    let ends = |why: &str| {
+        format!(
+            r#"result '"is_error":true,"subtype":"error_during_execution","stop_reason":"{why}","errors":["[ede_diagnostic] stop_reason={why}"]'"#
+        )
+    };
+    let api_error = r#"result '"is_error":true,"api_error_status":500,"result":"no"'"#;
+    let note = "A part of its answer was in a form that Hako cannot read.";
+    for (does, state, said) in [
+        (
+            vec![
+                wrote("1", &text("let me look")),
+                wrote("2", &text("one")),
+                wrote("2", &text("two")),
+                wrote("2", chart),
+                ends("end_turn"),
+            ],
+            "done",
+            format!("<note>{note}</note>\none\n\ntwo\n</worker>"),
+        ),
+        // It tries once more by itself.
+        (
+            vec![wrote("1", chart), wrote("2", chart), ends("end_turn")],
+            "done",
+            format!("<note>{note}</note>\n\n</worker>"),
+        ),
+        // It goes on after that, and this is no error then.
+        (
+            vec![
+                wrote("1", &text("one")),
+                wrote("1", r#"{"type":"chart","text":{"a":1}}"#),
+                wrote("1", r#"{"type":"thinking","thinking":"a"}"#),
+                r#"result '"is_error":false,"result":""'"#.into(),
+            ],
+            "done",
+            format!("<note>{note}</note>\none\n</worker>"),
+        ),
+        // It has more to say, and Claude Code does not ask for that.
+        (
+            vec![wrote("1", chart), ends("pause_turn")],
+            "failed",
+            "\">\n[ede_diagnostic] stop_reason=pause_turn\n</worker>".into(),
+        ),
+        // There is nothing in it that Hako does not know.
+        (
+            vec![
+                wrote("1", r#"{"type":"thinking","thinking":"a"}"#),
+                ends("end_turn"),
+            ],
+            "failed",
+            "\">\n[ede_diagnostic] stop_reason=end_turn\n</worker>".into(),
+        ),
+        // It was in the middle of its work.
+        (
+            vec![
+                wrote("1", chart),
+                wrote(
+                    "1",
+                    r#"{"type":"tool_use","id":"t","name":"Bash","input":{}}"#,
+                ),
+                api_error.into(),
+            ],
+            "failed",
+            "\">\nno\n</worker>".into(),
+        ),
+        // Something else went wrong after that.
+        (
+            vec![wrote("1", chart), wrote("2", &text("no")), api_error.into()],
+            "failed",
+            "\">\nno\n</worker>".into(),
+        ),
+    ] {
+        let does = format!("settings; hears; {}; state idle; stay", does.join("; "));
+        let host = Hako::with(&[("a", &does)], &format!("answers ok\n{LISTENS}"));
+        let (text, wakes) = host.letter();
+        assert!(
+            text.contains(&format!("state=\"{state}\"")) && wakes,
+            "{text}"
+        );
+        assert!(text.ends_with(&said), "{text}");
+    }
+}
+
 #[test]
 fn only_lets_the_bot_know_of_what_it_would_run_into_too() {
     for (state, does) in [

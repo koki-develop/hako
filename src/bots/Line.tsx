@@ -2,6 +2,7 @@ import { type ReactNode, type RefObject, useLayoutEffect } from "react";
 
 import { Chevron } from "./marks";
 import type { Words } from "./past";
+import type { Code } from "./work";
 
 type LineProps = {
   words: Words;
@@ -19,11 +20,15 @@ export function useInSight(place: RefObject<Element | null>, isOpen: boolean, mo
   }, [place, isOpen, more]);
 }
 
+export function Named({ code, goesOn }: Code) {
+  return <code data-goes-on={goesOn}>{code}</code>;
+}
+
 export function Did({ words }: { words: Words }) {
   return (
     <span className="did">
       {words.map((part, at) =>
-        "code" in part ? <code key={at}>{part.code}</code> : <span key={at}>{part.text}</span>,
+        "code" in part ? <Named key={at} {...part} /> : <span key={at}>{part.text}</span>,
       )}
     </span>
   );

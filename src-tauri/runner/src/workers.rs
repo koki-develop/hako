@@ -20,7 +20,7 @@ use std::{env, mem, thread};
 use serde_json::Value;
 
 use crate::Input;
-use crate::claude::{self, Answered, Says, State};
+use crate::claude::{self, Answered, Says, State, Wrote};
 use crate::conversation::{Conversation, News};
 use crate::conversations::Conversations;
 use crate::keep;
@@ -81,6 +81,10 @@ struct Hand {
     since: Option<Instant>,
     /// Whether the Bot said something that it has not answered.
     owes: bool,
+    /// What it wrote last, until that answer ended.
+    wrote: Wrote,
+    /// Whether something in its answers was in a form that Hako does not know.
+    unknown: bool,
     /// How its answers ended, until it is done for now.
     answers: Vec<Answered>,
     /// What it waits for the user with, by the ID of the question.
@@ -912,7 +916,28 @@ impl Team {
                 hand.said
                     .retain(|words| words.of_bot || words.read || words.id != id);
             }
-            News::Says(Says::Answered(answered)) => hand.answers.push(answered),
+            News::Says(Says::Wrote(None, wrote)) => {
+                let before = mem::replace(&mut hand.wrote, wrote);
+                if before.answer == hand.wrote.answer {
+                    let mut texts = vec![before.text, mem::take(&mut hand.wrote.text)];
+                    texts.retain(|text| !text.is_empty());
+                    hand.wrote.text = texts.join("\n\n");
+                    hand.wrote.unknown |= before.unknown;
+                    hand.wrote.uses |= before.uses;
+                }
+            }
+            News::Says(Says::Answered(answered)) => {
+                let wrote = mem::take(&mut hand.wrote);
+                hand.answers.push(match answered {
+                    // Claude Code does not have all of what was written then.
+                    Answered::Empty(_) | Answered::Done(_) if wrote.unknown && !wrote.uses => {
+                        hand.unknown = true;
+                        Answered::Done(wrote.text)
+                    }
+                    Answered::Empty(why) => Answered::Failed(why),
+                    answered => answered,
+                });
+            }
             News::Says(Says::Asks(id, what)) => {
                 let what: String = what.chars().take(ENOUGH).collect();
                 hand.asks.push((id.clone(), what.clone()));
@@ -971,6 +996,7 @@ impl Team {
         let calls = mem::take(&mut hand.calls);
         hand.asks.clear();
         hand.not_allowed.clear();
+        hand.wrote = Wrote::default();
         let number = hand.is.number;
         self.forget_question(number, None);
         let hand = &mut self.workers[at];
@@ -1029,6 +1055,9 @@ impl Team {
         // It went on with something else that was said to it.
         for what in hand.not_allowed.drain(..) {
             notes.push(format!("The user did not allow this: {what}"));
+        }
+        if mem::take(&mut hand.unknown) {
+            notes.push("A part of its answer was in a form that Hako cannot read.".to_string());
         }
         if background {
             notes.push("A command it started still runs.".to_string());
@@ -1128,6 +1157,8 @@ impl Hand {
             placed: true,
             since: None,
             owes: false,
+            wrote: Wrote::default(),
+            unknown: false,
             answers: Vec::new(),
             asks: Vec::new(),
             not_allowed: Vec::new(),
@@ -1191,6 +1222,7 @@ fn words(answers: &[Answered]) -> String {
         .filter_map(|answered| match answered {
             Answered::Done(text)
             | Answered::Failed(text)
+            | Answered::Empty(text)
             | Answered::Refused(text)
             | Answered::Not(text) => Some(text.trim()),
             Answered::Stopped => None,
