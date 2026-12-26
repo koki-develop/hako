@@ -7,7 +7,8 @@
 //! - `Hako Bots.app`: the same as the one in Hako.app, or it is made again
 //!   before it is used.
 //! - `new`: one that is on its way, or was when Hako quit.
-//! - `lock`: whoever holds it changes the others.
+//! - `lock`: whoever holds it changes the app and `new`.
+//! - `running`: Hako Bots holds it for as long as it runs (`runner/src/app.rs`).
 
 use std::ffi::OsString;
 use std::fs::{self, File, Permissions};
