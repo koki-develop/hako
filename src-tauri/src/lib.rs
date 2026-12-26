@@ -388,7 +388,6 @@ pub fn run() {
             icons::watch_style(app, icons);
             remember(app, &remembered);
             clipboard::screen::start(app);
-            clipboard::storm_if_asked();
             #[cfg(feature = "bots")]
             bots::screen::start(app);
             items::refresh(app);
