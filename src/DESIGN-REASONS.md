@@ -21,6 +21,7 @@ The parts there are, and what each is for. Take one of these before you make ano
 | write, press a key or choose a value           | a field: `--field-edge` and the shade of the page                              |
 | turn on or off                                 | the switch of macOS, which acts at once                                        |
 | choose one or some of a few that are all shown | the marks of `bots/Choices.tsx`                                                |
+| choose one of many in what is asked            | the menu of macOS, with the edge of a field (`bots/Form.tsx`)                  |
 | show which row or thing is chosen              | `--chosen` in a list, a ✓ in a menu, a dark line around a picture              |
 | show what is decided on, a command or a plan   | a grey surface with a faint line, below the question (`bots/Asking.tsx`)       |
 | ask before something is lost                   | `Question.tsx`                                                                 |
@@ -56,6 +57,7 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - **It means one thing: stop and read.** So deleting and failing share it, and their shape tells them apart: a name or a button, and a sentence.
 - **There is one, with two values in dark.** Text has to be light on a dark page, and a button dark under white text: no single red has 4.5:1 for both.
 - **A deletion the user chose is red too.** Apple advises against that in an alert. Here the button that loses something is to be told from キャンセル before either is read. What prevents a slip is not the red. Where nothing can be undone, no button is chosen at first. What goes to the Trash can be put back, so there Enter goes ahead, but not one pressed as the question comes up (`useSeen.ts`).
+- **A warning is red only where the user could be deceived**: an address with letters that look like those of another site (`bots/OfServer.tsx`). Yellow would be a colour for this alone. It may also be a Japanese name and all right, so it says 「可能性」, nothing is blocked, and only the button that opens it is no longer the strong one.
 - **Where the button changes under the pointer, it gets darker**, as white text could not be read on a lighter red.
 - **The red of the logo is another one, and stays with it.** The one part beside the logo that has it is the line of the step the user is at in the first start: it is the red box that goes into the H there, so the two are read as one, and nothing on that screen fails or deletes.
 
@@ -105,6 +107,7 @@ The box to write to a Bot in, the form of a Bot and the search of the launcher h
 ## What a Bot asks
 
 - What the user decides on, a command or a plan, lies on one grey surface below the question. It is what was handed over, and the question and the answers are of Hako. A plan had a line above it alone, and looked like more of the question.
+- What an MCP server asks says so in a line above the question. The server wrote the question, not the Bot, and what is filled in goes to it.
 - The question and what it is about are 8px or less apart, and the answers further away: what belongs together is nearer.
 
 ## The question before something is lost

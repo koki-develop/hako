@@ -10,15 +10,18 @@ import {
 
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
+import { wholeOf } from "./asks";
 import { type Answer, outputOfStep, type Question, type Row, type What } from "./backend";
 import { BotLine } from "./BotLine";
 import { answersOf, type Asked, type Choosing } from "./choosing";
 import { Compacted } from "./Compacted";
 import { Decided } from "./Decided";
+import type { Filled } from "./filling";
 import { Finished } from "./Finished";
 import { Markdown } from "./Markdown";
 import { BotMark } from "./marks";
 import { plain } from "./markup";
+import { Outcome } from "./Outcome";
 import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";
 import { Bubble } from "./Said";
 import { Steps } from "./Steps";
@@ -54,6 +57,11 @@ type ConversationProps = {
   // What the user chose of what was asked, by the ID of the item.
   choosings: Record<string, Asked>;
   onChoosing: (question: Question, choosing: Choosing) => void;
+  // What is filled in, by the ID of the question.
+  filled: Record<string, Filled>;
+  // Both are of the Bot or worker that asks.
+  onFill: (id: string, question: string, filled: Filled) => void;
+  onOpenPage: (id: string, question: string) => Promise<void>;
   // `id` is as with `onAnswer`.
   onRevise: (id: string, question: string) => void;
   onOpenWorker: (id: string) => void;
@@ -79,6 +87,9 @@ export function Conversation({
   onAnswer,
   choosings,
   onChoosing,
+  filled,
+  onFill,
+  onOpenPage,
   onRevise,
   onOpenWorker,
   onSetup,
@@ -122,8 +133,14 @@ export function Conversation({
 
   const asking = [...(question ? [question] : []), ...talk.asking.map(({ question }) => question)];
   const chosen = question ? choosings[question.item ?? question.id]?.choosing : undefined;
-  // Another page is not as high.
-  const order = [...asking.map(({ id }) => id), chosen?.page ?? 0].join();
+  // Another page is not as high, and has other buttons once the user opened a link.
+  const opens = ({ shown }: Question) => shown.type === "link" && shown.opened;
+  const order = [...asking.map((asks) => [asks.id, opens(asks)]), chosen?.page ?? 0].join();
+  const ofServer = (id: string, question: Question) => ({
+    filled: filled[question.id],
+    onFill: (filled: Filled) => onFill(id, question.id, filled),
+    onOpenPage: () => onOpenPage(id, question.id),
+  });
   const parts = useMemo(() => partsOf(talk.items), [talk.items]);
   const workerOf = (worker: number) => talk.known.find(({ number }) => number === worker);
   const goOn = () => {
@@ -226,6 +243,7 @@ export function Conversation({
                 onAnswer={(answer) => onAnswer(talk.bot, question.id, answer)}
                 choosing={chosen}
                 onChoosing={(choosing) => onChoosing(question, choosing)}
+                {...ofServer(talk.bot, question)}
                 onRevise={() => onRevise(talk.bot, question.id)}
                 onBack={onBack}
               />
@@ -237,6 +255,7 @@ export function Conversation({
                 worker={{ worker, title, wish, onOpen: () => onOpenWorker(worker) }}
                 order={order}
                 onAnswer={(answer) => onAnswer(worker, question.id, answer)}
+                {...ofServer(worker, question)}
                 onRevise={() => onRevise(worker, question.id)}
                 onBack={onBack}
               />
@@ -262,7 +281,7 @@ const ReadOut = memo(function ReadOut({ text }: { text: string }) {
 function ReadOuts({ talk }: { talk: Talk }) {
   const { state, items, asking } = talk;
   const now = {
-    asks: state.type === "asks" ? state.value.sentence : "",
+    asks: state.type === "asks" ? wholeOf(state.value) : "",
     trouble: (state.type === "failed" ? state.value : lastTrouble(items))?.says ?? "",
     holdup: state.type === "heldUp" ? state.value.says : "",
   };
@@ -395,6 +414,8 @@ const Shown = memo(function Shown({
           onOpened={onOpened}
         />
       );
+    case "server":
+      return <Outcome of={what} onOpened={onOpened} />;
     case "trouble":
       return <Trouble trouble={what} onGoOn={onGoOn} />;
   }

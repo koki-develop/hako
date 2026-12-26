@@ -3,7 +3,7 @@ import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef } from "re
 import { isComposing } from "../keys";
 import type { ChoiceQuestion } from "./backend";
 import { choose, type Choosing, isAnswered, isDone, next, write } from "./choosing";
-import { hasLine } from "./frames";
+import { goThrough, rowsOf } from "./frames";
 import { Chevron, DoneMark } from "./marks";
 
 type ChoicesProps = {
@@ -50,20 +50,7 @@ export function Choices({ questions, choosing, onChoosing, isMeant, onSend }: Ch
     if (isComposing(event.nativeEvent)) return;
     // One that is held down answers only what showed when it was pressed.
     if (event.repeat && event.key === "Enter") event.preventDefault();
-    const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
-    const at = event.target;
-    if (step === undefined) return;
-    // The keys go through the lines of what is written first.
-    if (at instanceof HTMLTextAreaElement && hasLine(at, step)) return;
-    const rows = rowsOf(all.current!);
-    // The buttons that turn the page are next to the last line.
-    const from = rows.includes(at as HTMLElement) ? rows.indexOf(at as HTMLElement) : rows.length;
-    const to = rows[from + step];
-    // Else it goes out of the frame.
-    if (!to) return;
-    event.preventDefault();
-    event.stopPropagation();
-    to.focus();
+    goThrough(event, all.current!);
   };
 
   const isLast = page === questions.length - 1;
@@ -151,12 +138,7 @@ export function Choices({ questions, choosing, onChoosing, isMeant, onSend }: Ch
   );
 }
 
-// What the arrow keys go through.
-function rowsOf(frame: HTMLElement): HTMLElement[] {
-  return [...frame.querySelectorAll<HTMLElement>("[data-row]:not(:disabled)")];
-}
-
-function Mark({ role }: { role: "checkbox" | "radio" }) {
+export function Mark({ role }: { role: "checkbox" | "radio" }) {
   return (
     <i className="mark" data-role={role}>
       {role === "checkbox" && <DoneMark />}

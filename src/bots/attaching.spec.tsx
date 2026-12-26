@@ -305,6 +305,7 @@ async function askNow(id: string) {
   const question: Question = {
     id,
     item: null,
+    filled: null,
     sentence: "このコマンドの実行を許可しますか？",
     description: null,
     shown: { type: "code", text: "ls" },

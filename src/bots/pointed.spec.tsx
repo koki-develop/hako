@@ -68,13 +68,14 @@ const runs: Runs = {
 const allows: Question = {
   id: "w",
   item: null,
+  filled: null,
   sentence: "許可しますか？",
   description: null,
   shown: { type: "code", text: "ls" },
 };
 const asks = (shown: Question["shown"]): State => ({
   type: "asks",
-  value: { id: "q", item: null, sentence: "進めますか？", description: null, shown },
+  value: { id: "q", item: null, filled: null, sentence: "進めますか？", description: null, shown },
 });
 
 /** The style sheet, with an attribute in the place of the pointer: jsdom has none. */

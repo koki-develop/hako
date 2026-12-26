@@ -1493,7 +1493,8 @@ button.line {
   font-weight: 700;
 }
 
-.who a {
+.who a,
+.server a {
   color: inherit;
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--ink) 45%, transparent);
@@ -1501,7 +1502,8 @@ button.line {
   text-underline-offset: 4px;
 }
 
-.who a:hover {
+.who a:hover,
+.server a:hover {
   text-decoration-color: currentColor;
 }
 
@@ -1822,6 +1824,276 @@ button.line {
   margin: -12px -11px 0;
   background: linear-gradient(transparent, var(--face));
   pointer-events: none;
+}
+
+/* What an MCP server asks, in the frame of a question of the Bot. */
+
+.server {
+  margin: 0 0 4px;
+  padding: 0 8px;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
+  overflow-wrap: anywhere;
+}
+
+/* In the words of the server, on its own lines. */
+.server + h2 {
+  white-space: pre-line;
+}
+
+.as-written {
+  white-space: pre-wrap;
+}
+
+.named {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 4px 0 0;
+  padding: 0 8px;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
+  overflow-wrap: anywhere;
+}
+
+.asking :is(.named, .fields) small {
+  color: var(--quiet);
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
+}
+
+.sole .write {
+  margin-top: 8px;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: fit-content(34%) minmax(0, 1fr);
+  gap: 12px 24px;
+  margin-top: 12px;
+  padding: 0 0 12px 8px;
+  line-height: var(--lines-few);
+}
+
+/* On the line of what is written beside it. */
+.fields > label {
+  padding: 5px 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.fields > label small {
+  margin-left: 8px;
+}
+
+.control {
+  min-width: 0;
+}
+
+.control > small {
+  display: block;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.write input,
+.asking .select select {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--control);
+  margin: 0;
+  padding: 0 7px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.write input:hover,
+.asking .select select:hover {
+  border-color: color-mix(in srgb, var(--ink) 75%, transparent);
+}
+
+.write input:focus,
+.asking .select select:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.write input::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+
+.write input[aria-invalid="true"]:not(:focus) {
+  border-color: var(--danger);
+}
+
+.asking .select {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+
+.asking .select select {
+  padding-right: 28px;
+  appearance: none;
+  text-overflow: ellipsis;
+}
+
+.asking .select svg {
+  position: absolute;
+  top: calc(50% - 5px);
+  right: 9px;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+
+/* As wide as what goes in. What it has to be is beside it from the start. */
+.write[data-takes="number"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.write[data-takes="number"] input {
+  flex: none;
+  width: 96px;
+}
+
+.write:is([data-takes="date"], [data-takes="dateTime"]) input {
+  width: 180px;
+}
+
+.write:is([data-takes="number"], [data-takes="date"], [data-takes="dateTime"]) {
+  font-variant-numeric: tabular-nums;
+}
+
+.write :is(.note, .wrong) {
+  display: block;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
+}
+
+.write .note {
+  color: var(--quiet);
+}
+
+.write .wrong {
+  margin-top: 4px;
+}
+
+.write[data-takes="number"] .wrong {
+  margin-top: 0;
+}
+
+.sole .write:not([data-takes="number"]) .wrong {
+  padding: 0 8px;
+}
+
+.asking .wrong {
+  color: var(--danger);
+}
+
+.asking > .wrong {
+  margin: 8px 0 0;
+  padding: 0 8px;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
+}
+
+.picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-left: -8px;
+}
+
+.option.pick {
+  grid-template-columns: 16px minmax(0, auto);
+  column-gap: 8px;
+  padding: 5px 8px 4px;
+}
+
+/* The mark says enough where they are side by side. */
+.option.pick[aria-checked="true"] {
+  --over: var(--lit);
+  background: none;
+  box-shadow: none;
+}
+
+.option:disabled {
+  color: var(--cannot);
+}
+
+.option:disabled .mark {
+  border-color: color-mix(in srgb, var(--ink) 25%, transparent);
+}
+
+.address pre {
+  color: var(--quiet);
+}
+
+.address b {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.odd {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  column-gap: 8px;
+  margin: 4px 0 0;
+  padding: 0 8px;
+  color: var(--danger);
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
+  overflow-wrap: anywhere;
+}
+
+.odd svg {
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+}
+
+/* It is none of the answers beside it. */
+.choices .aside {
+  margin-right: auto;
+}
+
+/* What the user answered to a server. Only the answers are as dark as other words of theirs. */
+.to-server .from {
+  margin: 0 0 8px;
+  color: var(--quiet);
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
+}
+
+.to-server .quoted {
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+}
+
+.to-server .quoted + * {
+  margin-top: 8px;
+}
+
+/* It is no word of the user. */
+.to-server .none {
+  color: var(--quiet);
+}
+
+.given {
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  gap: 0 16px;
+  align-items: baseline;
+}
+
+.given > div {
+  display: contents;
 }
 
 /* The box to write in, which floats on the conversation */

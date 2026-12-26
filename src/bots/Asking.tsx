@@ -1,21 +1,17 @@
-import {
-  type MouseEvent,
-  type ReactNode,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-} from "react";
+import type { ReactNode } from "react";
 
-import { NEW } from "./asks";
 import type { Answer, Question, WorkerAsks } from "./backend";
 import { Choices } from "./Choices";
 import { answersOf, begin, type Choosing } from "./choosing";
+import type { Filled } from "./filling";
 import { go } from "./frames";
 import { Markdown } from "./Markdown";
+import { OfServer } from "./OfServer";
+import { useFrame } from "./useFrame";
 import { Whole } from "./Whole";
+import { WorkerLink } from "./WorkerLink";
 
-type AskingProps = {
+export type AskingProps = {
   question: Question;
   // The worker that asks, and not the Bot.
   worker?: Pick<WorkerAsks, "worker" | "title" | "wish"> & { onOpen: () => void };
@@ -25,6 +21,10 @@ type AskingProps = {
   // What the user chose so far, none before that.
   choosing?: Choosing;
   onChoosing?: (choosing: Choosing) => void;
+  // What is filled in for an MCP server since the window opened, none before that.
+  filled?: Filled;
+  onFill: (filled: Filled) => void;
+  onOpenPage: () => Promise<void>;
   // The user wants to say what is to be different in the plan.
   onRevise?: () => void;
   // Gives the keyboard back to the box to write in.
@@ -33,7 +33,12 @@ type AskingProps = {
 
 // What waits for an answer. The keyboard gets here only from the box to write in, so that
 // Return alone never lets a Bot do anything.
-export function Asking({
+export function Asking(props: AskingProps) {
+  const { type } = props.question.shown;
+  return type === "form" || type === "link" ? <OfServer {...props} /> : <OfBot {...props} />;
+}
+
+function OfBot({
   question,
   worker,
   order,
@@ -44,28 +49,8 @@ export function Asking({
   onBack,
 }: AskingProps) {
   const { sentence, description, shown } = question;
-  const since = useRef(Infinity);
   const page = choosing?.page ?? 0;
-  useEffect(() => {
-    since.current = performance.now();
-  }, [order, page]);
-  const isMeant = () => performance.now() - since.current >= NEW;
-
-  const frame = useRef<HTMLFormElement>(null);
-  const leave = () => {
-    if (frame.current?.contains(document.activeElement)) onBack();
-  };
-  // Claude Code can take the question back, or end, while the keyboard is in here.
-  const onGone = useEffectEvent(leave);
-  useLayoutEffect(() => () => onGone(), []);
-
-  const press = (act: () => void) => () => {
-    if (isMeant()) act();
-  };
-  const onTitle = (event: MouseEvent) => {
-    event.preventDefault();
-    if (worker) press(worker.onOpen)();
-  };
+  const { frame, leave, isMeant, press } = useFrame({ order, page, onBack });
   const answer = (answer: Answer) => {
     onAnswer(answer);
     leave();
@@ -87,11 +72,7 @@ export function Asking({
         <h2>{title}</h2>
       ) : (
         <p className="who">
-          「
-          <a href={`#${worker.worker}`} draggable={false} onClick={onTitle}>
-            {worker.title}
-          </a>
-          」{worker.wish}
+          「<WorkerLink worker={worker} press={press} />」{worker.wish}
         </p>
       )}
       {description && <p className="for">{description}</p>}
@@ -141,6 +122,8 @@ function Shown({ shown }: { shown: Question["shown"] }): ReactNode {
         </div>
       );
     case "choices":
+    case "form":
+    case "link":
       return null;
   }
 }
