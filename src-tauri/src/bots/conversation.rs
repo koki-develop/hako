@@ -220,8 +220,8 @@ pub struct Conversation {
     of_line: HashMap<String, Vec<String>>,
     /// What the Bot is about to have done with a worker or a Bot, by the ID of the tool.
     calls: HashMap<String, hako_runner::Tool>,
-    /// What came out of each step, each summary, what was said to a worker and by it, and
-    /// what changed in what a Bot is to do, by the ID of the item. The items go to the page
+    /// What came out of each step, each summary, what Claude said in a form that Hako does
+    /// not know, what was said to a worker and by it, and what changed in what a Bot is to do, by the ID of the item. The items go to the page
     /// without it, as it can be long and few are looked at.
     outputs: HashMap<String, Output>,
     /// The answer that is on its way.
@@ -900,7 +900,7 @@ impl Conversation {
             }
             let block: Option<Block> = serde_json::from_str(part.get()).ok();
             match (kind.as_str(), block) {
-                ("text", Some(block)) => {
+                ("text", Some(block)) if block.text.is_some() => {
                     self.give_up_writing(changes);
                     let text = block.text.unwrap_or_default().0;
                     // Claude Code keeps it, and does not say it.
@@ -914,7 +914,7 @@ impl Conversation {
                     self.note(&line, id.as_ref());
                     self.add(id, at, what, changes);
                 }
-                ("tool_use", Some(block)) => {
+                ("tool_use", Some(block)) if block.id.is_some() => {
                     self.give_up_writing(changes);
                     let name = block.name.as_deref().unwrap_or_default();
                     if let (Some(call), Some(id)) = (tool::of_hako(name, &block), &block.id) {

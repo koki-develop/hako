@@ -49,6 +49,8 @@ fn shows_a_line_for_what_it_does_not_know() {
         // One that it knows, in another form.
         answer("4", &json!({"type": "text", "text": {"value": "b"}})),
         answer("5", &json!({"type": "tool_use", "id": "t", "name": 1})),
+        answer("5b", &json!({"type": "text", "value": "d"})),
+        answer("5c", &json!({"type": "tool_use", "name": "e"})),
         text("6", "終"),
         json!({"type": "assistant", "uuid": "7", "message": {"content": "c"}}).to_string(),
     ];
@@ -58,7 +60,9 @@ fn shows_a_line_for_what_it_does_not_know() {
     assert_eq!(talk.items, page);
     let expected = "{\n  \"data\": [1, 2],\n  \"title\": \"a\",\n  \"type\": \"chart\"\n}";
     assert_eq!(opened(&talk, "2"), expected);
-    assert!(opened(&talk, "4").contains("\"b\"") && opened(&talk, "4").contains("tool_use"));
+    for part in ["\"b\"", "\"t\"", "\"d\"", "\"e\""] {
+        assert!(opened(&talk, "4").contains(part), "{part}");
+    }
     assert!(opened(&talk, "7").contains("\"c\""));
 }
 
