@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "A pull request is a draft until someone has read what changed. CI runs on macOS only once it is ready, so an update that nobody has read yet holds no Macs",
+  "description": "A pull request opens as a draft, to be marked ready once someone has read what changed: CI runs on macOS only then, and holds no Macs for one that nobody has read",
   "extends": ["github>koki-develop/renovate-config"],
   "draftPR": true,
   "customManagers": [
