@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.0](https://github.com/koki-develop/hako/compare/v0.28.0...v0.29.0) (2026-12-26)
+
+
+### 新機能
+
+* 作業中の Bot を止めずに Hako を再起動、アップデートできるようにする ([#363](https://github.com/koki-develop/hako/issues/363)) ([435b48e](https://github.com/koki-develop/hako/commit/435b48e97a3d8b530295349587a6c4ff9028e2ac))
+
 ## [0.28.0](https://github.com/koki-develop/hako/compare/v0.27.0...v0.28.0) (2026-12-26)
 
 
