@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.24.0](https://github.com/koki-develop/hako/compare/v0.23.0...v0.24.0) (2026-12-26)
+
+
+### Features
+
+* ask before something is lost in one way in every window ([#340](https://github.com/koki-develop/hako/issues/340)) ([92e49ef](https://github.com/koki-develop/hako/commit/92e49ef5b1a769af93000d18d69fc23b7074b5fa))
+* tell buttons from fields, and have every button react to a press ([#341](https://github.com/koki-develop/hako/issues/341)) ([d95e955](https://github.com/koki-develop/hako/commit/d95e95567ac79a40dd5258ed213fa97456f56806))
+
 ## [0.23.0](https://github.com/koki-develop/hako/compare/v0.22.0...v0.23.0) (2026-12-26)
 
 

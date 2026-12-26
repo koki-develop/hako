@@ -245,7 +245,7 @@ private func withNoticePicture(
 private func checkReads(_ picture: Picture, _ frame: CGRect, _ look: MacLook) throws {
     // Right of the text, where the glass has nothing on it.
     let background = CGRect(x: frame.maxX - 15, y: frame.midY - 5, width: 6, height: 10)
-    for (what, x, width) in [("the check mark", 14.0, 16.0), ("the text", 34.0, 98.0)] {
+    for (what, x, width) in [("the check mark", 14.0, 16.0), ("the text", 34.0, 91.0)] {
         let place = CGRect(x: frame.minX + x, y: frame.midY - 7, width: width, height: 14)
         let reading = try textOn(picture, text: place, background: background)
         try check(reading.ratio >= textContrast, "\(what) reads, \(look) (\(reading))")

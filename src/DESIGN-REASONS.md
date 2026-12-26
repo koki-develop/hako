@@ -1,0 +1,142 @@
+# Why the design is as it is
+
+`DESIGN.md` has the rules and `values.css` the values. This is what they are meant to do, for whoever changes one, or has to decide something that neither names. Contrast is worked out from the colours, most of it by `contrast.spec.ts`.
+
+## How a choice is made
+
+1. **What is each part for?** Name the use before the look: read, choose from, press, look up, warn. A part whose use you cannot name is left out.
+2. **Which one comes first?** One thing on a screen stands out: what the user came for, or what happens next. It stands out because the rest steps back, not because more is added to it.
+3. **Is it of a kind that is there already?** Then it looks the same, to the pixel. What looks a little different reads as a mistake, or has the user look for a meaning that is not there.
+4. **Is it of another kind?** Then it looks clearly different. Take the first of these that is enough: its place and the room around it, its shade, its weight, a surface or an edge, and only then a size. Sizes are last as each new one has to be told from all the others.
+5. **Can you say why?** Every value has a use and a reason in a line. When there is none, take the value that is there.
+
+The parts there are, and what each is for. Take one of these before you make another:
+
+| To                                             | Take                                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------------------------ |
+| end a group of parts with the act it is for    | the strong button (`--strong`), one to a group                                 |
+| do anything else                               | a grey button (`--fill`)                                                       |
+| go back, close, copy, add                      | an icon, with a surface only under the pointer                                 |
+| take away a row, or what a field holds         | the round × of `CrossButton.tsx`; in the Bots `CrossMark`                      |
+| write, press a key or choose a value           | a field: `--field-edge` and the shade of the page                              |
+| turn on or off                                 | the switch of macOS, which acts at once                                        |
+| choose one or some of a few that are all shown | the marks of `bots/Choices.tsx`                                                |
+| show which row or thing is chosen              | `--chosen` in a list, a ✓ in a menu, a dark line around a picture              |
+| show what is decided on, a command or a plan   | a grey surface with a faint line, below the question (`bots/Asking.tsx`)       |
+| ask before something is lost                   | `Question.tsx`                                                                 |
+| say what failed                                | one line in `--danger` where it happened; in a conversation `bots/Trouble.tsx` |
+| say that a list is empty                       | one quiet line in its place                                                    |
+| let something float                            | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                            |
+| say what is not seen yet                       | the blue dot (`--unread`)                                                      |
+
+Not decided, as nothing has needed it: a form or a field of several lines in the settings, a dialog that is filled in, and a notice in a conversation that is no failure. Whoever needs one shows it to the owner first, and adds it here.
+
+The tests hold what can be held. `values.spec.ts` fails on a size, a weight, a red, a ring or a shadow that has no name, and on a surface that changes under the pointer and not when pressed. `contrast.spec.ts` fails when text or an edge gets too faint on one of the surfaces it lists, so a new surface goes in there. Room and measures are not checked, as most are of one part alone. Whether the right part was taken nobody checks but you and the review.
+
+Others go by the same: Raycast has the name of the main action white and the next one grey, at one size, and [made its search field larger](https://www.raycast.com/blog/a-fresh-look-and-feel) to set it apart from the results. [Linear](https://linear.app/now/behind-the-latest-design-refresh) holds that not every part should weigh the same, and dims what only leads to the work. [Things](https://culturedcode.com/things/features/) keeps the fields of a to-do out of sight until they are needed.
+
+## Text
+
+- **13px is the smallest for Japanese.** By [measurements of AIST](https://www.aist.go.jp/pdf/aist_j/synthesiology/vol06_01/vol06_01_p34_p44.pdf), a kanji of 11 to 15 strokes needs about 8.4pt at 50cm with good eyes. On a MacBook Air 13px is 7.3pt and 15px is 8.4pt. So 13px is a little short, and is kept to familiar words and short notes, while what is read is 15px. macOS uses 13pt, but its tables say nothing of Japanese.
+- **There is no 12px or 14px.** They are 8% away from 13px, which looks like a mistake and not like another use.
+- **Bold is 700, and there is no other weight but 400.** On a Mac (macOS 26, 13px) Japanese at 500 and at 600 is the same, with only 15% more ink than at 400, and a heading of the settings could not be told from the rows below it. At 700 it has 34% more. Latin letters have 29% more at 600 and 39% at 700, so at 700 the two scripts are also about as strong as each other. Look at a weight on a Mac: the fonts of Linux show another one.
+- **Bold is for few things on a screen.** When the options of a question are as bold as the question, nothing comes first. So a question is bold and what it offers is not, and of two buttons only the one that ends it is.
+- **Long text has 1.8.** [JLReq](https://www.w3.org/TR/jlreq/) asks for 1.5 on short lines, and for about 2 on lines over 35 characters. The Bots have 45 to a line. At 1.8 the room between paragraphs is twice that between lines; at 1.9 the paragraphs come less apart. It was chosen from pictures of 1.7, 1.8 and 1.9, not measured with readers.
+- **A page has its name at 18px.** At 15px it was bold like the heading of a group on it, and near it in size.
+- **In a long answer the two highest headings are 18px, with 24px above them, and the others 15px**, so that its parts are seen before it is read. In a plan they stay at 15px: larger, they would come before the question whether to go ahead.
+
+## Shade
+
+- Dark is what can be opened or is decided by, and quiet what only goes with it, such as a line under one of several options. In the list of the Bots a worker, which opens, is dark, and the last words of a Bot are quiet. The note under a question is dark: it says what is lost.
+- Under the list of the launcher only what Return does is dark and bold, as it happens next.
+- A link in a sentence has an underline, as bold there would look like a heading.
+
+## Red
+
+- **It means one thing: stop and read.** So deleting and failing share it, and their shape tells them apart: a name or a button, and a sentence.
+- **There is one, with two values in dark.** Text has to be light on a dark page, and a button dark under white text: no single red has 4.5:1 for both.
+- **A deletion the user chose is red too.** Apple advises against that in an alert. Here the button that loses something is to be told from キャンセル before either is read. What prevents a slip is not the red. Where nothing can be undone, no button is chosen at first. What goes to the Trash can be put back, so there Enter goes ahead, but not one pressed as the question comes up (`useSeen.ts`).
+- **Where the button changes under the pointer, it gets darker**, as white text could not be read on a lighter red.
+- **The red of the logo is another one, and stays with it.** The one part beside the logo that has it is the line of the step the user is at in the first start: it is the red box that goes into the H there, so the two are read as one, and nothing on that screen fails or deletes.
+
+## The dot of what is not seen yet
+
+- It is blue. It was as dark as text, and so was lost among it and looked like the mark of a chosen answer, which is a dark round as well. What is new is another thing than what is chosen, so it looks like another thing.
+- Not red: an answer that came is no failure. [Mail](https://support.apple.com/en-gb/guide/mail/mlhlp1010) on the Mac has a blue dot for the same.
+- The ring of the keyboard is the same blue. A dot and a line around something are told apart by their shape, and a second blue would only be one more to tell apart.
+
+## The ring of the keyboard
+
+- It is blue, as a red line looks like an error and a dark one like the picture that is chosen. As a line, blue has no other meaning in Hako; as a dot it is what is not seen yet. It has 3.9:1 or more on each plain surface, where [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks for 3:1.
+- Two pixels of room around a button show that the ring is no edge of it, on a black button and on a blue switch alike. A field and a row that reach an edge have it inside, where it is not cut off.
+- A box that is the one place to type has none: the caret says it.
+
+## Buttons
+
+- Apple [asks for a pressed state](https://developer.apple.com/design/human-interface-guidelines/buttons) in a button of one's own: one without it seems not to react. The button answers the press before the act is over.
+- Every button changes under the pointer. Where only some do, the others look as if they could not be pressed. A line that folds open, as a step of a Bot, is text first: only its text gets darker.
+- The one that ends a group is at the bottom right, where the eye is after reading. It is at the left in two places where the text it belongs to goes on above it at the left and nothing is at the right: under what failed in a conversation, and in the first start.
+- The grey shades are shares of the colour of the text and not greys, so that a step is as large on every surface, light or dark. Under the pointer something without a surface gets 6%, which is not to be taken for the chosen row at 11%.
+- The strong button gets lighter in light, as nothing is darker than black. The red one gets darker, as white could not be read on a lighter red.
+- One height for each place: 24px in a row of settings, 28px for an icon or in the line of a heading (32px in the box to write in, beside the button that sends), 32px for all else and for the rows of a menu. The keys under the launcher are a hint first and a button second, and as high as their line. A place that seems to need another height usually has the wrong kind of part.
+- A button that cannot be pressed yet is grey with fainter text, the strong and the red one too, for both colours ask to be pressed. It stays where it will be, as wide.
+- A second button has the grey surface, not an outline: an outline is for what holds a value.
+
+## Edges
+
+There are two kinds, and which it is decides the shade.
+
+- **It says where to write, press or choose** (`--field-edge`, 52%): the search and the values in the settings, a hotkey, 「自由に入力」, an empty mark. Without the edge nobody could tell where the part is, so it is 3:1 or more, as [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks of what is needed to find a control, and as [Primer](https://primer.style/foundations/color/accessibility) asks of the border of every input. All that hold a value have it, not only the empty ones, or one kind of field would have two looks. A hotkey that is not set holds none: 「なし」 is plain in a list of hundreds of apps, where the few that are set are what someone looks for, and the edge comes with the pointer. One that cannot be pressed, as of an app that is gone, has none either.
+- **It only parts things** (9 to 24%): around a frame, code, a plan, between rows. The page can be used without it, and a darker one would draw the eye from what is in it.
+
+The edge against what is around it and what is in it, the lower of the two:
+
+| On                                   | Light | Dark |
+| ------------------------------------ | ----- | ---- |
+| the page of the settings, the search | 4.27  | 5.43 |
+| a row of settings                    | 3.95  | 4.80 |
+| a row of settings that is chosen     | 3.08  | 3.39 |
+| what a Bot asks                      | 3.45  | 4.83 |
+
+Not chosen: 18%, which looked calmer and is 1.4:1, 30%, at most 2.7:1, and 50%, which is 2.9:1 in the chosen row.
+
+The box to write to a Bot in, the form of a Bot and the search of the launcher have no such edge. Each is a surface of its own that is there for nothing but writing, has words in it that say so, and has the keyboard when it opens. The model and the effort below the box are buttons that open a menu, with ∨ to say it.
+
+## What a Bot asks
+
+- What the user decides on, a command or a plan, lies on one grey surface below the question. It is what was handed over, and the question and the answers are of Hako. A plan had a line above it alone, and looked like more of the question.
+- The question and what it is about are 8px or less apart, and the answers further away: what belongs together is nearer.
+
+## The question before something is lost
+
+- The settings and the window of the Bots ask it over the page, in one way (`question.css`), so that the place to press and what the red button means are learnt once. The launcher has no page to ask over: there it is asked in the list of actions, or on a screen of its own as for uninstalling, where the keys are.
+- What is asked and the note under it are one thing, 4px apart. The answer is another, 24px away.
+- The text starts at the left and the answers are at the bottom right, as when an app is uninstalled, an extension is installed or a Bot asks: the eye goes down from the question to the act, which is the last thing it meets. Not chosen: all of it centred, with two buttons of half the width. They are easier to hit, but only this question would then be answered in another place. An Enter or a click too many is not kept away by the place, but by no button being chosen at first.
+- 380px with 24px inside holds 25 letters of 13px in a line, which is the longest note there is.
+- A button is 32px high, as those that answer for uninstalling and installing are, and 80px wide at least: 「削除」 alone would be too small to hit.
+- The page behind is darker, as it cannot be used until this is answered.
+
+## Room
+
+- What belongs together is nearer than what does not, and the step is large enough to see: 4px within one thing (a heading and its note), 8px between parts of one group (two buttons), 12px to the next group, 24px to another matter. A step from 10 to 12 says nothing. Older parts have other steps too; a new one has these.
+- Text in a frame lines up with the text above and below it. Where a row has a surface of its own, the surface goes out to the side and the text stays in line.
+
+## What differs on purpose
+
+- The pointer is an arrow in Hako itself, used in turn with other apps of the Mac, and a hand in the Bots, read like a page. A button is a part of Hako and is the same in both.
+- The grey of the Bots is a little warm, which tells the windows apart.
+- The selected row of the launcher, and the selected window when switching, are stronger than what is chosen elsewhere, as the desktop shows through.
+- The list at the side of the settings is the blue of macOS, and grey in a window behind, which shows where the keys go.
+
+## The marks of the Bots that move
+
+- The eyes alone move at rest, and stay where they are. What goes from one place to another draws the eye from the text, and a small change in place does so far less.
+- They blink about as often as people do at rest. With long pauses between, each blink was a surprise.
+- The whole mark moves only when an answer is over that nobody has seen, so that it tells something, and one after another, so that it is seen whose answer it was.
+
+## Shadow
+
+- A shadow says how near a thing is, and there are three relations: always there with the page passing below, opened by the part that was pressed, and over the whole window. More steps would tell of an order that is not there. [Atlassian](https://atlassian.design/foundations/elevation) ties each step to a kind of surface as well.
+- Groups in a page are told apart by room or a surface, not by a shadow: nothing in them is nearer than the rest.
+- In dark a shadow hardly shows, so what floats is also lighter than the page, and each has a line where it ends.
+- How strong they are was chosen from pictures of three strengths. Weaker, a menu over the white box to write in was only its line. Stronger, it darkened the text beside it.

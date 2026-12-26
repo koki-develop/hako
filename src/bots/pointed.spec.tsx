@@ -17,6 +17,7 @@ import type {
 } from "./backend";
 import { Bots } from "./Bots";
 
+import values from "../values.css?raw";
 import css from "./style.css?raw";
 
 const row = (id: string, name: string, more: Partial<Row> = {}): Row => ({
@@ -78,7 +79,7 @@ const asks = (shown: Question["shown"]): State => ({
 
 /** The style sheet, with an attribute in the place of the pointer: jsdom has none. */
 const sheet = document.createElement("style");
-sheet.textContent = css.replace(/:hover/g, "[data-pointed]");
+sheet.textContent = (values + css).replace(/:hover/g, "[data-pointed]");
 
 let root: HTMLElement;
 let state: State;

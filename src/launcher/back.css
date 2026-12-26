@@ -3,8 +3,8 @@
   position: absolute;
   top: 16px;
   left: 10px;
-  width: 28px;
-  height: 28px;
+  width: var(--control-icon);
+  height: var(--control-icon);
   padding: 0;
   border: 0;
   border-radius: var(--radius-control);
@@ -24,7 +24,11 @@
 }
 
 .launcher[data-pointer] .back:hover {
-  background: color-mix(in srgb, CanvasText 9%, transparent);
+  background: var(--lit);
+}
+
+.launcher[data-pointer] .back:active {
+  background: var(--fill-lit);
 }
 
 /* What is typed starts after it. */

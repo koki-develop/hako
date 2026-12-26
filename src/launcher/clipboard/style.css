@@ -49,7 +49,7 @@
   justify-content: center;
   margin: 0;
   color: var(--quiet);
-  font-size: 15px;
+  font-size: var(--text-body);
   pointer-events: none;
 }
 
@@ -76,8 +76,8 @@
   border-radius: var(--radius-frame);
   background: var(--panel);
   color: CanvasText;
-  font-size: 14px;
-  line-height: 1.65;
+  font-size: var(--text-body);
+  line-height: var(--lines-few);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -250,7 +250,7 @@
 
 .file-folder {
   color: var(--quiet);
-  font-size: 12px;
+  font-size: var(--text-control);
 }
 
 .copied {

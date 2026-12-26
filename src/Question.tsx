@@ -1,6 +1,8 @@
 import { useEffect, useEffectEvent, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 
+import "./question.css";
+
 type QuestionProps = {
   // What is so, and what to do about it.
   fact: string;
@@ -13,7 +15,7 @@ type QuestionProps = {
 
 // Asks over the whole window before something is deleted, and has the keyboard until
 // it is answered. No button has it at first, so that a Return that was meant for
-// something else deletes nothing. The style is that of the page.
+// something else deletes nothing.
 export function Question({ fact, question, action, onAct, onCancel }: QuestionProps) {
   const box = useRef<HTMLDivElement>(null);
   const factId = useId();
@@ -57,7 +59,9 @@ export function Question({ fact, question, action, onAct, onCancel }: QuestionPr
         aria-describedby={questionId}
         tabIndex={-1}
       >
-        <h2 id={factId}>{fact}</h2>
+        <h2 id={factId} data-quoted={fact.startsWith("「")}>
+          {fact}
+        </h2>
         <p id={questionId}>{question}</p>
         <div className="answers">
           <button type="button" onClick={onCancel}>

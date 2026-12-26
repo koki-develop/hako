@@ -51,5 +51,8 @@ elif ((size > design_limit)); then
 - one that a test can check: the test"
 fi
 
+git cat-file -e ":src/DESIGN-REASONS.md" 2>/dev/null ||
+  fail "src/DESIGN-REASONS.md is not there, and $design sends agents to it"
+
 [[ "$failed" == false ]] || exit 1
 echo "ok: each AGENTS.md is $limit bytes at most and has its CLAUDE.md, and $design is $design_limit at most"

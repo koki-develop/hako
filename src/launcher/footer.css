@@ -1,5 +1,6 @@
-/* The keys at the bottom of a screen (Footer.tsx). They are fainter than the rows, and read at
-   4.5:1 or more on the glass over any desktop. */
+/* The keys at the bottom of a screen (Footer.tsx). What Return does comes before what else
+   there is, which is fainter than the rows. Both read at 4.5:1 or more on the glass over any
+   desktop. */
 .footer {
   display: flex;
   flex: none;
@@ -9,7 +10,7 @@
   box-sizing: border-box;
   height: 38px;
   padding: 0 8px;
-  font-size: 12px;
+  font-size: var(--text-control);
 }
 
 .footer-key {
@@ -22,15 +23,17 @@
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: color-mix(in srgb, CanvasText 90%, transparent);
+  color: var(--quiet);
   font: inherit;
   white-space: nowrap;
 }
 
-/* An extension can give an action a name of any length. */
+/* What Return does. An extension can give it a name of any length. */
 .footer-key:has(> .footer-name) {
   flex: 0 1 auto;
   min-width: 0;
+  color: CanvasText;
+  font-weight: 700;
 }
 
 .footer-name {
@@ -41,9 +44,17 @@
 .footer-key .action-key {
   flex: none;
   color: var(--quiet);
+  font-weight: 400;
 }
 
-.launcher[data-pointer] .footer-key:hover,
+.launcher[data-pointer] .footer-key:hover {
+  background: var(--lit);
+}
+
 .footer-key[aria-expanded="true"] {
-  background: color-mix(in srgb, CanvasText 9%, transparent);
+  background: var(--chosen);
+}
+
+.launcher[data-pointer] .footer-key:active {
+  background: var(--fill-lit);
 }
