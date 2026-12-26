@@ -46,7 +46,7 @@ use crate::lock::lock;
 ///
 /// When one of them has changed, do not merge it: the owner decides how the Bots go
 /// on.
-const VERSION: &str = "2.1.356";
+const VERSION: &str = "2.1.358";
 
 const RELEASES: &str = "https://downloads.claude.ai/claude-code-releases";
 
