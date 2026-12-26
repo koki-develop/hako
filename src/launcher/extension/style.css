@@ -15,7 +15,7 @@
   margin-left: auto;
   overflow: hidden;
   color: color-mix(in srgb, CanvasText 68%, transparent);
-  font-size: 13px;
+  font-size: var(--text-control);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;

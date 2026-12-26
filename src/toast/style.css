@@ -28,8 +28,8 @@ body,
   border-radius: var(--radius-pill);
   background: light-dark(rgb(227 227 227 / 65%), rgb(41 41 41 / 65%));
   color: CanvasText;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: var(--text-control);
+  font-weight: 700;
   white-space: nowrap;
 }
 

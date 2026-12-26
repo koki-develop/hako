@@ -6,15 +6,6 @@
   --quiet: color-mix(in srgb, CanvasText 74%, transparent);
   /* Between two parts of a screen. */
   --line: color-mix(in srgb, CanvasText 12%, transparent);
-  /* What cannot be taken back or went wrong, as text and as what white text is on. */
-  --danger: #b8001c;
-  --danger-fill: #c9252d;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --danger: #ff8a8a;
-  }
 }
 
 /* With Increase Contrast a line stands out at 3:1 from what is next to it. macOS then makes the
@@ -62,7 +53,7 @@ body,
   background: transparent;
   color: CanvasText;
   font: inherit;
-  font-size: 22px;
+  font-size: var(--text-input);
 }
 
 /* Dark enough to read at 4.5:1 on the glass over any desktop. */
@@ -93,7 +84,7 @@ body,
   padding: var(--list-padding-top) 20px 0;
   border-top: 1px solid var(--line);
   color: var(--quiet);
-  font-size: 15px;
+  font-size: var(--text-body);
   line-height: var(--row-height);
 }
 
@@ -106,7 +97,7 @@ body,
   padding: 0 12px;
   border-radius: var(--radius-control);
   color: CanvasText;
-  font-size: 15px;
+  font-size: var(--text-body);
 }
 
 /* The icon keeps its place while its picture is on the way, so the names
@@ -130,12 +121,12 @@ body,
   flex: none;
   width: 28px;
   color: color-mix(in srgb, CanvasText 60%, transparent);
-  font-size: 22px;
+  font-size: var(--text-input);
   text-align: center;
 }
 
 .calculated {
-  font-size: 22px;
+  font-size: var(--text-input);
 }
 
 .hit-name,
@@ -152,7 +143,7 @@ body,
 .hit-place {
   flex: 0 999999 auto;
   color: color-mix(in srgb, CanvasText 68%, transparent);
-  font-size: 13px;
+  font-size: var(--text-control);
 }
 
 /* Says to VoiceOver what it cannot tell from what is seen. */
@@ -187,8 +178,8 @@ body,
   border-radius: var(--radius-small);
   color: color-mix(in srgb, CanvasText var(--key), transparent);
   font: inherit;
-  font-size: 11px;
-  font-weight: 500;
+  font-size: var(--text-key);
+  font-weight: 400;
   line-height: 17px;
   text-align: center;
 }
@@ -202,7 +193,7 @@ body,
   gap: 8px;
   margin-left: auto;
   color: color-mix(in srgb, CanvasText 75%, transparent);
-  font-size: 13px;
+  font-size: var(--text-control);
 }
 
 .hit-lacks svg {
@@ -255,7 +246,7 @@ body,
 /* While the actions are open, one of them is what is selected, and a click on a row
    closes them. */
 .launcher[data-actions] .hit[aria-selected="true"] {
-  background: color-mix(in srgb, CanvasText 9%, transparent);
+  background: var(--fill);
 }
 
 /* Under the clipboard history, which has the keyboard: what is typed stays as it is, and

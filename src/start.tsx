@@ -5,6 +5,7 @@ import { ignoreRightClicks } from "./rightClick";
 import { recordUncaught } from "./uncaught";
 
 import "./radius.css";
+import "./values.css";
 
 // Starts the page of a window, with what no page goes without.
 export function start(page: ReactNode) {
