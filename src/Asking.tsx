@@ -10,6 +10,7 @@ import "./asking.css";
 
 type AskingProps = {
   ref?: Ref<HTMLElement>;
+  // VoiceOver reads it, unless it hides itself as one that adds nothing.
   picture?: ReactNode;
   // What it asks, or what went wrong.
   says: string;
@@ -50,11 +51,7 @@ export function Asking({ ref, picture, says, more, action, onAct, onLeave, told 
   return (
     <main ref={ref}>
       <div className="title-bar" data-tauri-drag-region />
-      {picture && (
-        <div className="picture" aria-hidden="true">
-          {picture}
-        </div>
-      )}
+      {picture && <div className="picture">{picture}</div>}
       <div className="words">
         <h1 ref={heading} tabIndex={-1} data-quotes={says.startsWith("「") ? "" : undefined}>
           {says}

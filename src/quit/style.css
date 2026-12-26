@@ -1,0 +1,40 @@
+.at-work {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 18px;
+  height: 100%;
+  margin: 0;
+  padding: 3px 0 0;
+  list-style: none;
+}
+
+.at-work li {
+  display: grid;
+  grid-template-rows: 60px 18px;
+  justify-items: center;
+  gap: 8px;
+  width: 92px;
+  font-size: var(--text-control);
+  font-weight: 700;
+  line-height: 18px;
+}
+
+/* Not what is drawn in a mark with an svg of its own. */
+.at-work li > svg {
+  width: 60px;
+  height: 60px;
+}
+
+.at-work span {
+  grid-row: 2;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Only words, level with the names. */
+.at-work .others {
+  width: auto;
+}

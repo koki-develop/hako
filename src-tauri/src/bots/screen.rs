@@ -26,6 +26,7 @@ use super::notices::{self, Notices};
 use super::picture::asked_at;
 use super::said::Part;
 use super::talks::{Changes, Returned, Row, Setup, Talks, Told, bot_of};
+use crate::ai::AtWork;
 use crate::beep::beep;
 use crate::{ai, bundle, clipboard, launcher, preferences, system, windows};
 
@@ -82,6 +83,16 @@ impl ai::Feature for Feature {
         let state = app.state::<State>();
         let is_at_work = state.talks.get().is_some_and(Talks::is_any_at_work);
         is_at_work.then_some("実行中の Bot があります")
+    }
+
+    fn who_is_at_work(&self, app: &AppHandle) -> Vec<AtWork> {
+        let state = app.state::<State>();
+        let rows = state.talks.get().map(Talks::at_work).unwrap_or_default();
+        let bots = rows.into_iter().map(|row| AtWork {
+            name: row.name,
+            mark: row.mark,
+        });
+        bots.collect()
     }
 
     fn is_busy(&self, app: &AppHandle) -> bool {

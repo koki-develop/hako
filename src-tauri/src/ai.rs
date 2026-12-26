@@ -18,6 +18,7 @@ mod switch;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 
+use serde::Serialize;
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
 use crate::{items, preferences, windows};
@@ -37,6 +38,9 @@ pub trait Feature: Send + Sync {
     /// Nothing while it is not.
     fn at_work(&self, app: &AppHandle) -> Option<&'static str>;
 
+    /// Who of it is at work then, as the user is shown them before Hako quits.
+    fn who_is_at_work(&self, app: &AppHandle) -> Vec<AtWork>;
+
     /// Whether quitting would cut something of it off, which holds up an update. It can be
     /// more than what the user is told of.
     fn is_busy(&self, app: &AppHandle) -> bool;
@@ -45,6 +49,14 @@ pub trait Feature: Send + Sync {
     /// does. What the user made with it stays, and none of it counts as gone wrong. Not
     /// called on the main thread.
     fn stop(&self, app: &AppHandle);
+}
+
+/// One that is at work, as the user knows it.
+#[derive(Clone, Serialize)]
+pub struct AtWork {
+    pub name: String,
+    /// The number of its picture.
+    pub mark: usize,
 }
 
 /// What the user was about to do as they were asked. Not on the main thread.
@@ -80,6 +92,15 @@ pub fn chosen(app: &AppHandle) -> Option<bool> {
 
 pub fn is_on(app: &AppHandle) -> bool {
     chosen(app) == Some(true)
+}
+
+/// All that are at work.
+pub fn who_is_at_work(app: &AppHandle) -> Vec<AtWork> {
+    let state = app.state::<State>();
+    let features = state.features.iter();
+    features
+        .flat_map(|feature| feature.who_is_at_work(app))
+        .collect()
 }
 
 /// Whether quitting would cut something of them off.

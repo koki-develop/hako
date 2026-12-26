@@ -88,7 +88,7 @@ export function Install() {
 // The extension as the launcher finds it.
 function Preview({ of: { name, title, icon } }: { of: Found }) {
   return (
-    <div className="preview">
+    <div className="preview" aria-hidden="true">
       <div className="preview-launcher">
         <div className="preview-input">{name}</div>
         <div className="preview-row">

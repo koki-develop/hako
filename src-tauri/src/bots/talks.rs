@@ -10,7 +10,7 @@
 //! and the user says so ([`Bot::unfinished`], `drafts.rs`).
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::mem;
@@ -1124,12 +1124,21 @@ impl Talks {
         self.0.pictures.read(id)
     }
 
-    /// Whether a Bot or a worker is at something for the user, also while it waits for an
-    /// answer.
-    pub fn is_any_at_work(&self) -> bool {
+    /// The Bots that are at something for the user, or have a worker that is, also while it
+    /// waits for an answer. In the order of the list.
+    pub fn at_work(&self) -> Vec<Row> {
         let all = self.lock();
-        let mut talks = all.talks.values();
-        talks.any(|talk| talk.runs_something() || talk.is_at_work())
+        let talks = all.talks.iter();
+        let at_work = talks.filter(|(_, talk)| talk.runs_something() || talk.is_at_work());
+        let bots: HashSet<_> = at_work.map(|(id, _)| bot_of(id)).collect();
+        let listed = bots.into_iter().filter_map(|bot| all.list.get(bot));
+        let mut rows: Vec<_> = listed.map(|listed| listed.row.clone()).collect();
+        rows.sort_by(|one, other| one.id.cmp(&other.id));
+        rows
+    }
+
+    pub fn is_any_at_work(&self) -> bool {
+        !self.at_work().is_empty()
     }
 
     /// Whether quitting would cut something off.

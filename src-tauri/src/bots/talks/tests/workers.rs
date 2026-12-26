@@ -394,6 +394,51 @@ fn a_worker_goes_on_while_its_bot_does_not_run() {
 }
 
 #[test]
+fn a_bot_is_at_work_when_it_a_worker_or_a_command_that_it_left_running_is() {
+    let (hako, hear) = running();
+    let other = hako.talks.make("レビュー", 4, "").unwrap().unwrap();
+    let at_work = || {
+        let rows = hako.talks.at_work().into_iter();
+        rows.map(|row| (row.name, row.mark)).collect::<Vec<_>>()
+    };
+    let the_bot = [("Hako".to_string(), 0)];
+    assert_eq!(at_work(), []);
+    assert!(!hako.talks.is_any_at_work());
+
+    let tell = |working| {
+        let worker = Worker { working, ..first() };
+        hako.happens(&hear, Event::Workers(vec![worker]));
+    };
+    tell(true);
+    assert_eq!(at_work(), the_bot);
+    tell(false);
+    assert_eq!(at_work(), []);
+
+    let runs = |tasks: &str| {
+        let line = format!(
+            r#"{{"type":"system","subtype":"background_tasks_changed","tasks":[{tasks}]}}"#
+        );
+        hako.line(&hear, &line);
+    };
+    runs(r#"{"task_type":"local_bash"}"#);
+    assert_eq!(at_work(), the_bot);
+    runs("");
+    assert_eq!(at_work(), []);
+
+    // It is about to answer.
+    hako.talks.say(&hako.bot.id, &["a".into()], false).unwrap();
+    assert_eq!(at_work(), the_bot);
+    // In the order of the list.
+    hako.talks.open(&other.id).unwrap();
+    hako.talks.say(&other.id, &["b".into()], false).unwrap();
+    assert_eq!(
+        at_work(),
+        [&the_bot[..], &[("レビュー".into(), 4)]].concat()
+    );
+    assert!(hako.talks.is_any_at_work());
+}
+
+#[test]
 fn says_in_the_list_which_workers_there_are_and_which_run() {
     let (hako, hear) = running();
     let named = |number: u64, title: &str| Worker {

@@ -5,15 +5,15 @@ Each window has a page: an HTML file at the root of the repository, an entry in 
 ## Rules
 
 - Before you change what a window, a menu or a dialog shows or asks, read `DESIGN.md`.
-- What a page asks of Rust and hears from it is in its `backend.ts`, or in `src/backend.ts` when other pages ask it too, and the names of commands and events are written nowhere else.
+- What a page asks of Rust and hears from it is in its `backend.ts`, or in `src/backend.ts` when others ask it too, and the names of commands and events are nowhere else.
 - Tauri gives an event sent to one window to every page that listens for it without a `target`. A page does not listen for the names of another window's events.
-- What can be worked out without React goes in a file of its own, as `launcher/list.ts` and `launcher/results.ts` do.
+- What can be worked out without React goes in a file of its own, as `launcher/list.ts` does.
 - VoiceOver says nothing of a live region (`role="status"`, `aria-live`) in the launcher. What it is to say by itself goes through `launcher/useAnnounce.ts`.
 - The voice of VoiceOver passes over signs such as ⌘. What shows keys says them in words too, through `HotkeyText.tsx`, `ShortcutKey.tsx` or `Spoken.tsx`.
-- The content security policy of the built app blocks what it does not name: a new kind of picture, font, style or address needs its own allowance in `src-tauri/tauri.conf.json`. Neither jsdom nor `bun run tauri dev` shows a mistake. The built app writes it in the record, which fails the checks in CI.
+- The content security policy of the built app blocks what it does not name: a new kind of picture, font, style or address needs its own allowance in `src-tauri/tauri.conf.json`. Neither jsdom nor `bun run tauri dev` shows a mistake: the built app records it, which fails CI.
 - The launcher's window has more than one screen (`launcher/Screens.tsx`), and Rust says which is on. A new one says it has turned like the others do (`launcher_turned`), and leaves nothing of the user's in the page once the window hides.
 - The clipboard history over the launcher is a window of its own, and its page is in `launcher/over/`: it shows the screen the launcher's window has for the history (`launcher/clipboard/`), and asks Rust for it through `launcher/backend.ts` too.
-- A page tells Rust once it has what to show, and Rust shows the window once the page has drawn that out of sight. An ordinary window does so with `window_ready`, and each of the others with commands of its own, in its `backend.ts`.
+- A page tells Rust once it has what to show, and Rust shows the window once the page has drawn that out of sight. An ordinary window does so with `window_ready`, and each of the others with commands of its own.
 
 Specs sit beside what they cover (`*.spec.ts`, `*.spec.tsx`), with Testing Library in jsdom. jsdom lays nothing out: what depends on layout, focus between apps or the screen is checked in `checks/`.
 
@@ -24,7 +24,7 @@ For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri
 - Use the words engineers see in their apps: 作成, 変更, 削除, not the softer 作る, 変える, 消す, which read as if written for children. What names an action ends on such a word: 「名前を変更」, 「スキルを再読み込み」.
 - Verbs macOS itself uses in its menus stay verbs, such as 開く, 閉じる, 隠す, 取り消す, やり直す, 切り替える, 置き換える, 戻す, 書き出す, 読み込む and ゴミ箱に入れる. So does 押す, for buttons and keys.
 - One thing has one word everywhere. Search `src/`, `src-tauri/src/` and `checks/` for the one Hako has.
-- Someone who sees a screen for the first time can tell what it is about and what a button does. Add a sentence only where they could not without it, and a 「、」 only where it is needed.
+- Someone new to a screen can tell what it is about and what a button does. Add a sentence only where they could not without it, and a 「、」 only where it is needed.
 - Name a thing as its screen does. Where a field is not labelled CLAUDE.md, no message about it says so.
 
 | Not                        | But                              |
@@ -46,7 +46,8 @@ For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri
 - キャンセル closes a question, 取り消す takes back what was done.
 - What failed: 「〜できませんでした」, 「エラーが発生しました」. What is missing: 「〜が見つかりません」. A list with nothing in it: 「〜はありません」, and a search that finds nothing: 「見つかりません」.
 - Before something is deleted: 「〜を削除しますか？」.
+- A question that holds up what goes ahead otherwise says why in its heading: 「実行中の Bot があります」.
 
 These rules are for the title and body of a pull request too. The title is a line of the release notes, so it says what changed for whoever uses Hako: 「fix: アプリを切り替えた直後でも直前のウィンドウに戻る」, not 「fix: MRU の更新順を修正」. The `fix: ` is half-width: with 「：」 the release leaves the change out. Renovate writes its own, but merge its `fix(deps)` with a Japanese `commit_title` that ends in its number, ` (#35)`.
 
-For another word, see how apps written in Japanese, not translated, say it: [CotEditor](https://raw.githubusercontent.com/coteditor/CotEditor/main/CotEditor/Localizables/Application/Localizable.xcstrings), [Misskey](https://raw.githubusercontent.com/misskey-dev/misskey/develop/locales/ja-JP.yml), [Clipy](https://raw.githubusercontent.com/Clipy/Clipy/develop/Clipy/Resources/Localizable.xcstrings).
+For another word, see apps written in Japanese, not translated: [CotEditor](https://raw.githubusercontent.com/coteditor/CotEditor/main/CotEditor/Localizables/Application/Localizable.xcstrings), [Misskey](https://raw.githubusercontent.com/misskey-dev/misskey/develop/locales/ja-JP.yml), [Clipy](https://raw.githubusercontent.com/Clipy/Clipy/develop/Clipy/Resources/Localizable.xcstrings).

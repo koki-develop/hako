@@ -156,6 +156,7 @@ pub fn run() {
         .manage(permissions::AfterClosing::default())
         .manage(permissions::Needed::default())
         .manage(permissions::steps::State::default())
+        .manage(quit::State::default())
         .manage(welcome::State::default())
         .manage(switcher::State::new(Arc::clone(&icons)))
         .manage(toast::State::default())
@@ -258,6 +259,9 @@ pub fn run() {
             ai::turn_ai_on,
             ai::leave_ai,
             ai::turn_ai_off,
+            quit::read_quit,
+            quit::quit_hako,
+            quit::leave_quit,
             settings::read_settings,
             settings::change_settings,
             settings::open_repository,
@@ -349,6 +353,7 @@ pub fn run() {
             permissions::on_window_event(window, event);
             extensions::install::on_window_event(window, event);
             ai::on_window_event(window, event);
+            quit::on_window_event(window, event);
             switcher::on_window_event(window, event);
             #[cfg(feature = "bots")]
             bots::screen::on_window_event(window, event);

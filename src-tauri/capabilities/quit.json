@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "quit",
+  "description": "What the page that asks before Hako quits may ask of Tauri",
+  "windows": ["quit"],
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
+}
