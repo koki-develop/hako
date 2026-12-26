@@ -11,7 +11,7 @@ mod platform;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Wry};
 
-use crate::settings;
+use crate::{quit, settings};
 
 const SETTINGS_ID: &str = "settings";
 const QUIT_ID: &str = "quit";
@@ -34,8 +34,7 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
     if event.id() == SETTINGS_ID {
         settings::open(app);
     } else if event.id() == QUIT_ID {
-        log::info!("quitting from the menu");
-        app.exit(0);
+        quit::ask(app);
     }
 }
 

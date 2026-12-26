@@ -20,6 +20,7 @@ export default defineConfig({
         "welcome.html",
         "install.html",
         "ai.html",
+        "quit.html",
         "bots.html",
       ],
     },

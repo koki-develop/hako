@@ -46,7 +46,7 @@ export function TurnOn() {
 // Who asks, and what it is to use.
 function Linked() {
   return (
-    <div className="linked">
+    <div className="linked" aria-hidden="true">
       <figure>
         <img src={icon} alt="" draggable={false} />
         <figcaption>Hako</figcaption>

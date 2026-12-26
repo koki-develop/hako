@@ -35,7 +35,7 @@ pub struct Waiting {
     asked: Vec<Asked>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Text {
     pub id: String,
     pub parts: Vec<Part>,
@@ -64,6 +64,15 @@ pub struct Back {
 }
 
 impl Waiting {
+    /// With what was said before Hako was opened again, as it is after a Claude Code ended.
+    pub fn left_over(queue: Vec<Text>) -> Waiting {
+        Waiting {
+            queue,
+            held: true,
+            ..Waiting::default()
+        }
+    }
+
     /// What the window shows above the box.
     pub fn queue(&self) -> &[Text] {
         &self.queue
@@ -76,6 +85,40 @@ impl Waiting {
 
     pub fn is_any(&self) -> bool {
         !(self.shown.is_empty() && self.queue.is_empty())
+    }
+
+    /// Whether Claude Code is to read something still, if it ended now.
+    pub fn is_any_left(&self) -> bool {
+        self.left_and_asked_back().0.next().is_some()
+    }
+
+    /// Whether Claude Code is at work on something that it read.
+    pub fn is_any_begun(&self) -> bool {
+        !self.begun.is_empty()
+    }
+
+    /// What is to be there still when Hako ends now, in the order it was said, and what
+    /// goes back to the box then. What Claude Code reads is of the first: only what it
+    /// keeps says whether it got that far.
+    pub fn if_it_ended(&self) -> (Vec<Text>, Option<Vec<Part>>) {
+        let (left, back) = self.left_and_asked_back();
+        let said = self.begun.iter().chain(left).cloned().collect();
+        (said, joined(back.cloned().collect()).parts)
+    }
+
+    /// What nobody read yet, apart from what Claude Code is asked for and the user does not
+    /// want read.
+    fn left_and_asked_back(&self) -> (impl Iterator<Item = &Text>, impl Iterator<Item = &Text>) {
+        let asked = |id: &str, is_dropped: bool| {
+            self.asked.iter().any(|asked| match &asked.what {
+                What::Stop(ids) => !is_dropped && ids.iter().any(|one| one == id),
+                What::One { id: one, back } => *back != is_dropped && one == id,
+            })
+        };
+        let texts = || self.shown.iter().chain(&self.queue);
+        let left = texts().filter(move |text| !asked(&text.id, true) && !asked(&text.id, false));
+        let back = texts().filter(move |text| asked(&text.id, false));
+        (left, back)
     }
 
     /// The user says something. False when it is in the queue, and is not part of the
@@ -276,6 +319,12 @@ impl Waiting {
         self.given.clear();
         self.held = true;
         back
+    }
+
+    /// Claude Code does nothing any more, so it is done with all that it read. It does not
+    /// end an answer to each command of its own.
+    pub fn rests(&mut self) {
+        self.begun.clear();
     }
 
     fn ids(&self) -> Vec<String> {

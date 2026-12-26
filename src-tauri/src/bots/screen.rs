@@ -26,6 +26,7 @@ use super::notices::{self, Notices};
 use super::picture::asked_at;
 use super::said::Part;
 use super::talks::{Changes, Returned, Row, Setup, Talks, Told, bot_of};
+use crate::ai::AtWork;
 use crate::beep::beep;
 use crate::{ai, bundle, clipboard, launcher, preferences, system, windows};
 
@@ -48,8 +49,6 @@ pub struct State {
     coming: AtomicUsize,
     /// Where the page hears of the Bots, while there is one.
     page: Mutex<Option<Channel<News>>>,
-    /// What the user has written to each Bot and not sent, as the page gives it.
-    drafts: Mutex<HashMap<String, serde_json::Value>>,
     /// What the user chose of what the Bots ask, by the IDs of the items.
     choosings: Mutex<HashMap<String, serde_json::Value>>,
 }
@@ -69,7 +68,7 @@ pub struct Begin {
     rows: Vec<Row>,
     /// The Bot to open first.
     open: Option<String>,
-    drafts: HashMap<String, serde_json::Value>,
+    drafts: HashMap<String, Vec<Part>>,
     choosings: HashMap<String, serde_json::Value>,
     /// What goes back into the drafts, above what is there. The page can get one as
     /// news too, with the same number.
@@ -86,6 +85,16 @@ impl ai::Feature for Feature {
         is_at_work.then_some("実行中の Bot があります")
     }
 
+    fn who_is_at_work(&self, app: &AppHandle) -> Vec<AtWork> {
+        let state = app.state::<State>();
+        let rows = state.talks.get().map(Talks::at_work).unwrap_or_default();
+        let bots = rows.into_iter().map(|row| AtWork {
+            name: row.name,
+            mark: row.mark,
+        });
+        bots.collect()
+    }
+
     fn is_busy(&self, app: &AppHandle) -> bool {
         let state = app.state::<State>();
         state.talks.get().is_some_and(Talks::is_any_busy)
@@ -98,7 +107,8 @@ impl ai::Feature for Feature {
         {
             log::error!("failed to close the window of the Bots: {error}");
         }
-        if let Some(talks) = app.state::<State>().talks.get() {
+        // Also when nobody opened a Bot yet: what broke off before is not to go on.
+        if let Ok(talks) = talks(app) {
             talks.end_all();
         }
     }
@@ -227,7 +237,11 @@ fn show_bot(app: &AppHandle, bot: &str) -> Result<(), String> {
 
 /// Hako quits.
 pub fn end(app: &AppHandle) {
-    if let Some(notices) = app.state::<State>().notices.get() {
+    let state = app.state::<State>();
+    if let Some(talks) = state.talks.get() {
+        talks.write_drafts();
+    }
+    if let Some(notices) = state.notices.get() {
         notices.end();
     }
     if let Some(talks) = app.state::<State>().talks.get() {
@@ -235,16 +249,25 @@ pub fn end(app: &AppHandle) {
     }
 }
 
-/// Hako started. The conversations are to last while it does so once a year.
+/// Hako started. The conversations are to last while it does so once a year, and what broke
+/// off when it ended is to be known.
 pub fn start(app: &AppHandle) {
     if has_notices() {
         let _ = app.state::<State>().notices.set(Notices::start());
     }
     let app = app.clone();
     thread::spawn(move || {
-        let kept = talks(&app).map(Talks::keep_all);
-        if let Ok(Err(error)) = kept {
+        let Ok(talks) = talks(&app) else {
+            return;
+        };
+        if let Err(error) = talks.keep_all() {
             log::error!("failed to read the Bots to keep their conversations: {error}");
+        }
+        if !ai::is_on(&app) {
+            // Hako can have ended before all of them did.
+            talks.end_all();
+        } else if let Err(error) = talks.tell_of_unfinished() {
+            log::error!("failed to read the Bots for what broke off: {error}");
         }
     });
 }
@@ -329,13 +352,12 @@ pub async fn follow_bots(app: AppHandle, news: Channel<News>) -> Result<Begin, S
         .find(|row| Some(&row.id) == last.as_ref())
         .or(rows.first())
         .map(|row| row.id.clone());
-    // Both at once, as `keep_draft` changes them.
-    let drafts = lock(&state.drafts);
+    let (drafts, returned) = talks.written();
     Ok(Begin {
         rows,
         open,
-        returned: talks.returned(),
-        drafts: drafts.clone(),
+        returned,
+        drafts,
         choosings: lock(&state.choosings).clone(),
     })
 }
@@ -402,9 +424,7 @@ pub async fn delete_bot(app: AppHandle, id: String) -> Result<(), String> {
     thread::spawn(move || {
         if let Err(error) = talks.delete(&id) {
             log::error!("failed to delete a Bot: {error}");
-            return;
         }
-        lock(&app.state::<State>().drafts).retain(|of, _| bot_of(of) != id);
     });
     Ok(())
 }
@@ -433,12 +453,6 @@ pub async fn say_to_bot(
     // The answer can take a while, which is when they are good for something.
     if let Some(notices) = state.notices.get().filter(|_| said) {
         notices.ask();
-    }
-    let mut drafts = lock(&state.drafts);
-    let written = serde_json::to_value(&parts).ok();
-    // The page can be gone by now, and not take it back itself.
-    if said && drafts.get(&id) == written.as_ref() {
-        drafts.remove(&id);
     }
     Ok(said)
 }
@@ -520,28 +534,22 @@ pub async fn commands_of_bot(
     Ok(commands.find(&typed, first).into_iter().cloned().collect())
 }
 
-/// Keeps what the user has written and not sent, until Hako quits. What came back up
-/// to the number `took` is in it now.
+/// Keeps what the user has written and not sent. What came back up to the number `took` is
+/// in it now.
 #[tauri::command]
 pub async fn keep_draft(
     app: AppHandle,
     id: String,
-    draft: Option<serde_json::Value>,
+    draft: Option<Vec<Part>>,
     took: Option<u64>,
 ) -> Result<(), String> {
     let talks = talks(&app)?;
-    let state = app.state::<State>();
-    let mut drafts = lock(&state.drafts);
-    if let Some(number) = took {
-        talks.took_back(&id, number);
+    let draft = draft.unwrap_or_default();
+    let is_empty = draft.is_empty();
+    talks.write_draft(&id, draft, took);
+    if is_empty {
+        talks.is_empty(&id);
     }
-    match draft {
-        Some(draft) => drafts.insert(id, draft),
-        None => {
-            talks.is_empty(&id);
-            drafts.remove(&id)
-        }
-    };
     Ok(())
 }
 

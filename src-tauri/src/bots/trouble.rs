@@ -108,6 +108,16 @@ impl Trouble {
         }
     }
 
+    /// Hako ended while the Bot was at work.
+    pub fn stopped() -> Trouble {
+        Trouble {
+            says: "作業中に停止しました。",
+            short: "作業中に停止しました。",
+            goes_on: GO_ON,
+            ..Trouble::default()
+        }
+    }
+
     pub fn no_conversation(why: String) -> Trouble {
         Trouble {
             says: "会話の履歴を読み込めませんでした。",
