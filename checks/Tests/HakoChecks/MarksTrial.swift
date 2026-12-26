@@ -142,6 +142,9 @@ private func filmed(
     ]
     try process.run()
     try await body()
+    // It does not end by itself now and then.
+    for _ in 0..<40 where process.isRunning { try await pause(.milliseconds(500)) }
+    if process.isRunning { process.interrupt() }
     process.waitUntilExit()
     let text = try Data(contentsOf: file).base64EncodedString()
     say("FILM \(name) \(text.count)")
