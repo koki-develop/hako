@@ -17,8 +17,6 @@
   --strong: light-dark(#1f1d1b, #ebe8e3);
   --on-strong: light-dark(#fff, #171615);
   --done: light-dark(#1c7339, #6cc083);
-  --delete: #c4262c;
-  --failed: light-dark(#c4262c, #ff8f86);
   --added: light-dark(rgb(46 184 92 / 17%), rgb(63 185 80 / 15%));
   --removed: light-dark(rgb(240 72 72 / 11%), rgb(248 81 73 / 16%));
 
@@ -122,7 +120,7 @@ input[type="text"] {
 
 button:focus-visible,
 a:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--ink) 55%, transparent);
+  outline: var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -361,7 +359,8 @@ aside {
   padding: 0 6px;
   border-radius: var(--radius-control);
   background: var(--box);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 34%, transparent);
+  outline: var(--focus-ring);
+  outline-offset: -2px;
   font-weight: 600;
 }
 
@@ -426,9 +425,7 @@ aside {
   border-radius: var(--radius-float);
   outline: 0;
   background: var(--box);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent),
-    0 24px 60px -10px rgb(0 0 0 / 38%);
+  box-shadow: var(--shadow-dialog);
   text-align: center;
 }
 
@@ -465,8 +462,8 @@ aside {
 }
 
 .question .answers .danger {
-  --over: color-mix(in srgb, var(--delete) 88%, black);
-  background: var(--delete);
+  --over: var(--danger-fill-lit);
+  background: var(--danger-fill);
   color: #fff;
 }
 
@@ -577,7 +574,7 @@ main::before {
 
 .conversation:focus-visible {
   border-radius: var(--radius-frame);
-  outline: 2px solid color-mix(in srgb, var(--ink) 55%, transparent);
+  outline: var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -1031,6 +1028,11 @@ th {
   margin-top: 5px;
 }
 
+/* Red as any other line that says what failed. */
+.trouble > :is(svg, p) {
+  color: var(--danger);
+}
+
 .trouble > :not(svg) {
   grid-column: 2;
 }
@@ -1201,11 +1203,11 @@ button.line {
 }
 
 .of-worker.failed .did {
-  color: var(--failed);
+  color: var(--danger);
 }
 
 .of-worker.failed button.line:hover .did {
-  color: color-mix(in srgb, var(--failed) 75%, var(--ink));
+  color: color-mix(in srgb, var(--danger) 75%, var(--ink));
 }
 
 .of-worker.failed .answer {
@@ -1270,7 +1272,7 @@ button.line {
 
 .line em,
 .lines del {
-  color: var(--failed);
+  color: var(--danger);
   font-style: normal;
 }
 
@@ -1406,7 +1408,7 @@ button.line {
 }
 
 :is(.row, .task-lines div)[data-sign="-"] b {
-  color: var(--failed);
+  color: var(--danger);
 }
 
 .steps > :is(.plan, .answers) {
@@ -1850,10 +1852,7 @@ button.line {
 .composer::after,
 .box {
   border-radius: var(--radius-float);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent),
-    0 1px 3px rgb(0 0 0 / 5%),
-    0 10px 30px -6px rgb(0 0 0 / 12%);
+  box-shadow: var(--shadow-rest);
 }
 
 .box {
@@ -1863,7 +1862,7 @@ button.line {
 .box[data-over="true"] {
   box-shadow:
     0 0 0 2px var(--ink),
-    0 10px 30px -6px rgb(0 0 0 / 20%);
+    var(--shadow-rest);
 }
 
 /* The queue is on a surface of its own, which the box is on too. */
@@ -1874,23 +1873,6 @@ button.line {
   background: var(--bubble);
   content: "";
   pointer-events: none;
-}
-
-@media (prefers-color-scheme: dark) {
-  .composer::after,
-  .box {
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--ink) 11%, transparent),
-      0 12px 32px -4px rgb(0 0 0 / 45%);
-  }
-}
-
-/* The two surfaces are near each other, and a line alone parts them. */
-@media (prefers-contrast: more) {
-  .composer::after,
-  .box {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
-  }
 }
 
 .queue {
@@ -2291,9 +2273,7 @@ main > .bot-form {
   position: absolute;
   z-index: 2;
   border-radius: var(--radius-small);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent),
-    0 12px 32px -4px rgb(0 0 0 / 30%);
+  box-shadow: var(--shadow-menu);
   pointer-events: none;
 }
 
@@ -2355,9 +2335,7 @@ main > .bot-form {
   padding: 6px;
   border-radius: var(--radius-float);
   background: var(--menu);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent),
-    0 12px 32px -4px rgb(0 0 0 / 22%);
+  box-shadow: var(--shadow-menu);
   list-style: none;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -2450,9 +2428,7 @@ main > .bot-form {
   border-radius: var(--radius-float);
   outline: 0;
   background: var(--menu);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent),
-    0 12px 32px -4px rgb(0 0 0 / 22%);
+  box-shadow: var(--shadow-menu);
 }
 
 .menu > div {
@@ -2481,7 +2457,7 @@ main > .bot-form {
 .menu > div[data-danger] {
   position: relative;
   margin-top: 13px;
-  color: light-dark(var(--delete), #ffa49d);
+  color: var(--danger);
 }
 
 .menu > div[data-danger]::before {
@@ -2493,10 +2469,7 @@ main > .bot-form {
 }
 
 .menu > div[data-danger][data-selected] {
-  background: light-dark(
-    color-mix(in srgb, var(--delete) 10%, transparent),
-    color-mix(in srgb, #ffa49d 13%, transparent)
-  );
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 
 /* One with columns is below its button, and shows a picture in each place. */
@@ -2509,13 +2482,6 @@ main > .bot-form {
   row-gap: 2px;
   width: auto;
   padding: 8px;
-  box-shadow:
-    0 0 0 1px
-      light-dark(
-        color-mix(in srgb, var(--ink) 12%, transparent),
-        color-mix(in srgb, var(--ink) 18%, transparent)
-      ),
-    0 12px 32px -4px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 50%));
 }
 .menu[data-columns] > div {
   display: grid;

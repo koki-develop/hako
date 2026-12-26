@@ -41,7 +41,7 @@
 }
 
 .hotkey-wait {
-  outline: 2px solid #0a7aff;
+  outline: var(--focus-ring);
   outline-offset: -2px;
 }
 

@@ -9,7 +9,6 @@
   --soft-hover: light-dark(rgb(23 24 26 / 14%), rgb(255 255 255 / 18%));
   --main-hover: light-dark(#35373b, #d6d6da);
   --on-ink: light-dark(#fff, #17181a);
-  --focus: light-dark(#ff3b1f, #ff4a2e);
 }
 
 body {
@@ -107,7 +106,7 @@ button.main:hover {
 }
 
 button:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: var(--focus-ring);
   outline-offset: 2px;
 }
 

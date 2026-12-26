@@ -1,8 +1,8 @@
 # How the windows look and behave
 
-Read this before you add or change what a window, a menu or a dialog shows. The values are in the CSS, and the words are in `AGENTS.md`.
+Read this before you add or change what a window, a menu or a dialog shows. The words are in `AGENTS.md`, the values in `values.css` and `radius.css`, each named by its use, and the reasons in `DESIGN-REASONS.md`: read that before you change a rule or a value.
 
-All of Hako has one look, its words and corners included, and the rules here hold for every window. What may differ is how things act, and a few points that suit only one of them: Hako itself does what someone expects of an app of the Mac, and the window of the Bots is nearly an app of its own. The two parts near the end name these.
+All of Hako has one look, its words and corners included, and the rules here hold for every window. What may differ is how things act: Hako itself does what someone expects of an app of the Mac, and the window of the Bots is nearly an app of its own.
 
 Older parts differ here and there: take a part, a size or a shade from your own window where that keeps to this file, and the rest from here. The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`) look as macOS has them: there, only what is asked and said counts.
 
@@ -27,9 +27,9 @@ Older parts differ here and there: take a part, a size or a shade from your own 
 - Every window is near white in light and near black in dark, and none is light in one part and dark in another. Choose each shade for light and for dark apart, and look at both.
 - Text reads at 4.5:1, quiet text (`--quiet`) too, on glass over any desktop and on a selected row. Only what cannot be used now may be fainter, such as a button that cannot be pressed yet or a feature that lacks a permission or is not turned on.
 - The font is that of macOS, and bold is 600, in an `h1` too.
-- Red is for the name or button of what deletes or forces, before anyone presses it, for what failed, and for the lines a change removed. A sentence is red as a whole or not at all. The × of a row stays grey. The logo has a red of its own. Colour never says a thing alone.
+- Red (`--danger`) is for the name or button of what deletes or forces, before anyone presses it, for what failed, and for the lines a change removed. A sentence is red as a whole or not at all. The × of a row stays grey. The logo has a red of its own. Colour never says a thing alone.
 - At most one button of a group is filled and strong. The others are faint.
-- Only what floats in a page has a shadow: a menu, a dialog, the box to write in.
+- Only what floats in a page has a shadow: `--shadow-menu`, `--shadow-dialog`, and `--shadow-rest` for the box to write in.
 - With Increase Contrast (`prefers-contrast: more`), what stands out by a faint surface or line alone gets an edge, as in `settings/style.css`.
 
 ## Pointer and keys
@@ -38,7 +38,7 @@ Older parts differ here and there: take a part, a size or a shade from your own 
 - Enter acts on the row that shows as selected at that moment. While something over a list has the keyboard, the selected row of the list is fainter, so that one selection stands out.
 - Escape goes back one step. A screen with no other way back in sight has a button for it.
 - A button that is seldom used may show only under the pointer. The keyboard and VoiceOver reach it all the same, and it shows then.
-- What has the keyboard shows it (`:focus-visible`). While Japanese is being composed, Enter, Escape and the arrows belong to that.
+- What has the keyboard shows `--focus-ring`, but not a box that is the one place to type. While Japanese is being composed, Enter, Escape and the arrows belong to that.
 
 ## Lists and menus
 
@@ -50,7 +50,7 @@ Older parts differ here and there: take a part, a size or a shade from your own 
 ## Asking, waiting, failing
 
 - Ask before an act only where it cannot be undone or weighs much, as uninstalling an app does, and not where the answer is always the same: who typed a text and pressed 「保存」 is not asked 「上書きしますか？」. So one hotkey or one clip goes without a question, and a Bot or all the clips do not.
-- What cannot be undone has no button chosen at first, so that an Enter too many does nothing: `src/Question.tsx`, not `dialog.rs`, where Enter accepts. What goes to the Trash goes ahead on Enter (`src/launcher/uninstall/`), but not on one pressed as the question comes up (`src/useSeen.ts`).
+- What cannot be undone has no button chosen at first, so that an Enter too many does nothing: `src/Question.tsx`, not `dialog.rs`, where Enter accepts.
 - Say what goes: which, how many, how large, in the names macOS or Hako shows for it. Leave out what stays. When something else than 「削除」 was pressed, say first what is so, then ask.
 - Of two buttons side by side, キャンセル is on the left and faint, the act on the right.
 - A button that cannot be pressed yet is there and faint. So is a feature that lacks a permission or is not turned on, and pressing it leads to where the user does that.
