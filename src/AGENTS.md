@@ -19,7 +19,7 @@ Specs sit beside what they cover (`*.spec.ts`, `*.spec.tsx`), with Testing Libra
 
 ## The words Hako shows
 
-For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri/` too. These rules win over the apps named at the end and older text of Hako.
+For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri/`, and for pull requests too. These rules win over the apps named at the end and older text of Hako.
 
 - Use the words engineers see in their apps: 作成, 変更, 削除, not the softer 作る, 変える, 消す, which read as if written for children. What names an action ends on such a word: 「名前を変更」, 「スキルを再読み込み」.
 - Verbs macOS itself uses in its menus stay verbs, such as 開く, 閉じる, 隠す, 取り消す, やり直す, 切り替える, 置き換える, 戻す, 書き出す, 読み込む and ゴミ箱に入れる. So does 押す, for buttons and keys.

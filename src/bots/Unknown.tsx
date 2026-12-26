@@ -2,6 +2,7 @@ import { useRef } from "react";
 
 import { Line, useInSight } from "./Line";
 import { Printed } from "./StepOutput";
+import { UNKNOWN } from "./talk";
 import { useText } from "./useText";
 
 type UnknownProps = {
@@ -17,11 +18,7 @@ export function Unknown({ bot, id, onOpened }: UnknownProps) {
   useInSight(place, text !== null);
   return (
     <div className="steps" ref={place}>
-      <Line
-        words={[{ text: "Hako が対応していない形式の返答です" }]}
-        isOpen={text !== null}
-        onToggle={toggle}
-      />
+      <Line words={[{ text: UNKNOWN }]} isOpen={text !== null} onToggle={toggle} />
       {text !== null && (
         <figure className="code output">
           <Printed text={text} label="返答" from="start" />

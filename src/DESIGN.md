@@ -1,6 +1,6 @@
 # How the windows look and behave
 
-Read this before you add or change what a window, a menu or a dialog shows. The words are in `AGENTS.md`, the values in `values.css` and `radius.css`, each named by its use, and the reasons in `DESIGN-REASONS.md`: read that before you change a rule or a value.
+Read this before you add or change what a window, a menu or a dialog shows. The words are in `AGENTS.md`, the values in `values.css` and `radius.css`, and the reasons in `DESIGN-REASONS.md`: read that before you change a rule or a value.
 
 All of Hako has one look, its words and corners included, and these rules hold in every window. What may differ is how things act: Hako itself does what someone expects of an app of the Mac, and the window of the Bots is nearly an app of its own.
 
@@ -45,7 +45,7 @@ The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`)
 
 - What can be set is there from the start: nobody adds a row first to set it.
 - A row has what it is chosen by, and an icon only where the icons differ. In its menu, what deletes is last, below a line, with 「…」 when a question follows.
-- A row without a menu that can be taken away has a × at its end (`CrossButton.tsx`, `CrossMark` in the Bots), not a bin. A pencil means editing in place.
+- A row without a menu that can be taken away has a × at its end, not a bin. A pencil means editing in place.
 - Write nothing the next feature makes untrue, such as a count or a list of features.
 
 ## Asking, waiting, failing
@@ -60,7 +60,7 @@ The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`)
 - Say that something worked only where the result is out of sight: with a ✓ in what was pressed, or, once the window is gone, in a notice that takes neither keys nor clicks.
 - An empty list says so in one quiet line in its place, and not how to fill it.
 - Add no step to what is done often.
-- Movement is short and tells something. With Reduce Motion it is left out, and a spinner turns slowly.
+- Movement is short and tells something. With Reduce Motion it is left out, and a spinner turns slowly. At rest only the eyes of the Bots in the list move.
 
 ## Hako itself, without the Bots
 

@@ -1290,6 +1290,7 @@ test("opens an answer in a form that it does not know", async () => {
   kept.a = [{ id: "chart", at: null, what: { type: "unknown" } }];
   await start();
   const line = pressed("Hako が対応していない形式の返答です");
+  expect(screen.getAllByRole("status")[0].textContent).toBe(line.textContent);
   fireEvent.click(line);
   await settle();
   expect(document.querySelector("pre")!.textContent).toBe(outputs.chart.value);

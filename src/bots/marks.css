@@ -1,0 +1,1127 @@
+/* How the marks of the Bots move. `lively.ts` says when: with `data-play` each does what is
+   its own once. Blinks and looks elsewhere are its own work, picture by picture. The parts
+   are in `botMarks.tsx`. */
+
+.bot-mark {
+  overflow: visible;
+}
+/* A layer of its own, so that only the mark is drawn again, not the list. */
+.bot .bot-mark {
+  will-change: transform;
+}
+.bot-mark :is(g, rect, path) {
+  transform-box: view-box;
+}
+.bot-mark .blink {
+  transform-origin: 48px var(--eyes);
+}
+.bot-mark .hole {
+  transform-origin: 48px 64px;
+}
+.bot-mark[data-kind="tent"] .all {
+  transform-origin: 48px 90px;
+}
+.bot-mark[data-kind="milk"] .all {
+  transform-origin: 48px 91px;
+}
+.bot-mark[data-kind="bird"] .move {
+  transform-origin: 48px 54px;
+}
+.bot-mark .cap {
+  transform-origin: 12px 33px;
+}
+.bot-mark[data-kind="milk"] .lid {
+  transform-origin: 62.5px 42.5px;
+}
+.bot-mark .tube {
+  transform-origin: 40px 48px;
+}
+.bot-mark .key {
+  transform-origin: 81px 65.5px;
+}
+.bot-mark[data-kind="gift"] .lid {
+  transform-origin: 12px 40px;
+}
+.bot-mark .open {
+  transform-origin: 33px 50px;
+}
+.bot-mark[data-kind="tool"] .lid {
+  transform-origin: 88px 36px;
+}
+.bot-mark[data-kind="pot"] .lid {
+  transform-origin: 48px 36px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bot-mark[data-play] :is(g, rect, path) {
+    /* In one line without a name, the build makes `animation: none` of it. */
+    animation-duration: 1.5s;
+    animation-timing-function: ease-in-out;
+    animation-fill-mode: both;
+  }
+
+  /* Hides, and comes out looking the other way. */
+  [data-kind="box"][data-play] {
+    & .move {
+      animation-name: box-move;
+    }
+    & .look {
+      animation-name: box-look;
+    }
+    & .blink {
+      animation-name: box-blink;
+    }
+  }
+  @keyframes box-move {
+    0% {
+      transform: none;
+    }
+    10% {
+      transform: translateY(-3px);
+      animation-timing-function: ease-in;
+    }
+    21% {
+      transform: translateY(22px);
+    }
+    40% {
+      transform: translateY(22px);
+      animation-timing-function: ease-out;
+    }
+    51% {
+      transform: translateY(-4px);
+    }
+    59%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes box-look {
+    0%,
+    24% {
+      transform: none;
+    }
+    36%,
+    72% {
+      transform: translateX(-8.1px);
+    }
+    79%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes box-blink {
+    0%,
+    13% {
+      transform: none;
+    }
+    21%,
+    40% {
+      transform: scaleY(0.4);
+    }
+    47%,
+    84% {
+      transform: none;
+    }
+    89% {
+      transform: scaleY(0.08);
+    }
+    98%,
+    100% {
+      transform: none;
+    }
+  }
+
+  /* Its cap hops, and it shuts its eyes as that lands. */
+  [data-kind="post"][data-play] {
+    & .cap {
+      animation-name: post-cap;
+    }
+    & .blink {
+      animation-name: post-blink;
+    }
+  }
+  @keyframes post-cap {
+    0% {
+      transform: translateY(0) rotate(0deg);
+    }
+    8% {
+      transform: translateY(2.5px) rotate(0deg);
+      animation-timing-function: ease-out;
+    }
+    23% {
+      transform: translateY(-6px) rotate(-8deg);
+    }
+    36% {
+      transform: translateY(-6px) rotate(-8deg);
+      animation-timing-function: ease-in;
+    }
+    46% {
+      transform: translateY(2.5px) rotate(0deg);
+      animation-timing-function: ease-out;
+    }
+    55% {
+      transform: translateY(-2.5px) rotate(-3deg);
+      animation-timing-function: ease-in;
+    }
+    64%,
+    100% {
+      transform: translateY(0) rotate(0deg);
+    }
+  }
+  @keyframes post-blink {
+    0%,
+    41% {
+      transform: none;
+    }
+    46%,
+    51% {
+      transform: scaleY(0.08);
+    }
+    59%,
+    78% {
+      transform: none;
+    }
+    83% {
+      transform: scaleY(0.08);
+    }
+    92%,
+    100% {
+      transform: none;
+    }
+  }
+
+  /* Snaps shut, and opens with wide eyes. The lid and the inside, 26 high, move alike. */
+  [data-kind="chest"][data-play] {
+    & .lid {
+      animation-name: chest-lid;
+    }
+    & .hole {
+      animation-name: chest-hole;
+    }
+    & .lids {
+      animation-name: chest-lids;
+    }
+    & .look {
+      animation-name: chest-look;
+    }
+  }
+  @keyframes chest-lid {
+    0% {
+      transform: none;
+      animation-timing-function: ease-in;
+    }
+    14% {
+      transform: translateY(26px);
+    }
+    34% {
+      transform: translateY(26px);
+      animation-timing-function: ease-out;
+    }
+    45% {
+      transform: translateY(-5.2px);
+    }
+    72% {
+      transform: translateY(-5.2px);
+    }
+    84%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes chest-hole {
+    0% {
+      transform: none;
+      animation-timing-function: ease-in;
+    }
+    14% {
+      transform: scaleY(0);
+    }
+    34% {
+      transform: scaleY(0);
+      animation-timing-function: ease-out;
+    }
+    45% {
+      transform: scaleY(1.2);
+    }
+    72% {
+      transform: scaleY(1.2);
+    }
+    84%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes chest-lids {
+    0%,
+    20% {
+      transform: none;
+    }
+    30%,
+    72% {
+      transform: translateY(-7px);
+    }
+    84%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes chest-look {
+    0%,
+    50% {
+      transform: none;
+    }
+    56%,
+    70% {
+      transform: translateX(7.2px);
+    }
+    80%,
+    100% {
+      transform: none;
+    }
+  }
+
+  /* Cocks its head, as a bird does. */
+  [data-kind="bird"][data-play] {
+    & .move {
+      animation-name: bird-move;
+    }
+    & .look {
+      animation-name: bird-look;
+    }
+    & .blink {
+      animation-name: bird-blink;
+    }
+  }
+  @keyframes bird-move {
+    0%,
+    4% {
+      transform: none;
+    }
+    9%,
+    32% {
+      transform: rotate(-14deg);
+    }
+    37%,
+    62% {
+      transform: rotate(14deg);
+    }
+    67%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes bird-look {
+    0%,
+    4% {
+      transform: none;
+    }
+    9%,
+    32% {
+      transform: translate(6.6px, -5.7px);
+    }
+    37%,
+    62% {
+      transform: translate(0, -5.7px);
+    }
+    67%,
+    80% {
+      transform: translate(3.3px, -2.8px);
+    }
+    85%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes bird-blink {
+    0%,
+    44% {
+      transform: none;
+    }
+    48% {
+      transform: scaleY(0.08);
+    }
+    53%,
+    70% {
+      transform: none;
+    }
+    74% {
+      transform: scaleY(0.08);
+    }
+    79%,
+    100% {
+      transform: none;
+    }
+  }
+
+  /* Goes under, and slowly puts its eyes out to look around. */
+  [data-kind="jar"][data-play] {
+    & :is(g, path) {
+      animation-duration: 1.9s;
+    }
+    & .move {
+      animation-name: jar-move;
+    }
+    & .look {
+      animation-name: jar-look;
+    }
+  }
+  @keyframes jar-move {
+    0% {
+      transform: none;
+    }
+    14% {
+      transform: translateY(25px);
+    }
+    28% {
+      transform: translateY(25px);
+    }
+    46%,
+    60% {
+      transform: translateY(5px);
+    }
+    70%,
+    82% {
+      transform: translateY(-4px);
+    }
+    92%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes jar-look {
+    0%,
+    20% {
+      transform: none;
+    }
+    28%,
+    50% {
+      transform: translateX(-6px);
+    }
+    57%,
+    100% {
+      transform: none;
+    }
+  }
+
+  /* Nods off, and wakes with a start. */
+  [data-kind="tent"][data-play] {
+    & :is(g, path) {
+      animation-duration: 2.2s;
+    }
+    & .all {
+      animation-name: tent-all;
+    }
+    & .iris {
+      animation-name: tent-iris;
+    }
+    & .blink {
+      animation-name: tent-blink;
+    }
+    & .look {
+      animation-name: tent-look;
+    }
+  }
+  @keyframes tent-all {
+    0% {
+      transform: none;
+    }
+    40%,
+    56% {
+      transform: scaleY(0.95);
+    }
+    62% {
+      transform: scaleY(1.06);
+    }
+    70%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes tent-blink {
+    0% {
+      transform: none;
+    }
+    14% {
+      transform: scaleY(0.45);
+    }
+    22% {
+      transform: scaleY(0.65);
+    }
+    38%,
+    56% {
+      transform: scaleY(0.14);
+    }
+    61% {
+      transform: scaleY(1.15);
+    }
+    69%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes tent-iris {
+    0%,
+    30% {
+      opacity: 1;
+    }
+    36%,
+    57% {
+      opacity: 0;
+    }
+    58%,
+    100% {
+      opacity: 1;
+    }
+  }
+  @keyframes tent-look {
+    0% {
+      transform: none;
+    }
+    30%,
+    58% {
+      transform: translateY(5px);
+    }
+    64%,
+    68% {
+      transform: translateX(-5px);
+    }
+    74%,
+    84% {
+      transform: translateX(4px);
+    }
+    91%,
+    100% {
+      transform: none;
+    }
+  }
+
+  /* The lid flies up with both eyes open, and it winks again. */
+  [data-kind="gift"][data-play] {
+    & .lid {
+      animation-name: gift-lid;
+    }
+    & .wink {
+      animation-name: gift-wink;
+    }
+    & .open {
+      animation-name: gift-open;
+    }
+    & .look {
+      animation-name: gift-look;
+    }
+  }
+  @keyframes gift-lid {
+    0% {
+      transform: none;
+    }
+    8% {
+      transform: translateY(2px);
+      animation-timing-function: ease-out;
+    }
+    24% {
+      transform: translateY(-9px) rotate(-7deg);
+    }
+    36% {
+      transform: translateY(-9px) rotate(-5deg);
+      animation-timing-function: ease-in;
+    }
+    47% {
+      transform: translateY(2px);
+      animation-timing-function: ease-out;
+    }
+    55% {
+      transform: translateY(-3px) rotate(-2deg);
+      animation-timing-function: ease-in;
+    }
+    63%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes gift-wink {
+    0%,
+    11% {
+      opacity: 1;
+    }
+    12%,
+    78% {
+      opacity: 0;
+    }
+    79%,
+    100% {
+      opacity: 1;
+    }
+  }
+  @keyframes gift-open {
+    0%,
+    11% {
+      opacity: 0;
+      transform: scaleY(0.1);
+    }
+    12% {
+      opacity: 1;
+      transform: scaleY(0.1);
+    }
+    20%,
+    72% {
+      opacity: 1;
+      transform: none;
+    }
+    78% {
+      opacity: 1;
+      transform: scaleY(0.1);
+    }
+    79%,
+    100% {
+      opacity: 0;
+      transform: scaleY(0.1);
+    }
+  }
+  @keyframes gift-look {
+    0%,
+    12% {
+      transform: none;
+    }
+    20%,
+    42% {
+      transform: translateY(-5px);
+    }
+    52%,
+    100% {
+      transform: none;
+    }
+  }
+
+  /* Goes off and on again. */
+  [data-kind="tv"][data-play] {
+    & .tube {
+      animation-name: tv-tube;
+    }
+    & .iris {
+      animation-name: tv-iris;
+    }
+    & .key {
+      animation-name: tv-key;
+    }
+    & .look {
+      animation-name: tv-look;
+    }
+  }
+  @keyframes tv-tube {
+    0%,
+    7% {
+      transform: none;
+    }
+    15% {
+      transform: scale(1, 0.1);
+    }
+    24%,
+    44% {
+      transform: scale(0, 0.1);
+    }
+    50% {
+      transform: scale(1, 0.1);
+    }
+    57% {
+      transform: scale(1.02, 1.08);
+    }
+    63%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes tv-iris {
+    0%,
+    11% {
+      opacity: 1;
+    }
+    13%,
+    51% {
+      opacity: 0;
+    }
+    54%,
+    100% {
+      opacity: 1;
+    }
+  }
+  @keyframes tv-key {
+    0% {
+      transform: none;
+    }
+    5%,
+    9% {
+      transform: scale(0.7);
+    }
+    15%,
+    36% {
+      transform: none;
+    }
+    41%,
+    45% {
+      transform: scale(0.7);
+    }
+    52%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes tv-look {
+    0%,
+    30% {
+      transform: none;
+    }
+    40%,
+    68% {
+      transform: translateX(-9px);
+    }
+    75%,
+    86% {
+      transform: translateX(3px);
+    }
+    93%,
+    100% {
+      transform: none;
+    }
+  }
+
+  /* Rattles its lid twice. */
+  [data-kind="tool"][data-play] {
+    & :is(g, path) {
+      animation-duration: 1.3s;
+    }
+    & .lid {
+      animation-name: tool-lid;
+    }
+    & .look {
+      animation-name: tool-look;
+    }
+    & .blink {
+      animation-name: tool-blink;
+    }
+  }
+  @keyframes tool-lid {
+    0% {
+      transform: none;
+      animation-timing-function: ease-out;
+    }
+    14% {
+      transform: rotate(10deg);
+      animation-timing-function: ease-in;
+    }
+    25% {
+      transform: rotate(-5deg);
+    }
+    29% {
+      transform: rotate(-5deg);
+      animation-timing-function: ease-out;
+    }
+    42% {
+      transform: rotate(10deg);
+      animation-timing-function: ease-in;
+    }
+    53% {
+      transform: rotate(-5deg);
+    }
+    60% {
+      transform: rotate(-5deg);
+    }
+    74%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes tool-look {
+    0% {
+      transform: none;
+    }
+    12%,
+    48% {
+      transform: translate(3.8px, -5px);
+    }
+    62%,
+    78% {
+      transform: translateX(7.7px);
+    }
+    90%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes tool-blink {
+    0%,
+    20% {
+      transform: none;
+    }
+    25% {
+      transform: scaleY(0.08);
+    }
+    33%,
+    48% {
+      transform: none;
+    }
+    53% {
+      transform: scaleY(0.08);
+    }
+    62%,
+    100% {
+      transform: none;
+    }
+  }
+
+  /* Walks to and fro behind the boards. */
+  [data-kind="crate"][data-play] {
+    & :is(g, rect) {
+      animation-duration: 2s;
+    }
+    & .move {
+      animation-name: crate-move;
+    }
+    & .step {
+      animation-name: crate-step;
+    }
+    & .look {
+      animation-name: crate-look;
+    }
+  }
+  @keyframes crate-move {
+    0%,
+    4% {
+      transform: none;
+    }
+    24%,
+    34% {
+      transform: translateX(-11.5px);
+    }
+    66%,
+    76% {
+      transform: translateX(11.5px);
+    }
+    96%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes crate-step {
+    0%,
+    4%,
+    14%,
+    24%,
+    34%,
+    44.5%,
+    55%,
+    66%,
+    76%,
+    86%,
+    96%,
+    100% {
+      transform: none;
+    }
+    9%,
+    19%,
+    39%,
+    50%,
+    60.5%,
+    81%,
+    91% {
+      transform: translateY(-3.5px);
+    }
+  }
+  @keyframes crate-look {
+    0% {
+      transform: none;
+    }
+    6%,
+    28% {
+      transform: translate(-3px, -4px);
+    }
+    36%,
+    70% {
+      transform: translate(6px, -4px);
+    }
+    78%,
+    90% {
+      transform: translate(-3px, -4px);
+    }
+    98%,
+    100% {
+      transform: none;
+    }
+  }
+
+  /* The lid rattles and rises, with a look up at it. */
+  [data-kind="pot"][data-play] {
+    & .lid {
+      animation-name: pot-lid;
+    }
+    & .look {
+      animation-name: pot-look;
+    }
+  }
+  @keyframes pot-lid {
+    0%,
+    16%,
+    32% {
+      transform: none;
+    }
+    8%,
+    24% {
+      transform: translateY(-3px) rotate(-7deg);
+    }
+    40% {
+      transform: none;
+      animation-timing-function: ease-out;
+    }
+    52%,
+    66% {
+      transform: translateY(-6px) rotate(-10deg);
+    }
+    66.01% {
+      transform: translateY(-6px) rotate(-10deg);
+      animation-timing-function: ease-in;
+    }
+    76% {
+      transform: translateY(1px) rotate(0deg);
+    }
+    82% {
+      transform: translateY(-2px) rotate(-3deg);
+    }
+    89%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes pot-look {
+    0%,
+    6% {
+      transform: none;
+    }
+    12%,
+    20% {
+      transform: translateX(-6.5px);
+    }
+    27%,
+    38% {
+      transform: none;
+    }
+    48%,
+    66% {
+      transform: translate(-3.2px, -1.6px);
+    }
+    76%,
+    86% {
+      transform: translate(-3.2px, 6px);
+    }
+    95%,
+    100% {
+      transform: none;
+    }
+  }
+
+  /* Is shaken, until its eyes turn. */
+  [data-kind="milk"][data-play] {
+    & :is(g, path) {
+      animation-duration: 1.7s;
+    }
+    & .all {
+      animation-name: milk-all;
+    }
+    & .wave {
+      animation-name: milk-wave;
+    }
+    & .lid {
+      animation-name: milk-lid;
+    }
+    & .look {
+      animation-name: milk-look;
+      animation-timing-function: linear;
+    }
+  }
+  @keyframes milk-all {
+    0% {
+      transform: none;
+    }
+    7% {
+      transform: rotate(-7deg);
+    }
+    16% {
+      transform: rotate(7deg);
+    }
+    25% {
+      transform: rotate(-7deg);
+    }
+    34% {
+      transform: rotate(6deg);
+    }
+    43% {
+      transform: rotate(-3deg);
+    }
+    51%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes milk-lid {
+    0%,
+    32% {
+      transform: none;
+    }
+    38%,
+    86% {
+      transform: scaleY(0);
+    }
+    93%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes milk-wave {
+    0% {
+      transform: none;
+    }
+    11% {
+      transform: translateX(12px);
+    }
+    20% {
+      transform: translateX(-12px);
+    }
+    29% {
+      transform: translateX(12px);
+    }
+    39% {
+      transform: translateX(-10px);
+    }
+    50% {
+      transform: translateX(7px);
+    }
+    62% {
+      transform: translateX(-4px);
+    }
+    74%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes milk-look {
+    0%,
+    34% {
+      transform: none;
+    }
+    40%,
+    64% {
+      transform: translateY(0) translateX(4.7px);
+    }
+    46%,
+    70% {
+      transform: translate(4.7px, -4.7px);
+    }
+    52%,
+    76% {
+      transform: translate(0, -4.7px);
+    }
+    58%,
+    84%,
+    100% {
+      transform: none;
+    }
+  }
+}
+/* Where the eyes look besides ahead, two for each, and how high they are. */
+[data-kind="box"] {
+  --eyes: 62px;
+  --ax: -8px;
+  --ay: 0px;
+  --bx: -4px;
+  --by: -3px;
+}
+[data-kind="post"] {
+  --eyes: 49.5px;
+  --ax: -3.5px;
+  --ay: 3.5px;
+  --bx: 3.5px;
+  --by: 3.5px;
+}
+[data-kind="chest"] {
+  --eyes: 51px;
+  --ax: 7.2px;
+  --ay: 0px;
+  --bx: 3.6px;
+  --by: 2px;
+}
+[data-kind="bird"] {
+  --eyes: 54px;
+  --ax: 6.6px;
+  --ay: 0px;
+  --bx: 6.6px;
+  --by: -5.7px;
+}
+[data-kind="jar"] {
+  --eyes: 25px;
+  --ax: -6px;
+  --ay: 0px;
+  --bx: -3px;
+  --by: -3px;
+}
+[data-kind="tent"] {
+  --eyes: 71px;
+  --ax: -4.5px;
+  --ay: 4px;
+  --bx: 4px;
+  --by: 4px;
+}
+[data-kind="gift"] {
+  --eyes: 50px;
+  --ax: -5px;
+  --ay: 0px;
+  --bx: 2.5px;
+  --by: -4px;
+}
+[data-kind="tv"] {
+  --eyes: 48px;
+  --ax: -9px;
+  --ay: 2px;
+  --bx: 5px;
+  --by: 2px;
+}
+[data-kind="tool"] {
+  --eyes: 50px;
+  --ax: 7.7px;
+  --ay: 0px;
+  --bx: 3.8px;
+  --by: -4px;
+}
+[data-kind="crate"] {
+  --eyes: 47.5px;
+  --ax: -3px;
+  --ay: -4px;
+  --bx: 6px;
+  --by: -4px;
+}
+[data-kind="pot"] {
+  --eyes: 49px;
+  --ax: -6.5px;
+  --ay: 0px;
+  --bx: -3px;
+  --by: 5px;
+}
+[data-kind="milk"] {
+  --eyes: 54px;
+  --ax: 4.7px;
+  --ay: 0px;
+  --bx: 0px;
+  --by: -4.7px;
+}
+
+/* `lively.ts` says how far they have turned to each. */
+.bot-mark .look {
+  transform: translate(
+    calc(var(--a, 0) * var(--ax) + var(--b, 0) * var(--bx)),
+    calc(var(--a, 0) * var(--ay) + var(--b, 0) * var(--by))
+  );
+}
+
+/* The rules for the pictures of the window are not for the pane that the milk is behind. */
+.bot-mark svg.pane {
+  width: 72px;
+  height: 24px;
+  stroke: none;
+}

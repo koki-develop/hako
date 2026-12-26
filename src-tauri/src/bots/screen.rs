@@ -813,6 +813,10 @@ mod tests {
             news(Told::GoTo),
             serde_json::json!({ "bot": "b", "type": "goTo" })
         );
+        assert_eq!(
+            news(Told::Answered),
+            serde_json::json!({ "bot": "b", "type": "answered" })
+        );
         let back = Returned {
             number: 1,
             parts: vec!["a".into()],

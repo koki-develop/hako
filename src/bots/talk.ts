@@ -130,10 +130,14 @@ export function withEarlier(
   return { ...talk, items: [...earlier, ...talk.items], whole: earlier.length === 0 };
 }
 
+// What stands in the place of an answer in a form that Hako does not know.
+export const UNKNOWN = "Hako が対応していない形式の返答です";
+
 export function lastAnswer(items: Item[]): string {
   for (let at = items.length - 1; at >= 0; at--) {
     const { what } = items[at];
     if (what.type === "answer") return what.text;
+    if (what.type === "unknown") return UNKNOWN;
   }
   return "";
 }
