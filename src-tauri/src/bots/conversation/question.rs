@@ -7,7 +7,7 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
 use super::diff::whole;
-use super::form::{self, Asked, Field, Page, Unknown, Wants};
+use super::form::{self, Asked, Done, Field, Page, Unknown, Wants};
 use super::line::Text;
 use super::tool::{PLAN, QUESTION};
 use crate::bots::asked::{Became, OfServer};
@@ -359,6 +359,15 @@ impl Question {
             Shown::Link { page, opened, .. } => Some((page, *opened)),
             _ => None,
         }
+    }
+
+    /// Whether it is the page that the user is `done` with.
+    pub fn is_done(&self, done: &Done) -> bool {
+        let page = self.page().and_then(|(page, _)| page.id.as_ref());
+        let About::OfServer { server, .. } = &self.about else {
+            return false;
+        };
+        page == Some(&done.id) && *server == done.server
     }
 
     pub fn was_opened(&mut self) {

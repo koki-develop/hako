@@ -41,7 +41,7 @@ use super::picture::{About as Size, Pictures};
 use super::said::{self, Image, Part};
 use super::trouble::Trouble;
 use super::waiting::{self, Back, Text, Waiting};
-use super::{hako_bots, instructions, login_shell, markdown};
+use super::{hako_bots, instructions, login_shell, words};
 use crate::ai::{Got, No};
 use crate::trash::trash;
 use workers::{Hand, Heard, WorkerRow};
@@ -802,6 +802,22 @@ impl Talks {
         let mut all = self.lock();
         let left = mem::take(&mut all.view).open;
         self.leave(&mut all, left);
+    }
+
+    /// Hako quits, and Claude Code with it. Nobody can answer any more, and nothing else
+    /// says that there was a question of an MCP server.
+    pub fn end(&self) {
+        let mut all = self.lock();
+        let asks = |(_, talk): &(&String, &Talk)| !talk.asks.is_empty();
+        let ids: Vec<_> = all
+            .talks
+            .iter()
+            .filter(asks)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in ids {
+            self.change(&mut all, &id, |talk, _| talk.take_back_all());
+        }
     }
 
     /// The user went elsewhere from the conversation that was open, and is to come back
@@ -1915,7 +1931,7 @@ impl Listed {
         };
         say(notices::of_words(bot), last);
         let own = talk.asks.iter();
-        let own = own.map(|asks| (asks.id.clone(), markdown::first_line(&asks.sentence)));
+        let own = own.map(|asks| (asks.id.clone(), words::notice(&asks.about)));
         let of_workers = self.asking.iter().map(|asking| {
             let id = format!("{}/{}", asking.worker, asking.question.id);
             (id, format!("「{}」{}", asking.title, asking.wish))
@@ -2126,11 +2142,8 @@ impl Talk {
         if !self.asks.iter().any(is_open) {
             return None;
         }
-        let done = Some(form::done(line)?);
-        let is_it = |asks: &Question| {
-            let page = asks.page().filter(|(_, opened)| *opened);
-            page.is_some_and(|(page, _)| page.id == done)
-        };
+        let done = form::done(line)?;
+        let is_it = |asks: &Question| is_open(asks) && asks.is_done(&done);
         self.asks.iter().position(is_it)
     }
 
@@ -4430,7 +4443,7 @@ mod tests {
         let done = |id: &str| {
             hako.line(
                 &hear,
-                &format!(r#"{{"type":"system","subtype":"elicitation_complete","elicitation_id":"e{id}"}}"#),
+                &format!(r#"{{"type":"system","subtype":"elicitation_complete","mcp_server_name":"a","elicitation_id":"e{id}"}}"#),
             );
         };
         let accepted = |id: &str| {
@@ -4449,6 +4462,10 @@ mod tests {
         hako.talks.opened(bot, "1");
         assert!(matches!(hako.told(), Told::Now(State::Asks(asks)) if asks.page().unwrap().1));
         done("2");
+        hako.line(
+            &hear,
+            r#"{"type":"system","subtype":"elicitation_complete","mcp_server_name":"b","elicitation_id":"e1"}"#,
+        );
         hako.asks_nothing();
         done("1");
         accepted(r#""1""#);
@@ -4463,6 +4480,15 @@ mod tests {
         let expected = Became::Opened("a.b".into());
         assert!(kept.iter().all(|asked| asked.what.became == expected));
         assert_eq!(kept.len(), 2);
+
+        // Hako quits before there is an answer.
+        asks("4");
+        hako.talks.end();
+        let kept = hako.bots.asked(bot).unwrap().pop().unwrap();
+        assert_eq!(
+            (&*kept.id, kept.what.became),
+            ("asked/4", Became::TakenBack)
+        );
     }
 
     #[test]

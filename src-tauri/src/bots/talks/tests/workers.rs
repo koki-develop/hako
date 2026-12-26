@@ -875,6 +875,25 @@ fn has_what_a_server_asked_a_worker_when_the_user_goes_to_it_after_that() {
 }
 
 #[test]
+fn says_that_the_user_opened_the_page_of_a_worker() {
+    let (hako, hear) = running();
+    hako.is(&hear, 1, RUNNING);
+    hako.says(
+        &hear,
+        2,
+        r#"{"type":"control_request","request_id":"q","request":{"subtype":"elicitation","mcp_server_name":"a","message":"接続","mode":"url","url":"https://a.b"}}"#,
+    );
+    for opened in [false, true] {
+        let Told::Asking(asking) = hako.told() else {
+            panic!();
+        };
+        assert_eq!(asking.len(), 1);
+        assert_eq!(asking[0].question.page().unwrap().1, opened);
+        hako.talks.opened(&hako.worker(), "q");
+    }
+}
+
+#[test]
 fn shows_a_worker_that_was_cleared_with_what_was_before() {
     let mut worker = first();
     worker.sessions.push("s2".into());

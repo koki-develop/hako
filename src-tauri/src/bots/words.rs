@@ -1,6 +1,7 @@
 //! What a Bot asks before it goes on, in words. No Tauri types.
 
 use super::conversation::question::{About, Wanted};
+use super::markdown;
 
 pub fn sentence(about: &About) -> String {
     match about {
@@ -15,6 +16,28 @@ pub fn sentence(about: &About) -> String {
         | About::OfServer {
             message: question, ..
         } => question.clone(),
+    }
+}
+
+/// The notice of it, in one line. It is under the name of the Bot, so it says when it is
+/// not the Bot that asks.
+pub fn notice(about: &About) -> String {
+    match about {
+        About::OfServer {
+            server,
+            message,
+            wants,
+        } => {
+            let what = match wants {
+                Wanted::Answer => "質問",
+                Wanted::Confirmation => "確認",
+                Wanted::Visit => "リンク",
+            };
+            let message = message.lines().find(|line| !line.trim().is_empty());
+            let message = message.map_or(String::new(), |line| format!(": {}", line.trim()));
+            format!("MCP サーバー「{server}」からの{what}{message}")
+        }
+        about => markdown::first_line(&sentence(about)),
     }
 }
 
@@ -54,6 +77,21 @@ fn named(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_in_a_notice_when_a_server_asks() {
+        let asks = |message: &str| {
+            notice(&About::OfServer {
+                server: "deploy".into(),
+                message: message.into(),
+                wants: Wanted::Visit,
+            })
+        };
+        let who = "MCP サーバー「deploy」からのリンク";
+        assert_eq!(asks("\n接続して\nね"), format!("{who}: 接続して"));
+        assert_eq!(asks(" "), who);
+        assert_eq!(notice(&About::Ask("**どれ**？".into())), "どれ？");
+    }
 
     #[test]
     fn asks_in_one_sentence() {

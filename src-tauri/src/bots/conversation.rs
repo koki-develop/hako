@@ -493,15 +493,16 @@ impl Conversation {
     }
 
     /// Puts in what became of what MCP servers asked, the oldest first, as it is not in
-    /// what Claude Code keeps. Each is below the tool that ran then. Without one, it is of a
-    /// part of the conversation that is gone.
+    /// what Claude Code keeps. Each is below the tool that ran then, or without one below
+    /// the last that there was. With nothing before it, it is of a part that is gone.
     pub fn put_in(&mut self, asked: &[Asked]) {
         for asked in asked {
-            let ran = |item: &Item| {
-                let is_it = matches!(item.what, What::Step { .. } | What::Server(_));
-                is_it && item.at.as_ref().is_some_and(|at| *at <= asked.at)
-            };
-            let Some(at) = self.items.iter().rposition(ran) else {
+            let was = |item: &&Item| item.at.as_ref().is_some_and(|at| *at <= asked.at);
+            let ran = |what: &What| matches!(what, What::Step { .. } | What::Server(_));
+            let ran = |item: &Item| was(&item) && ran(&item.what);
+            let mut items = self.items.iter();
+            let below = items.rposition(ran);
+            let Some(at) = below.or_else(|| self.items.iter().rposition(|item| was(&item))) else {
                 continue;
             };
             if self.ids.insert(asked.id.clone()) {
@@ -1358,7 +1359,9 @@ mod tests {
     mod bots;
     mod workers;
 
+    use super::super::asked::Became;
     use super::super::picture::Pictures;
+    use super::question::Wanted;
     use super::*;
     use crate::testing::Folder;
 
@@ -1375,6 +1378,42 @@ mod tests {
         let files: Vec<_> = names.iter().map(|name| fixture(name)).collect();
         let files: Vec<_> = files.into_iter().map(Some).collect();
         Conversation::kept(&files, false).unwrap()
+    }
+
+    #[test]
+    fn puts_what_a_server_asked_below_what_there_was_then() {
+        let at = |second: u32| format!("2026-12-24T03:07:{second:02}.000Z");
+        let item = |second: u32, what| Item {
+            id: second.to_string(),
+            at: Some(at(second)),
+            what,
+        };
+        let tool = Tool::Other { name: "a".into() };
+        let step = What::Step { tool, end: None };
+        let answer = What::Answer {
+            text: "a".into(),
+            cut: false,
+        };
+        let asked = |second: u32| Asked {
+            of: "a".into(),
+            id: format!("asked {second}"),
+            at: at(second),
+            what: OfServer {
+                server: "a".into(),
+                message: "b".into(),
+                wanted: Wanted::Confirmation,
+                became: Became::Accepted,
+            },
+        };
+        let mut conversation = Conversation {
+            items: vec![item(10, answer.clone()), item(20, step), item(30, answer)],
+            ..Default::default()
+        };
+        conversation.put_in(&[asked(5), asked(15), asked(31), asked(32)]);
+        let ids: Vec<_> = conversation.items.iter().map(|item| &*item.id).collect();
+        // The first was before all that is left of it.
+        let expected = ["10", "asked 15", "20", "asked 31", "asked 32", "30"];
+        assert_eq!(ids, expected);
     }
 
     /// The conversation, and the items of a page that only followed the changes.

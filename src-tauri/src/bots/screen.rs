@@ -230,6 +230,9 @@ pub fn end(app: &AppHandle) {
     if let Some(notices) = app.state::<State>().notices.get() {
         notices.end();
     }
+    if let Some(talks) = app.state::<State>().talks.get() {
+        talks.end();
+    }
 }
 
 /// Hako started. The conversations are to last while it does so once a year.

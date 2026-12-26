@@ -238,17 +238,26 @@ fn page(url: &str, id: Option<String>) -> Option<Page> {
     })
 }
 
-/// The ID of the page that the user is done with, when this line says so. Only servers of
-/// MCP 2025-11-25 do.
-pub fn done(line: &str) -> Option<String> {
+/// The page that the user is done with, by the name that its server has for it.
+#[derive(Debug, PartialEq, Deserialize)]
+pub struct Done {
+    #[serde(rename = "mcp_server_name")]
+    pub server: String,
+    #[serde(rename = "elicitation_id")]
+    pub id: String,
+}
+
+/// Which one that is, when this line says so. Only servers of MCP 2025-11-25 do.
+pub fn done(line: &str) -> Option<Done> {
     #[derive(Deserialize)]
-    struct Done {
+    struct Line {
         subtype: String,
-        elicitation_id: String,
+        #[serde(flatten)]
+        done: Done,
     }
 
-    let done: Done = serde_json::from_str(line).ok()?;
-    (done.subtype == "elicitation_complete").then_some(done.elicitation_id)
+    let line: Line = serde_json::from_str(line).ok()?;
+    (line.subtype == "elicitation_complete").then_some(line.done)
 }
 
 /// What was filled in, as the user saw it.
@@ -531,7 +540,11 @@ mod tests {
     fn hears_that_the_user_is_done_with_a_page() {
         // As Claude Code 2.1.356 wrote it.
         let line = r#"{"type":"system","subtype":"elicitation_complete","mcp_server_name":"deploy","elicitation_id":"e1","uuid":"1"}"#;
-        assert_eq!(done(line).as_deref(), Some("e1"));
+        let expected = Done {
+            server: "deploy".into(),
+            id: "e1".into(),
+        };
+        assert_eq!(done(line), Some(expected));
         assert_eq!(done(&line.replace("_complete", "_new")), None);
     }
 

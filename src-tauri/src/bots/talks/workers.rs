@@ -103,7 +103,14 @@ pub fn ask(workers: &[(&str, &Hand, &Talk)], asking: &mut Vec<WorkerAsks>) -> bo
     });
     let mut is_other = asking.len() != count;
     for (id, hand, asks) in now() {
-        if !(asking.iter()).any(|asking| asking.worker == id && asking.question.id == asks.id) {
+        let is_it = |asking: &&mut WorkerAsks| asking.worker == id && asking.question.id == asks.id;
+        if let Some(asking) = asking.iter_mut().find(is_it) {
+            // The user had its page opened.
+            if asking.question != *asks {
+                is_other = true;
+                asking.question = asks.clone();
+            }
+        } else {
             is_other = true;
             let asks = WorkerAsks {
                 worker: id.into(),
