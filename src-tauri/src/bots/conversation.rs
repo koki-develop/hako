@@ -221,8 +221,9 @@ pub struct Conversation {
     /// What the Bot is about to have done with a worker or a Bot, by the ID of the tool.
     calls: HashMap<String, hako_runner::Tool>,
     /// What came out of each step, each summary, what Claude said in a form that Hako does
-    /// not know, what was said to a worker and by it, and what changed in what a Bot is to do, by the ID of the item. The items go to the page
-    /// without it, as it can be long and few are looked at.
+    /// not know, what was said to a worker and by it, and what changed in what a Bot is to
+    /// do, by the ID of the item. The items go to the page without it, as it can be long and
+    /// few are looked at.
     outputs: HashMap<String, Output>,
     /// The answer that is on its way.
     writing: String,
