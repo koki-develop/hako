@@ -958,13 +958,14 @@ test("shows what comes of it", async () => {
   expect(document.querySelector(".working")?.textContent).toBe("");
   await changes({ type: "writes", value: "**こ" }, { type: "writes", value: "ん" });
   expect(document.querySelector(".working")).toBeNull();
-  expect(screen.getByText("こん").tagName).toBe("STRONG");
+  // What comes next can belong to the last letter, which waits for it.
+  expect(screen.getByText("こ").closest("strong")).not.toBeNull();
   await changes(
     { type: "written" },
     { type: "add", value: { item: answer("2", "**こんにちは**"), before: null } },
   );
   await now({ type: "idle" }, false);
-  expect(screen.queryByText("こん")).toBeNull();
+  expect(screen.queryByText("こ")).toBeNull();
   expect(document.querySelectorAll(".answer")).toHaveLength(1);
 });
 

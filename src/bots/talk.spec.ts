@@ -14,6 +14,9 @@ const talk: Talk = {
   title: null,
   items: [item("1"), item("2")],
   writing: "",
+  answers: 0,
+  arrived: null,
+  came: {},
   state: { type: "idle" },
   queue: [],
   runs: RUNS,
@@ -58,26 +61,63 @@ test("knows since when the conversation is made shorter, and when that was over"
   vi.useRealTimers();
 });
 
+test("counts the answers, and knows what the last one became", () => {
+  const now = (talk: Talk, ...value: Change[]) =>
+    told(talk, "a", { bot: "a", type: "changed", value })!;
+  const add = (item: Item): Change => ({ type: "add", value: { item, before: null } });
+  const wrote = after({ type: "writes", value: "あ" }, { type: "writes", value: "い" });
+  expect(wrote).toMatchObject({ answers: 1, arrived: null });
+  const arrived = now(wrote, { type: "written" }, add(item("3")));
+  expect(arrived).toMatchObject({ answers: 1, arrived: "3", came: { "3": 1 } });
+  const removed = now(wrote, { type: "written" }, { type: "remove", value: "1" }, add(item("3")));
+  expect(removed.arrived).toBe("3");
+  expect(now(arrived, { type: "writes", value: "う" })).toMatchObject({
+    answers: 2,
+    arrived: null,
+    came: { "3": 1 },
+  });
+  // Neither was one to its end.
+  const cut: Item = { ...item("3"), what: { type: "answer", text: "あい", cut: true } };
+  expect(now(wrote, { type: "written" }, add(cut)).arrived).toBeNull();
+  expect(now(wrote, { type: "written" }).arrived).toBeNull();
+});
+
+test("goes on with the same answer when the same Bot is opened again", () => {
+  const open = (from: Talk, writing: string) =>
+    told(from, "a", { bot: "a", type: "opened", value: { ...talk, writing } });
+  const wrote = after({ type: "writes", value: "あ" });
+  expect(open(wrote, "あい")?.answers).toBe(1);
+  expect(open(wrote, "う")?.answers).toBe(2);
+  expect(open({ ...talk, answers: 1, arrived: "2" }, "")).toMatchObject({
+    answers: 1,
+    arrived: "2",
+  });
+});
+
 test("takes nothing of a Bot that is not open, or not told of yet", () => {
   const now = { bot: "b", type: "now", value: { type: "working" } } as const;
   expect(told(talk, "a", now)).toBe(talk);
   expect(told(null, "b", now)).toBeNull();
-  const value: Omit<Talk, "bot" | "offers" | "whole" | "wentOn"> = {
-    title: "ログイン",
-    items: [item("9")],
-    writing: "い",
-    compacting: null,
-    state: { type: "working" },
-    queue: [{ id: "8", parts: [{ type: "text", value: "う" }] }],
-    runs: RUNS,
-    asking: [],
-    known: [],
-  };
+  const value: Omit<Talk, "bot" | "answers" | "arrived" | "came" | "offers" | "whole" | "wentOn"> =
+    {
+      title: "ログイン",
+      items: [item("9")],
+      writing: "い",
+      compacting: null,
+      state: { type: "working" },
+      queue: [{ id: "8", parts: [{ type: "text", value: "う" }] }],
+      runs: RUNS,
+      asking: [],
+      known: [],
+    };
   const opened: News = { bot: "b", type: "opened", value };
   expect(told(talk, "a", opened)).toBe(talk);
   expect(told(null, "b", opened)).toEqual({
     bot: "b",
     ...value,
+    answers: 1,
+    arrived: null,
+    came: {},
     offers: 0,
     whole: false,
     wentOn: 0,
