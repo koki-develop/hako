@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.23.0](https://github.com/koki-develop/hako/compare/v0.22.0...v0.23.0) (2026-12-26)
+
+
+### Features
+
+* have the answers of the Bots come in sight smoothly ([#331](https://github.com/koki-develop/hako/issues/331)) ([2f18e9d](https://github.com/koki-develop/hako/commit/2f18e9d1f904bffcb55e4c75a92eb86c5056d1a8))
+
+
+### Bug Fixes
+
+* switch back to the window used just before, even right after changing apps ([#334](https://github.com/koki-develop/hako/issues/334)) ([372b021](https://github.com/koki-develop/hako/commit/372b021fd0a84f25ea3cb860684ba7f44a46ccbf))
+
 ## [0.22.0](https://github.com/koki-develop/hako/compare/v0.21.0...v0.22.0) (2026-12-25)
 
 
