@@ -1004,7 +1004,7 @@ test("opens what was done, and what came out of it", async () => {
     "cargo test 失敗しました",
     "sleep 9 停止しました",
   ]);
-  expect(screen.queryByRole("button", { name: /a\.md|sleep/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /a\.md/ })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: /^tray\.rsを編集しました/ }));
   scrollIntoView.mockClear();
@@ -1024,7 +1024,15 @@ test("opens what was done, and what came out of it", async () => {
   await changes({ type: "add", value: { item: long, before: null } });
   fireEvent.click(screen.getByRole("button", { name: /^ls/ }));
   await settle();
-  expect(said()[4]).toBe("ls ls\npwd出力はありません");
+  expect(said()[4]).toBe("ls lspwd出力はありません");
+
+  // Nothing came out that Hako could ask for.
+  const asked = calls.length;
+  fireEvent.click(screen.getByRole("button", { name: /^sleep 9/ }));
+  expect(said()[3]).toBe("sleep 9 停止しました sleep 9");
+  expect(calls).toHaveLength(asked);
+  fireEvent.click(screen.getByRole("button", { name: /^sleep 9/ }));
+  expect(said()[3]).toBe("sleep 9 停止しました");
 });
 
 test("leaves what is open as it is while more ends", async () => {

@@ -11,6 +11,7 @@ import { Menu } from "./Menu";
 import { Offers } from "./Offers";
 import { Queue } from "./Queue";
 import { Bubble, Chip } from "./Said";
+import { Working } from "./Working";
 
 import "../values.css";
 import "./style.css";
@@ -148,6 +149,31 @@ test("the pointer stays an arrow over what looks the same and opens nothing", ()
   const still = document.querySelectorAll("div.line, span.chip");
   expect(still).toHaveLength(2);
   expect([...still].map(cursorOf)).toEqual(["default", "default"]);
+});
+
+test("a command with more lines has one sign of it, which is no part of the command", () => {
+  const tool = { type: "run", command: "ls -a\npwd" } as const;
+  render(
+    <>
+      <Line words={[{ code: "ls -a", goesOn: true }]} isOpen={false} />
+      <Working work={{ id: "1", since: null, tool, asked: true }} />
+      <Line words={[{ code: "ls -a" }]} isOpen={false} />
+    </>,
+  );
+  const [said, doing, whole] = screen.getAllByText("ls -a");
+  // Where the line is cut, the sign is cut away with it.
+  for (const line of [said, doing]) {
+    const { overflow, textOverflow, whiteSpace } = getComputedStyle(line);
+    expect([overflow, textOverflow]).toEqual(["hidden", "ellipsis"]);
+    expect(whiteSpace).toMatch(/^(pre|nowrap)$/);
+  }
+  const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]);
+  const signs = rules.filter(
+    (rule) => rule instanceof CSSStyleRule && rule.style.content.includes("…"),
+  ) as CSSStyleRule[];
+  expect(signs).toHaveLength(1);
+  const marked = signs[0].selectorText.replace("::after", "");
+  expect([said, doing, whole].map((line) => line.matches(marked))).toEqual([true, true, false]);
 });
 
 test("among the options the hand is over what can be chosen or pressed now, and over nothing else", () => {
