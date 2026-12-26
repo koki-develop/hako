@@ -12,6 +12,7 @@ import { Offers } from "./Offers";
 import { Queue } from "./Queue";
 import { Bubble, Chip } from "./Said";
 
+import "../values.css";
 import "./style.css";
 
 beforeEach(() => {
@@ -49,7 +50,6 @@ function turnOn(query: string) {
 }
 
 function turnDark() {
-  turnOn("(prefers-color-scheme: dark)");
   document.documentElement.style.colorScheme = "dark";
   onTestFinished(() => document.documentElement.removeAttribute("style"));
 }

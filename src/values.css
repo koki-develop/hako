@@ -1,0 +1,43 @@
+/* The values the windows share, each named by what it is for, with the reason in a line: pick by the
+   use, not by the number. The longer reasons are in DESIGN-REASONS.md, and values.spec.ts fails on a
+   value of your own. A size that only one part has stays in the sheet of that part. */
+:root {
+  /* The name of what deletes or forces, the line that says what failed, and what a change removed.
+     Nothing else is red but the logo and the pictures of the Bots, which have reds of their own. */
+  --danger: light-dark(#b8001c, #ff9a92);
+  /* The surface of the button that does it, and under the pointer. It is not the red of text in dark,
+     on which white cannot be read, and it gets darker for the same reason. */
+  --danger-fill: light-dark(#b8001c, #cf2f39);
+  --danger-fill-lit: light-dark(#9e0018, #b8222c);
+
+  /* For the two below alone. */
+  --blue: light-dark(#0a6fe8, #3d9bff);
+  /* The dot of what the user has not seen yet. Blue, as in Mail: a dark one would be like text and
+     like what is chosen, and a red one like something that failed. */
+  --unread: var(--blue);
+  /* What has the keyboard. Blue, as a red line looks like an error and a dark one like a choice. Two
+     pixels away from a button (`outline-offset`), and inside a field or a row that ends at an edge. */
+  --focus-ring: 2px solid var(--blue);
+
+  /* A shadow says only how near a thing is, and its line where it ends. */
+  --edge-float: 0 0 0 1px
+    light-dark(
+      color-mix(in srgb, var(--ink, CanvasText) 12%, transparent),
+      color-mix(in srgb, var(--ink, CanvasText) 16%, transparent)
+    );
+  /* What is always there with the page passing below: the box to write in. */
+  --shadow-rest: var(--edge-float), 0 4px 16px -4px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 40%));
+  /* What opened by the part that was pressed: a menu, the preview of a file.
+     A picture of such a thing has it too, as the launcher in a dialog. */
+  --shadow-menu: var(--edge-float), 0 10px 28px -4px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 50%));
+  /* What keeps the window behind it from being used: a dialog. */
+  --shadow-dialog:
+    var(--edge-float), 0 24px 60px -8px light-dark(rgb(0 0 0 / 36%), rgb(0 0 0 / 65%));
+}
+
+/* With Increase Contrast the line stands out at 3:1, as what floats may be as light as the page. */
+@media (prefers-contrast: more) {
+  :root {
+    --edge-float: 0 0 0 1px color-mix(in srgb, var(--ink, CanvasText) 55%, transparent);
+  }
+}

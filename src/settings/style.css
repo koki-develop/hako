@@ -8,7 +8,6 @@
   --on: AccentColor;
   --quiet: color-mix(in srgb, CanvasText 68%, transparent);
   --link: light-dark(#0058c4, #8ac4ff);
-  --refused: light-dark(#c30b22, #ff8a80);
 }
 
 /* The window itself draws what is behind the sidebar, so the page stays see-through. */
@@ -36,8 +35,8 @@ button {
 
 button:focus-visible,
 select:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--on) 60%, transparent);
-  outline-offset: 1px;
+  outline: var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .settings[data-uses-pointer="true"] select:focus-visible {
@@ -169,7 +168,7 @@ select:focus-visible {
 }
 
 .search:focus-within {
-  outline: 2px solid var(--on);
+  outline: var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -303,7 +302,7 @@ select:focus-visible {
 }
 
 .hotkey[data-choosing="true"] {
-  outline: 2px solid var(--on);
+  outline: var(--focus-ring);
   outline-offset: -2px;
   background: transparent;
 }
@@ -390,7 +389,7 @@ select:focus-visible {
   justify-content: flex-end;
   gap: 10px;
   margin: -3px 0 2px;
-  color: var(--refused);
+  color: var(--danger);
   font-size: 12px;
   line-height: 20px;
 }
@@ -447,7 +446,7 @@ select:focus-visible {
 }
 
 button.app-line:focus-visible {
-  outline-offset: -3px;
+  outline-offset: -2px;
 }
 
 /* The hotkey in it says that it waits. */
@@ -576,9 +575,7 @@ svg.app-icon rect {
   border-radius: var(--radius-float);
   outline: 0;
   background: light-dark(#fff, #2c2c2e);
-  box-shadow:
-    0 0 0 0.5px light-dark(rgb(0 0 0 / 18%), rgb(255 255 255 / 22%)),
-    0 12px 36px rgb(0 0 0 / 32%);
+  box-shadow: var(--shadow-dialog);
   text-align: center;
   white-space: nowrap;
 }
@@ -610,7 +607,7 @@ svg.app-icon rect {
 }
 
 .answers .danger {
-  background: #c9252d;
+  background: var(--danger-fill);
   color: #fff;
   font-weight: 600;
 }

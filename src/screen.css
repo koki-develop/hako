@@ -135,7 +135,7 @@ button.main:hover {
 }
 
 button:focus-visible {
-  outline: 2px solid var(--square);
+  outline: var(--focus-ring);
   outline-offset: 2px;
 }
 

@@ -6,15 +6,6 @@
   --quiet: color-mix(in srgb, CanvasText 74%, transparent);
   /* Between two parts of a screen. */
   --line: color-mix(in srgb, CanvasText 12%, transparent);
-  /* What cannot be taken back or went wrong, as text and as what white text is on. */
-  --danger: #b8001c;
-  --danger-fill: #c9252d;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --danger: #ff8a8a;
-  }
 }
 
 /* With Increase Contrast a line stands out at 3:1 from what is next to it. macOS then makes the

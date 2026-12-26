@@ -4,7 +4,6 @@
    which scroll. */
 .actions {
   --menu: rgb(250 250 251 / 97%);
-  --edge: rgb(0 0 0 / 20%);
 
   position: absolute;
   right: 8px;
@@ -17,15 +16,12 @@
   border-radius: var(--radius-float);
   outline: 0;
   background: var(--menu);
-  box-shadow:
-    0 0 0 0.5px var(--edge),
-    0 10px 30px rgb(0 0 0 / 28%);
+  box-shadow: var(--shadow-menu);
 }
 
 @media (prefers-color-scheme: dark) {
   .actions {
     --menu: rgb(44 46 50 / 97%);
-    --edge: rgb(255 255 255 / 22%);
   }
 }
 
@@ -34,13 +30,7 @@
 .launcher[data-actions="below"] > .actions {
   top: calc(100% + 8px);
   bottom: auto;
-  box-shadow: 0 0 0 0.5px var(--edge);
-}
-
-@media (prefers-contrast: more) {
-  .actions {
-    --edge: color-mix(in srgb, CanvasText 55%, transparent);
-  }
+  box-shadow: var(--edge-float);
 }
 
 .actions-question {

@@ -62,7 +62,7 @@
 
 .in-use {
   display: block;
-  color: light-dark(#d70015, #ff6961);
+  color: var(--danger);
 }
 
 /* As wide as there is room beside the mark: keys give way to more of them. */
