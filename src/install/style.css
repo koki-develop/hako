@@ -21,7 +21,8 @@
   padding: 0 16px;
   overflow: hidden;
   border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-  font-size: 16px;
+  /* As in the launcher, at the scale of the picture. */
+  font-size: var(--text-title);
   line-height: 40px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -36,7 +37,7 @@
   padding: 0 9px;
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--ink) 14%, transparent);
-  font-size: 14px;
+  font-size: var(--text-control);
 }
 
 .preview-row img {

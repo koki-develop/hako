@@ -1,7 +1,8 @@
 /* The list of actions over a screen, above the button that opens it. It is nearly opaque, as what
    is under it is text too. The launcher counts on it being 204px high at most (list.ts): over six
    rows it then covers the last 4px of the first. An extension can give a row more than fit in that,
-   which scroll. */
+   which scroll. Without room for all of it, it goes outside the window, which does not grow for
+   it. */
 .actions {
   --menu: rgb(250 250 251 / 97%);
 
@@ -36,8 +37,8 @@
 .actions-question {
   margin: 0;
   padding: 7px 10px 9px;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--text-control);
+  font-weight: 700;
 }
 
 .action {
@@ -50,7 +51,7 @@
   border-radius: var(--radius-control);
   outline: 0;
   color: CanvasText;
-  font-size: 14px;
+  font-size: var(--text-control);
 }
 
 .action[data-apart] {
@@ -73,7 +74,7 @@ button.action {
   width: 100%;
   border: 0;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-control);
   text-align: left;
 }
 
@@ -100,7 +101,7 @@ button.action {
   align-items: center;
   gap: 8px;
   color: var(--quiet);
-  font-size: 13px;
+  font-size: var(--text-control);
 }
 
 .action-needs svg {

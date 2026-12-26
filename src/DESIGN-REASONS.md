@@ -12,13 +12,28 @@
 
 Others go by the same: Raycast has the name of the main action white and the next one grey, at one size, and [made its search field larger](https://www.raycast.com/blog/a-fresh-look-and-feel) to set it apart from the results. [Linear](https://linear.app/now/behind-the-latest-design-refresh) holds that not every part should weigh the same, and dims what only leads to the work. [Things](https://culturedcode.com/things/features/) keeps the fields of a to-do out of sight until they are needed.
 
+## Text
+
+- **13px is the smallest for Japanese.** By [measurements of AIST](https://www.aist.go.jp/pdf/aist_j/synthesiology/vol06_01/vol06_01_p34_p44.pdf), a kanji of 11 to 15 strokes needs about 8.4pt at 50cm with good eyes. On a MacBook Air 13px is 7.3pt and 15px is 8.4pt. So 13px is a little short, and is kept to familiar words and short notes, while what is read is 15px. macOS uses 13pt, but its tables say nothing of Japanese.
+- **There is no 12px or 14px.** They are 8% away from 13px, which looks like a mistake and not like another use.
+- **Bold is 700, and there is no other weight but 400.** On a Mac (macOS 26, 13px) Japanese at 500 and at 600 is the same, with only 15% more ink than at 400, and a heading of the settings could not be told from the rows below it. At 700 it has 34% more. Latin letters have 29% more at 600 and 39% at 700, so at 700 the two scripts are also about as strong as each other. Look at a weight on a Mac: the fonts of Linux show another one.
+- **Bold is for few things on a screen.** When the options of a question are as bold as the question, nothing comes first. So a question is bold and what it offers is not, and of two buttons only the one that ends it is.
+- **Long text has 1.8.** [JLReq](https://www.w3.org/TR/jlreq/) asks for 1.5 on short lines, and for about 2 on lines over 35 characters. The Bots have 45 to a line. At 1.8 the room between paragraphs is twice that between lines; at 1.9 the paragraphs come less apart. It was chosen from pictures of 1.7, 1.8 and 1.9, not measured with readers.
+- **A page has its name at 18px.** At 15px it was bold like the heading of a group on it, and near it in size.
+- **In a long answer the two highest headings are 18px, with 24px above them, and the others 15px**, so that its parts are seen before it is read. In a plan they stay at 15px: larger, they would come before the question whether to go ahead.
+
+## Shade
+
+- Dark is what can be opened or is decided by, and quiet what only goes with it, such as a line under one of several options. In the list of the Bots a worker, which opens, is dark, and the last words of a Bot are quiet. The note under a question is dark: it says what is lost.
+- Under the list of the launcher only what Return does is dark and bold, as it happens next.
+- A link in a sentence has an underline, as bold there would look like a heading.
+
 ## Red
 
 - **It means one thing: stop and read.** So deleting and failing share it, and their shape tells them apart: a name or a button, and a sentence.
 - **There is one, with two values in dark.** Text has to be light on a dark page, and a button dark under white text: no single red has 4.5:1 for both.
 - **A deletion the user chose is red too.** Apple advises against that in an alert. Here the button that loses something is to be told from キャンセル before either is read. What prevents a slip is not the red. Where nothing can be undone, no button is chosen at first. What goes to the Trash can be put back, so there Enter goes ahead, but not one pressed as the question comes up (`useSeen.ts`).
 - **Where the button changes under the pointer, it gets darker**, as white text could not be read on a lighter red.
-
 - **The red of the logo is another one, and stays with it.** The one part beside the logo that has it is the line of the step the user is at in the first start: it is the red box that goes into the H there, so the two are read as one, and nothing on that screen fails or deletes.
 
 ## The dot of what is not seen yet

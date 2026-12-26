@@ -92,14 +92,14 @@
 .cap {
   background: var(--ink);
   color: var(--on-ink);
-  font-size: 28px;
-  font-weight: 500;
+  font-size: var(--text-welcome);
+  font-weight: 400;
   line-height: 32px;
 }
 
 .cap.modifier,
 .cap.space {
-  font-size: 12px;
+  font-size: var(--text-control);
   line-height: 14px;
 }
 
@@ -108,7 +108,7 @@
 }
 
 .cap.long {
-  font-size: 13px;
+  font-size: var(--text-control);
   line-height: 18px;
 }
 

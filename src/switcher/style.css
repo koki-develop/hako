@@ -75,7 +75,7 @@ body,
   justify-content: center;
   gap: 6px;
   height: 36px;
-  font-size: 13px;
+  font-size: var(--text-control);
 }
 
 .name img {

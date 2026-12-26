@@ -1,8 +1,8 @@
 :root {
   color-scheme: light dark;
   font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  font-size: 15px;
-  line-height: 1.8;
+  font-size: var(--text-body);
+  line-height: var(--lines-many);
 
   --mono: "JetBrains Mono", ui-monospace, -apple-system, monospace;
 
@@ -135,7 +135,7 @@ svg {
 
 code,
 pre {
-  font: 450 12.5px/1.7 var(--mono);
+  font: 400 var(--text-control)/20px var(--mono);
   font-variant-ligatures: none;
 }
 
@@ -237,7 +237,7 @@ aside {
   /* For the button after it, which shows the workers. */
   margin-right: 20px;
   overflow: hidden;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -262,12 +262,12 @@ aside {
 }
 
 .bot:has(small) + .fold {
-  top: calc(27px - (var(--height) + 12px * 1.4) / 2);
+  top: calc(27px - (var(--height) + var(--text-control) * 1.4) / 2);
 }
 
 .fold::before {
   overflow: hidden;
-  font-weight: 600;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
   visibility: hidden;
@@ -310,8 +310,8 @@ aside {
   height: 32px;
   padding: 0 10px 0 56px;
   border-radius: var(--radius-control);
-  color: color-mix(in srgb, var(--ink) 74%, transparent);
-  font-size: 13px;
+  color: var(--ink);
+  font-size: var(--text-control);
 }
 
 .worker .title {
@@ -328,7 +328,7 @@ aside {
   margin: -4px 0 0;
   padding: 0 10px 14px 56px;
   color: var(--quiet);
-  font-size: 13px;
+  font-size: var(--text-control);
   line-height: 32px;
 }
 
@@ -336,7 +336,7 @@ aside {
   display: block;
   overflow: hidden;
   color: var(--quiet);
-  font-size: 12px;
+  font-size: var(--text-control);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -361,7 +361,7 @@ aside {
   background: var(--box);
   outline: var(--focus-ring);
   outline-offset: -2px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* Its room is kept when there is nothing in it, so that no text moves as it comes. */
@@ -431,17 +431,17 @@ aside {
 
 .question h2 {
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.5;
+  font-size: var(--text-body);
+  font-weight: 700;
+  line-height: var(--lines-few);
   overflow-wrap: anywhere;
 }
 
 .question p {
-  margin: 6px 0 20px;
-  color: var(--quiet);
-  font-size: 13.5px;
-  line-height: 1.75;
+  margin: 4px 0 20px;
+  color: inherit;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
   white-space: pre-line;
 }
 
@@ -456,12 +456,12 @@ aside {
   border-radius: var(--radius-control);
   --over: var(--grey-lit);
   background: color-mix(in srgb, var(--ink) 9%, transparent);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--text-control);
   text-align: center;
 }
 
 .question .answers .danger {
+  font-weight: 700;
   --over: var(--danger-fill-lit);
   background: var(--danger-fill);
   color: #fff;
@@ -508,7 +508,7 @@ main::before {
   height: 44px;
   padding: 0 16px 0 8px;
   background: var(--paper);
-  font-size: 13px;
+  font-size: var(--text-control);
   white-space: nowrap;
   /* The conversation is scrolled from here too. */
   pointer-events: none;
@@ -552,7 +552,7 @@ main::before {
 .worker-of .title {
   min-width: 0;
   margin-left: 6px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .worker-of span {
@@ -614,7 +614,7 @@ main::before {
   padding: 11px 17px;
   border-radius: var(--radius-frame);
   background: var(--bubble);
-  line-height: 1.75;
+  line-height: var(--lines-many);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -684,7 +684,7 @@ main::before {
   padding: 0 9px 0 3px;
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--ink) 7%, transparent);
-  font-size: 13px;
+  font-size: var(--text-control);
   line-height: 26px;
   vertical-align: middle;
   white-space: pre;
@@ -761,13 +761,19 @@ button.chip {
 
 .answer :is(h1, h2, h3, h4, h5, h6) {
   margin: 16px 0 4px;
-  font-weight: 600;
-  line-height: 1.6;
-  font-size: 15px;
+  font-weight: 700;
+  line-height: var(--lines-few);
+  font-size: var(--text-body);
+}
+
+/* The parts of a long answer, told from what they hold. */
+.answer :is(h1, h2) {
+  margin: 24px 0 6px;
+  font-size: var(--text-title);
 }
 
 .answer strong {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .answer > :first-child {
@@ -802,7 +808,7 @@ button.chip {
 }
 
 .answer ol > li::before {
-  font-weight: 600;
+  font-weight: 700;
   content: counter(number);
 }
 
@@ -888,7 +894,7 @@ button.chip {
   padding: 2px 6px;
   border-radius: var(--radius-small);
   background: color-mix(in srgb, var(--ink) 7%, transparent);
-  font: 500 12.5px/1.5 var(--mono);
+  font: 400 var(--text-control)/20px var(--mono);
 }
 
 /* Wider ones scroll. Copied, it is a table for Numbers and Excel too. */
@@ -900,7 +906,7 @@ button.chip {
 table {
   width: max-content;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 
 :is(th, td) {
@@ -912,7 +918,7 @@ table {
 
 th {
   border-color: var(--line);
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -978,7 +984,7 @@ th {
   height: 23px;
   margin: 20px 0 22px;
   color: var(--quiet);
-  font-size: 13px;
+  font-size: var(--text-control);
   white-space: nowrap;
 }
 
@@ -1020,7 +1026,7 @@ th {
   height: 23px;
   margin-bottom: 14px;
   color: var(--quiet);
-  font-size: 13px;
+  font-size: var(--text-control);
   white-space: nowrap;
 }
 
@@ -1029,7 +1035,7 @@ th {
   margin-left: -2px;
   overflow: hidden;
   color: color-mix(in srgb, var(--ink) 82%, transparent);
-  font-size: 12px;
+  font-size: var(--text-control);
   line-height: 16px;
   text-overflow: ellipsis;
 }
@@ -1050,13 +1056,13 @@ th {
   column-gap: 10px;
   margin: 2px 0 14px;
   color: var(--quiet);
-  font-size: 13px;
+  font-size: var(--text-control);
 }
 
 .trouble svg {
   width: 12px;
   height: 12px;
-  margin-top: 5px;
+  margin-top: 4px;
 }
 
 /* Red as any other line that says what failed. */
@@ -1070,20 +1076,20 @@ th {
 
 .trouble p {
   margin: 0;
-  line-height: 22px;
+  line-height: var(--lines-few);
 }
 
 .trouble code {
   display: block;
   margin-top: 3px;
   color: var(--ink);
-  font: 500 13px/1.7 var(--mono);
+  font: 400 var(--text-control)/20px var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .trouble div code {
-  font-size: 12.5px;
+  font-size: var(--text-control);
 }
 
 .trouble dl {
@@ -1092,7 +1098,7 @@ th {
   margin: 8px 0 0;
   padding: 11px 14px;
   color: var(--ink);
-  font: 450 12.5px/1.7 var(--mono);
+  font: 400 var(--text-control)/20px var(--mono);
   overflow-wrap: anywhere;
 }
 
@@ -1122,8 +1128,8 @@ th {
   border-radius: var(--radius-control);
   background: none;
   color: var(--ink);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--text-control);
+  font-weight: 400;
   -webkit-user-select: none;
   user-select: none;
 }
@@ -1133,13 +1139,14 @@ th {
   --over: var(--strong-lit);
   background: var(--strong);
   color: var(--on-strong);
+  font-weight: 700;
 }
 
 /* What was done between two things that were said. */
 .steps {
   margin-bottom: 14px;
   color: var(--quiet);
-  font-size: 13px;
+  font-size: var(--text-control);
 }
 
 /* What is opened shows above the box to write in. */
@@ -1208,7 +1215,7 @@ button.line {
   min-width: 0;
   overflow: hidden;
   color: color-mix(in srgb, var(--ink) 82%, transparent);
-  font-size: 12px;
+  font-size: var(--text-control);
   line-height: 16px;
   text-overflow: ellipsis;
   white-space: pre;
@@ -1289,7 +1296,7 @@ button.line {
 .lines {
   display: flex;
   gap: 6px;
-  font-weight: 500;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1405,8 +1412,8 @@ button.line {
 
 .row {
   display: flex;
-  height: 21px;
-  font: 450 12.5px/21px var(--mono);
+  height: 20px;
+  font: 400 var(--text-control)/20px var(--mono);
   font-variant-ligatures: none;
   white-space: pre;
 }
@@ -1454,8 +1461,8 @@ button.line {
   margin-top: 6px;
   padding: 8px 0;
   font: inherit;
-  font-size: 13px;
-  line-height: 1.7;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
 }
 
 .task-lines .hunk > div {
@@ -1468,7 +1475,7 @@ button.line {
 .task-lines b {
   flex: none;
   width: 20px;
-  font-weight: 450;
+  font-weight: 400;
 }
 
 /* What the Bot waits for an answer to. It is as wide as the box to write in. */
@@ -1479,6 +1486,7 @@ button.line {
   margin: 20px -20px 0;
 }
 
+/* Its text starts where that of the conversation above it does. */
 .asking {
   --edge: light-dark(
     color-mix(in srgb, var(--ink) 12%, transparent),
@@ -1496,9 +1504,9 @@ button.line {
 .asking > h2 {
   margin: 0;
   padding: 0 8px;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 28px;
+  font-size: var(--text-body);
+  font-weight: 700;
+  line-height: var(--lines-few);
   overflow-wrap: anywhere;
 }
 
@@ -1516,35 +1524,35 @@ button.line {
 .who {
   margin: 0;
   padding: 0 8px;
-  font-size: 14.5px;
-  line-height: 24px;
+  font-size: var(--text-body);
+  line-height: var(--lines-few);
   overflow-wrap: anywhere;
   text-indent: -6px;
+  font-weight: 700;
 }
 
 .who a {
   color: inherit;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.who a:hover {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--ink) 45%, transparent);
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
 }
 
+.who a:hover {
+  text-decoration-color: currentColor;
+}
+
 .asking .for {
   margin: 6px 0 0;
   padding: 0 8px;
-  font-size: 13.5px;
-  line-height: 22px;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
   overflow-wrap: anywhere;
 }
 
 .for code {
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .asking .code {
@@ -1573,7 +1581,7 @@ button.line {
 
 .whole .row {
   height: auto;
-  min-height: 21px;
+  min-height: 20px;
 }
 
 .whole .row span {
@@ -1590,16 +1598,13 @@ button.line {
 }
 
 .plan {
-  font-size: 14px;
-  line-height: 1.75;
+  font-size: var(--text-body);
+  line-height: var(--lines-many);
 }
 
+/* No larger than the question above it, which is read first: its parts have more room instead. */
 .plan :is(h1, h2, h3, h4, h5, h6) {
-  font-size: 14px;
-}
-
-.plan h1 {
-  font-size: 17px;
+  font-size: var(--text-body);
 }
 
 .asking .plan > :last-child {
@@ -1618,20 +1623,20 @@ button.line {
   column-gap: 12px;
   padding: 8px 8px 9px;
   border-radius: var(--radius-control);
-  font-size: 14px;
-  line-height: 24px;
+  font-size: var(--text-body);
+  line-height: var(--lines-few);
   overflow-wrap: anywhere;
 }
 
 .option strong {
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .option small {
   grid-column: 2;
   color: var(--quiet);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
 }
 
 .option .mark {
@@ -1640,7 +1645,7 @@ button.line {
   place-items: center;
   width: 16px;
   height: 16px;
-  margin-top: 4px;
+  margin-top: 3px;
   border: 1.5px solid color-mix(in srgb, var(--ink) 45%, transparent);
   border-radius: var(--radius-pill);
   color: transparent;
@@ -1718,7 +1723,7 @@ button.line {
   gap: 7px;
   margin-right: 6px;
   color: var(--quiet);
-  font-size: 13px;
+  font-size: var(--text-control);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1766,8 +1771,8 @@ button.line {
 
 .answers dt {
   color: var(--quiet);
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
 }
 
 .answers dd {
@@ -1788,8 +1793,8 @@ button.line {
   border-radius: var(--radius-control);
   --over: var(--grey-lit);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--text-control);
+  font-weight: 400;
   -webkit-user-select: none;
   user-select: none;
 }
@@ -1798,6 +1803,7 @@ button.line {
   --over: var(--strong-lit);
   background: var(--strong);
   color: var(--on-strong);
+  font-weight: 700;
 }
 
 .asking[data-plan="true"] {
@@ -1917,7 +1923,7 @@ button.line {
   height: 34px;
   margin-bottom: 2px;
   color: var(--quiet);
-  font-size: 13px;
+  font-size: var(--text-control);
 }
 
 .queue-head button {
@@ -1927,7 +1933,7 @@ button.line {
   --over: var(--grey-lit);
   background: color-mix(in srgb, var(--ink) 9%, transparent);
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .queue ul {
@@ -2004,7 +2010,7 @@ button.line {
   border-radius: var(--radius-small);
   background: var(--strong);
   color: var(--on-strong);
-  font-size: 11.5px;
+  font-size: var(--text-control);
   line-height: 1;
   pointer-events: none;
   white-space: nowrap;
@@ -2076,15 +2082,15 @@ main > .bot-form {
 .memories h2 {
   margin: 0 0 6px;
   padding: 0 10px;
-  color: var(--quiet);
-  font-size: 12.5px;
-  font-weight: 500;
+  color: inherit;
+  font-size: var(--text-control);
+  font-weight: 700;
 }
 
 .memories > p {
   margin: 8px 10px 0;
   color: var(--quiet);
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 
 .memories > ul {
@@ -2102,6 +2108,7 @@ main > .bot-form {
   position: relative;
 }
 
+/* As wide as the lines between the rows. */
 .memories .head:is(:hover, :has(:focus-visible)) {
   background: var(--lit);
 }
@@ -2155,7 +2162,7 @@ main > .bot-form {
 
 .memory > time {
   color: var(--quiet);
-  font-size: 12px;
+  font-size: var(--text-control);
   line-height: 44px;
   font-variant-numeric: tabular-nums;
 }
@@ -2185,8 +2192,8 @@ main > .bot-form {
 .memories .answer {
   margin: 0 10px 14px 32px;
   color: color-mix(in srgb, var(--ink) 80%, transparent);
-  font-size: 14px;
-  line-height: 1.75;
+  font-size: var(--text-body);
+  line-height: var(--lines-many);
   user-select: text;
 }
 
@@ -2222,9 +2229,9 @@ main > .bot-form {
 .named input {
   flex: 1;
   min-width: 0;
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.5;
+  font-size: var(--text-title);
+  font-weight: 700;
+  line-height: var(--lines-few);
 }
 
 .named ::placeholder {
@@ -2255,7 +2262,8 @@ main > .bot-form {
   --over: var(--strong-lit);
   background: var(--strong);
   color: var(--on-strong);
-  font-size: 14px;
+  font-size: var(--text-control);
+  font-weight: 700;
 }
 
 .do:disabled {
@@ -2378,8 +2386,8 @@ main > .bot-form {
   padding: 0 14px;
   border-radius: var(--radius-control);
   color: light-dark(var(--quiet), color-mix(in srgb, var(--ink) 74%, transparent));
-  font-size: 13px;
-  line-height: 34px;
+  font-size: var(--text-control);
+  line-height: 32px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2394,7 +2402,7 @@ main > .bot-form {
   min-width: 146px;
   margin-right: 12px;
   color: var(--ink);
-  font: 500 13px/1 var(--mono);
+  font: 400 var(--text-control)/1 var(--mono);
 }
 
 .controls {
@@ -2434,7 +2442,7 @@ main > .bot-form {
   padding: 0 9px;
   border-radius: var(--radius-control);
   color: color-mix(in srgb, var(--ink) 82%, transparent);
-  font-size: 13px;
+  font-size: var(--text-control);
   line-height: 1;
 }
 
@@ -2472,13 +2480,13 @@ main > .bot-form {
   border-radius: var(--radius-control);
   outline: 0;
   color: color-mix(in srgb, var(--ink) 77%, transparent);
-  font-size: 14px;
+  font-size: var(--text-control);
   line-height: 1.4;
 }
 
 .menu > div[aria-checked="true"] {
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .menu > div[data-selected] {

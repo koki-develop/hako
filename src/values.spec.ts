@@ -27,6 +27,28 @@ test("only values.css says what its names stand for", () => {
   expect(all.filter(({ property }) => named.has(property))).toEqual([]);
 });
 
+/** What a text may be set to: the sizes of `values.css` and two weights. */
+const ofText: Record<string, RegExp> = {
+  "font-size": /^(var\(--text-[\w-]+\)|inherit|0)$/,
+  "font-weight": /^(400|700|inherit)$/,
+  // One lower than 1.5 is of a text on one line, which goes by the height of its part.
+  "line-height": /^(var\(--(lines-[\w-]+|row-height)\)|inherit|0|1(\.[0-4]\d*)?|\d+px)$/,
+  font: /^(inherit|400 var\(--text-[\w-]+\)\/\S+ var\(--mono\))$/,
+};
+
+test("a text has a size that values.css names, and is bold or not", () => {
+  const strays = all
+    .filter(({ property, value }) => ofText[property] && !ofText[property].test(value))
+    .map(({ file, property, value }) => `${file} ${property}: ${value}`);
+  const inScripts = Object.keys(scripts).filter((file) =>
+    /fontSize|fontWeight/.test(scripts[file]),
+  );
+
+  // The weights that the file of the font has, not one that a text is set to.
+  expect(strays).toEqual(["./bots/fonts.css font-weight: 100 800"]);
+  expect(inScripts).toEqual([]);
+});
+
 test("the ring is the one that values.css names", () => {
   const rings = all.filter(({ property }) => property === "outline");
   const strays = rings.filter(({ value }) => !["var(--focus-ring)", "0", "none"].includes(value));
@@ -88,7 +110,8 @@ test("a red is one that values.css names", () => {
 test("each name of values.css is used, and there is no other of its kind", () => {
   const text = [values, ...Object.values(sheets), ...Object.values(scripts)].join("\n");
   const used = new Set([...text.matchAll(/var\((--[\w-]+)/g)].map(([, name]) => name));
-  const kinds = /^--(shadow|focus|edge-float|unread|blue)|^--danger(-|$)/;
+  const kinds =
+    /^--(text|lines|shadow|focus|edge-float|unread|blue)-|^--(edge-float|unread|blue)$|^--danger(-|$)/;
 
   expect([...named].filter((name) => !used.has(name))).toEqual([]);
   expect([...used].filter((name) => kinds.test(name) && !named.has(name))).toEqual([]);

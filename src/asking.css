@@ -4,7 +4,6 @@
 
   --ink: light-dark(#17181a, #f4f4f5);
   --paper: light-dark(#fcfcfd, #2c2c2e);
-  --quiet: light-dark(rgb(23 24 26 / 78%), rgb(244 244 245 / 78%));
   --soft: light-dark(rgb(23 24 26 / 9%), rgb(255 255 255 / 12%));
   --soft-hover: light-dark(rgb(23 24 26 / 14%), rgb(255 255 255 / 18%));
   --main-hover: light-dark(#35373b, #d6d6da);
@@ -46,9 +45,9 @@ body {
 
 h1 {
   margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 26px;
+  font-size: var(--text-title);
+  font-weight: 700;
+  line-height: var(--lines-few);
   line-break: strict;
   overflow-wrap: anywhere;
 }
@@ -64,9 +63,9 @@ h1:focus {
 
 p {
   margin: 4px 0 0;
-  color: var(--quiet);
-  font-size: 14px;
-  line-height: 22px;
+  color: inherit;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
 }
 
 .buttons {
@@ -88,7 +87,7 @@ button {
   background: var(--soft);
   color: var(--ink);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-control);
 }
 
 button:hover {
@@ -98,7 +97,7 @@ button:hover {
 button.main {
   background: var(--ink);
   color: var(--on-ink);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 button.main:hover {
@@ -112,6 +111,6 @@ button:focus-visible {
 
 .action-key {
   color: color-mix(in srgb, currentColor 72%, transparent);
-  font-size: 13px;
+  font-size: var(--text-control);
   font-weight: 400;
 }
