@@ -95,9 +95,10 @@ test.each(BOT_MARKS.map(({ kind }, mark) => [kind, mark] as const))(
       expect(at("100%"), name).toEqual(at("0%"));
     }
     // Where the eyes look, and what shuts them, is there for each.
-    expect(css).toMatch(
-      new RegExp(`\\[data-kind="${kind}"\\] \\{\\s+--eyes: .+\\s+--a: .+\\s+--b: `),
-    );
+    const places = css.split(`[data-kind="${kind}"] {`)[1].split("}")[0];
+    for (const name of ["--eyes", "--ax", "--ay", "--bx", "--by"]) {
+      expect(places).toMatch(new RegExp(`${name}: -?[\\d.]+px;`));
+    }
     expect(svg.querySelectorAll(".blink").length).toBeGreaterThan(0);
   },
 );
