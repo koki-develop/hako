@@ -615,7 +615,7 @@ fn tells_the_bot_that_a_hook_kept_from_a_worker_what_it_said() {
         "{text}"
     );
     assert!(
-        wakes && text.contains("It did nothing with what you said"),
+        wakes && text.contains("kept it from doing something that you said"),
         "{text}"
     );
     // The reason can quote it.
@@ -641,7 +641,7 @@ fn says_last_that_a_hook_kept_from_a_worker_what_the_bot_said() {
             "{text}"
         );
         assert!(
-            text.contains("first") && text.contains("It did nothing with what you said"),
+            text.contains("first") && text.contains("kept it from doing something that you said"),
             "{text}"
         );
     }
@@ -741,6 +741,36 @@ fn does_not_say_that_a_worker_stopped_that_goes_on_without_what_a_hook_kept() {
 }
 
 #[test]
+fn tells_the_bot_that_a_worker_stopped_also_when_a_hook_kept_the_next_from_it() {
+    let more = r#"calls message_worker '{"worker":"w1","message":"more"}'"#;
+    let does = format!(
+        r#"{HOOKS}; hears; result '"is_error":false,"result":"","terminal_reason":"hook_stopped"'
+        reads; blocks why; ends "\"$id\""; state idle; stay"#
+    );
+    let host = Hako::with(&[("a", &does)], &format!("{more}; answers ok; {LISTENS}"));
+    let (text, _) = host.letter();
+    assert!(
+        text.contains("message blocked by a hook") && text.contains("stopped it before that"),
+        "{text}"
+    );
+
+    // The user had it read at once what a hook kept from it then.
+    let does = format!(
+        r#"{HOOKS}; hears; result '"is_error":false,"result":"first"'
+        reads; result '"is_error":true,"terminal_reason":"aborted_streaming","queued_turn_count":1'
+        reads; blocks "it has SECRET"; ends "\"$id\""; state idle; stay"#
+    );
+    let host = Hako::with(&[("a", &does)], &format!("{more}; answers ok; {LISTENS}"));
+    host.line("bot/w1", "first");
+    host.say_to("bot/w1", "u2", "SECRET one");
+    let (text, _) = host.letter();
+    assert!(
+        text.contains("state=\"stopped by the user\"") && !text.contains("SECRET"),
+        "{text}"
+    );
+}
+
+#[test]
 fn tells_the_bot_of_its_text_alone_when_a_hook_kept_that_and_one_of_the_user() {
     let host = Hako::with(
         &[(
@@ -758,7 +788,10 @@ fn tells_the_bot_of_its_text_alone_when_a_hook_kept_that_and_one_of_the_user() {
     let (text, _) = host.letter();
     // It went on with something else.
     assert!(text.contains("state=\"done\""), "{text}");
-    assert!(text.contains("It did nothing with what you said"), "{text}");
+    assert!(
+        text.contains("kept it from doing something that you said"),
+        "{text}"
+    );
     assert!(!text.contains("SECRET") && !text.contains("why"), "{text}");
 }
 

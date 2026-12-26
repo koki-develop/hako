@@ -34,8 +34,8 @@ use crate::reports::{
 };
 use crate::worktree;
 
-/// What the Bot is told when a hook of the user held back what it said.
-const MISSED: &str = "It did nothing with what you said to it last.";
+/// What the Bot is told when a hook of the user held back something that it said.
+const MISSED: &str = "A hook of the user kept it from doing something that you said to it.";
 
 /// What a worker does without. The first two would have it go on by itself later,
 /// which nobody can see, and which is lost when Hako updates. It asks in its last
@@ -953,6 +953,8 @@ impl Team {
                     hand.wrote.uses |= before.uses;
                 }
             }
+            // What it makes way for can come to nothing.
+            News::Says(Says::MakesWay) => hand.answers.push(Answered::Stopped),
             News::Says(Says::Answered(answered)) => {
                 let wrote = mem::take(&mut hand.wrote);
                 hand.begun.clear();
@@ -1018,11 +1020,12 @@ impl Team {
             .into_iter()
             .partition(|answered| matches!(answered, Answered::Not(..)));
         let mut text = words(&answers);
-        let (last, before) = answers.split_last().unzip();
-        let is_halted = |answered: &Answered| *answered == Answered::Halted;
-        let was_halted = before.is_some_and(|before| before.iter().any(is_halted));
-        let (state, wakes) = match last {
-            _ if mem::take(&mut hand.blocked) => {
+        let blocked = mem::take(&mut hand.blocked);
+        // What the state does not say.
+        let before = answers.len().saturating_sub(usize::from(!blocked));
+        hand.halted = answers[..before].contains(&Answered::Halted);
+        let (state, wakes) = match answers.last() {
+            _ if blocked => {
                 hand.missed = false;
                 text = format!("{text}\n\n{MISSED}").trim().to_string();
                 (BLOCKED, true)
@@ -1045,7 +1048,6 @@ impl Team {
                 (FAILED, true)
             }
         };
-        hand.halted = was_halted;
         let number = hand.is.number;
         self.reply(number, state, &text, wakes, background);
     }

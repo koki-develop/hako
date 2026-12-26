@@ -1522,7 +1522,10 @@ fn tells_the_bot_that_a_hook_stopped_its_worker_and_not_what_the_user_said() {
         last.contains(r#"state=\"stopped by a hook of the user\""#),
         "{last}"
     );
-    assert!(last.contains("It did nothing with what you said"), "{last}");
+    assert!(
+        last.contains("kept it from doing something that you said"),
+        "{last}"
+    );
     assert!(
         !questions
             .lock()
