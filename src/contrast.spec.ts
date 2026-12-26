@@ -33,7 +33,7 @@ const pages = {
       "var(--box)",
       "var(--bubble)",
     ],
-    // What a Bot asks, which is of one or the other.
+    // What a Bot asks and the search of its notes, which are of one or the other.
     fields: [
       ["var(--box)", "var(--box)"],
       ["var(--paper)", "var(--paper)"],

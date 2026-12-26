@@ -455,7 +455,7 @@ impl Talks {
 
     /// What there is to change about a Bot, besides what its row shows.
     pub fn setup(&self, id: &str) -> io::Result<Setup> {
-        self.bot(id)?;
+        self.is_there(id)?;
         self.prepare_notes(id);
         Ok(Setup {
             task: self.0.bots.task(id)?,
@@ -3726,6 +3726,9 @@ mod tests {
         // The Bot deleted one since.
         fs::remove_file(folder.join("knowledge/a.md")).unwrap();
         assert_eq!(files(), ["b.md"]);
+        fs::remove_dir_all(folder.join("knowledge")).unwrap();
+        assert!(files().is_empty());
+        assert!(folder.join("knowledge").is_dir());
     }
 
     /// The error is the one that says so.

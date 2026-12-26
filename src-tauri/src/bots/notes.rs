@@ -49,7 +49,7 @@ pub fn all(folder: &Path) -> io::Result<Vec<Note>> {
 }
 
 /// Whether what is written to `path` by the Bot that works in `folder` is a note.
-pub fn is_note(folder: &Path, path: &str) -> bool {
+pub fn is_note(folder: &Path, path: &Path) -> bool {
     // It can write the path as it is from its folder.
     let path = folder.join(path);
     path.strip_prefix(folder.join(FOLDER)).is_ok_and(|path| {

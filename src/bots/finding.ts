@@ -1,6 +1,6 @@
 import type { Note } from "./backend";
 
-// Those that have each of the words that were typed, wherever in what is shown of them. They
+// Those that have each of the words that were typed, anywhere but in where they are from. They
 // are all here, so Rust has no part in it, unlike in the other searches.
 export function found(notes: Note[], typed: string): Note[] {
   const words = key(typed).split(/\s+/).filter(Boolean);

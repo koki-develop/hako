@@ -125,16 +125,19 @@ pub fn is_quiet(name: &str, call: &Block) -> bool {
         || matches!(tool(name, call, None), Tool::Edit { path } | Tool::Write { path } if is_plan(&path))
 }
 
-/// Where `path` is in the folder that Claude Code has for itself. Claude can write it
-/// with a `~`, which Claude Code takes too.
+/// Where `path` is in the folder that Claude Code has for itself.
 fn of_claude_code(path: &str) -> Option<PathBuf> {
-    let home = std::env::home_dir()?;
-    let path = match path.strip_prefix("~/") {
-        Some(path) => home.join(path),
-        None => PathBuf::from(path),
-    };
-    let path = path.strip_prefix(home.join(".claude")).ok()?;
-    Some(path.to_path_buf())
+    let folder = std::env::home_dir()?.join(".claude");
+    let path = without_tilde(path);
+    Some(path.strip_prefix(folder).ok()?.to_path_buf())
+}
+
+/// Claude can write a path with a `~`, which Claude Code takes too.
+fn without_tilde(path: &str) -> PathBuf {
+    match (path.strip_prefix("~/"), std::env::home_dir()) {
+        (Some(path), Some(home)) => home.join(path),
+        _ => path.into(),
+    }
 }
 
 /// Whether the file is part of what is remembered in some folder
@@ -180,7 +183,8 @@ pub fn of_bot(line: &Line) -> Option<OfBot> {
 /// The tool of a `tool_use`. `folder` is the one that the Bot works in, if it is one that
 /// uses it.
 pub fn tool(name: &str, call: &Block, folder: Option<&Path>) -> Tool {
-    let is_note = |path: &str| folder.is_some_and(|folder| notes::is_note(folder, path));
+    let is_note =
+        |path: &str| folder.is_some_and(|folder| notes::is_note(folder, &without_tilde(path)));
     let known = line::read::<Input>(&call.input).and_then(|input| {
         Some(match name {
             "Bash" => Tool::Run {

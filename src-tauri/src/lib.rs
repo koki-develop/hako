@@ -291,7 +291,6 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::set_up_bot,
             #[cfg(feature = "bots")]
-            #[cfg(feature = "bots")]
             bots::screen::delete_bot,
             #[cfg(feature = "bots")]
             bots::screen::bots_in_front,

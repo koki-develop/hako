@@ -2501,6 +2501,10 @@ mod tests {
             assert_eq!(used(None, "Edit", &path), Tool::Edit { path: path.clone() });
             assert_eq!(used(bot, "Read", &path), Tool::Read { path });
         }
+        let home = std::env::home_dir().unwrap().join("bots/a b");
+        let path = "~/bots/a b/knowledge/a.md".to_string();
+        let is = Tool::Note { path: path.clone() };
+        assert_eq!(used(home.to_str(), "Write", &path), is);
         for path in [
             "/data/bots/b/knowledge/a.md",
             "/repository/knowledge/a.md",

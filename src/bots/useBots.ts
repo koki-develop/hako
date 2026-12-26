@@ -212,18 +212,14 @@ export function useBots() {
     const setup = await readSetup(id, tasks.current);
     if (turn.current === mine) setAsks({ bot: id, ...setup });
   }, []);
-  // What it did can have changed that, once it is done.
-  const works = setup?.row.atWork ? setup.row.id : null;
-  useEffect(() => {
-    if (works === null) return;
-    return () => {
-      const read = readSetup(works, tasks.current);
-      void read.then(
-        (setup) => setAsks((asks) => withSetup(asks, works, () => setup)),
-        () => {},
-      );
-    };
-  }, [works]);
+  // What it did can have changed that.
+  const readAgain = useCallback((id: string) => {
+    void readSetup(id, tasks.current).then(
+      (setup) => setAsks((asks) => withSetup(asks, id, () => setup)),
+      () => {},
+    );
+  }, []);
+  useDone(setup?.row, readAgain);
   const setUp = useCallback(async (id: string, changes: Changes) => {
     const row = await setUpBot(id, changes).catch(() => null);
     if (row === null) return false;
@@ -338,6 +334,17 @@ function withRow(rows: Row[], row: Row): Row[] {
 }
 
 // `tasks` gets what the Bots are to do as that changes, by their IDs.
+// Tells of the Bot that is shown when it is done. It says nothing when another one is shown,
+// or none, as when it was deleted.
+function useDone(row: Row | undefined, tell: (id: string) => void) {
+  const { id, atWork = false } = row ?? {};
+  const worked = useRef<string | null>(null);
+  useEffect(() => {
+    if (id !== undefined && !atWork && worked.current === id) tell(id);
+    worked.current = (atWork && id) || null;
+  }, [id, atWork, tell]);
+}
+
 async function readSetup(id: string, tasks: Map<string, string>): Promise<Setup> {
   tasks.delete(id);
   const setup = await setupOfBot(id);

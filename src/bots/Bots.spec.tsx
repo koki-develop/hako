@@ -2106,6 +2106,41 @@ test("shows what a Bot changed once it is done, and leaves what the user writes"
   expect(callsOf("setup_of_bot")).toEqual([]);
 });
 
+test("the first note of a Bot leaves the user where they write", async () => {
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  const works = (atWork: boolean) =>
+    act(async () =>
+      news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { atWork }) }),
+    );
+  await works(true);
+  const field = taskField();
+  field.focus();
+  fireEvent.change(field, { target: { value: "書きかけ" } });
+  notes = [note("a.md", "一")];
+  tasks.b = "英語で。";
+  await works(false);
+  await settle();
+  expect(search()).toBeTruthy();
+  expect(document.activeElement).toBe(field);
+  expect(taskField()).toBe(field);
+  expect(field.value).toBe("書きかけ");
+});
+
+test("does not read what a Bot is once its settings are closed", async () => {
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  await act(async () =>
+    news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { atWork: true }) }),
+  );
+  calls = [];
+  await menuOf(/^ghasec実行中/, "削除…");
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  await settle();
+  expect(callsOf("delete_bot")).toEqual([{ id: "b" }]);
+  expect(callsOf("setup_of_bot")).toEqual([]);
+});
+
 test("opens the menu of a Bot with the keyboard too", async () => {
   await start();
   fireEvent.contextMenu(screen.getByRole("button", { name: "Hako" }));
