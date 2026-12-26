@@ -49,7 +49,7 @@ CC_aarch64_apple_darwin=true AR_aarch64_apple_darwin=true cargo clippy --target 
 - Run `mise trust && mise bootstrap` in a new clone before the first commit (`npm i -g @jdxcode/mise` without mise). It installs the tools, the dependencies and the git hooks, without which git commits unchecked and says nothing. The hooks lint for macOS too, so add its target first (see Commands).
 - Never go around the hooks (`lefthook.yml`). Where mise is not activated in the shell, go through it: `mise exec -- git commit …`, `mise exec -- git push …`, and `mise exec -- rustup target add …`, which otherwise adds to another Rust.
 - Commits and the titles of pull requests follow Conventional Commits. The title becomes the commit on main, which release-please makes the version and `CHANGELOG.md` from: do not edit either by hand.
-- Write the title and body of a pull request in Japanese, only the type in English. `src/AGENTS.md` says how, also to merge one of Renovate's.
+- Write the title and body of a pull request in Japanese, as `.github/pull_request_template.md` says, also to merge one of Renovate's.
 - The repository is public. Put no number or link of a private tracker in the code, a commit, a branch name or a pull request.
 - Open a pull request as a draft, and mark it ready once its review is done and the commands above pass, or sooner when the work needs what only all of CI shows. CI checks a draft on Linux alone, where no Rust test runs: one that changes Rust passes `check-rust.yml` before it is ready (`.github/AGENTS.md`).
 

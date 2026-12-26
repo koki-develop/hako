@@ -1,36 +1,59 @@
-import { memo, type ReactNode, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+  memo,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type { Hunk, Output } from "./backend";
 import { CopyButton } from "./CopyButton";
 import { linesOf } from "./past";
+import { Wrapped } from "./Whole";
 
 type StepOutputProps = {
   // The command, when its line does not say all of it.
   command: string | null;
-  output: Output;
+  // None when nothing came out that could be shown.
+  output: Output | null;
 };
 
 // It can have thousands of lines, and what is around it is drawn again with each piece of
 // an answer.
 export const StepOutput = memo(function StepOutput({ command, output }: StepOutputProps) {
-  if (output.type === "changes") return <Changes hunks={output.value.hunks} />;
+  if (output?.type === "changes") return <Changes hunks={output.value.hunks} />;
   return (
     <figure className="code output">
-      {command !== null && <pre className="command">{command}</pre>}
-      <Printed text={output.value} />
+      {command !== null && (
+        <div className="command whole">
+          <Scroller from="start" label="コマンド">
+            <Wrapped text={command} />
+          </Scroller>
+        </div>
+      )}
+      {output && <Printed text={output.value} label="出力" from="end" />}
     </figure>
   );
 });
 
-// The result is mostly at the end, so that is what shows of a long one.
-function Printed({ text }: { text: string }) {
+type PrintedProps = {
+  text: string;
+  // What it is.
+  label: string;
+  // What shows of a long one. The result of a command is mostly at the end.
+  from: "start" | "end";
+};
+
+export function Printed({ text, label, from }: PrintedProps) {
   if (text.trim() === "") return <p>出力はありません</p>;
   return (
     <div className="printed">
-      <Scroller from="end" label="出力">
+      <Scroller from={from} label={label}>
         <pre>{text}</pre>
       </Scroller>
-      <CopyButton text={text} label="出力をコピー" />
+      <CopyButton text={text} label={`${label}をコピー`} />
     </div>
   );
 }
@@ -74,6 +97,13 @@ function Scroller({ from, label, children }: ScrollerProps) {
     look();
   });
   useLayoutEffect(() => begin(), []);
+  // A command wraps, so it gets higher as the window gets narrower.
+  const onSize = useEffectEvent(look);
+  useEffect(() => {
+    const observer = new ResizeObserver(() => onSize());
+    observer.observe(box.current!);
+    return () => observer.disconnect();
+  }, []);
 
   return (
     <div

@@ -28,10 +28,11 @@ extension Checks {
             }
         }
 
-        /// As when the user logs out, or updates it with Homebrew.
+        /// It asks for the Dock too, and not when the user logs out or updates it with
+        /// Homebrew.
         @Test func quitsForOthersWhileItAsks() async throws {
             try await withWork { hako in
-                try await MenuBar.choose("Hako を終了", in: hako)
+                try Desktop.quitInTheDock("Hako")
                 try await QuitWindow.waitAsks(hako)
                 try await hako.quit()
             }

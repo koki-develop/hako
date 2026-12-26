@@ -37,7 +37,7 @@ type Questions = Arc<Mutex<Vec<String>>>;
 
 /// Stands in for the server of Anthropic. The model says "fine" to everything, but
 /// to `use <tool> <input>`, which it does. To `long` it says more until it is stopped,
-/// after `much` there is no room for more, a summary takes a while where `slowly` was
+/// to `chart` with a part of a kind that is not there yet, after `much` there is no room for more, a summary takes a while where `slowly` was
 /// said, and once `use it up` was said the plan of the user is used up.
 fn serve() -> (String, Questions) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -115,9 +115,16 @@ fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
     if is_summary && question.to_string().contains("slowly") {
         thread::sleep(Duration::from_secs(3));
     }
+    let is_chart = said.iter().any(|text| text.lines().last() == Some("chart"));
     let is_much = !is_summary && said.iter().any(|text| text.lines().last() == Some("much"));
     let read = if is_much { 990_000 } else { 1 };
     let (block, delta, reason) = match to_use {
+        // It comes at once, as Claude Code cannot put together what it does not know.
+        None if is_chart => (
+            json!({"type": "chart", "data": [1, 2]}),
+            json!(null),
+            "end_turn",
+        ),
         Some((id, tool, input)) => (
             json!({"type": "tool_use", "id": id, "name": tool, "input": {}}),
             json!({"type": "input_json_delta", "partial_json": input}),
@@ -148,6 +155,9 @@ fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
             "usage": {"output_tokens": 1}}),
         json!({"type": "message_stop"}),
     ] {
+        if event["delta"].is_null() && event["type"] == "content_block_delta" {
+            continue;
+        }
         let name = event["type"].as_str()?;
         let event = format!("event: {name}\ndata: {event}\n\n");
         text.push_str(&event);
@@ -410,6 +420,7 @@ impl Hako {
             Shown::Step { end: Some(end), .. } => format!("{:?}", end.outcome),
             Shown::Asked { reply, .. } => format!("{reply:?}"),
             Shown::Step { .. } => "step".into(),
+            Shown::Unknown => "?".into(),
             Shown::Trouble(trouble) => trouble.says.into(),
             Shown::Compacted { took } => {
                 assert!(took.is_some());
@@ -496,6 +507,29 @@ fn goes_on_after_hako_quit_and_has_what_was_said_before_a_clear() {
     let items = next.quit();
     let next = hako(&folder, &bot, &claude_code);
     assert_eq!(next.items, items);
+}
+
+/// Claude Code hands on what it does not know either, and asks the model once more.
+#[test]
+#[ignore = "needs Claude Code"]
+fn says_that_an_answer_is_in_a_form_it_does_not_know_also_of_a_worker() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    let mut first = hako(&folder, &bot, &claude_code);
+    first.say("chart");
+    assert_eq!(first.shown(), ["chart", "?"]);
+    let task =
+        json!({"title": "題名", "folder": folder.path(), "in_place": true, "prompt": "chart"});
+    first.say(&format!("use mcp__hako__start_worker {task}"));
+    first.until(|hako| hako.shown().iter().any(|shown| shown == "w1 Done"));
+    first.until_idle();
+    let told = questions.lock().unwrap().last().unwrap().clone();
+    assert!(told.contains("in a form that Hako cannot read"), "{told}");
+    assert!(!told.contains("ede_diagnostic"), "{told}");
+    let shown = first.shown();
+    first.quit();
+
+    let next = hako(&folder, &bot, &claude_code);
+    assert_eq!(next.shown(), shown);
 }
 
 #[test]

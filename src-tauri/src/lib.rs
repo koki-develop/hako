@@ -389,6 +389,7 @@ pub fn run() {
             clipboard::record_whether_allowed();
             permissions::record();
             tray::build(app)?;
+            quit::start(app);
             updates::start(app);
             icons::watch_style(app, icons);
             remember(app, &remembered);

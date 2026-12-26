@@ -22,6 +22,14 @@ const LABEL: &str = "quit";
 #[derive(Default)]
 pub struct State(Mutex<Vec<AtWork>>);
 
+/// Hako started. On the main thread.
+pub fn start(app: &AppHandle) {
+    let handle = app.clone();
+    if let Err(error) = platform::hold_up_the_dock(move || ask(&handle)) {
+        log::error!("cannot ask before Hako quits from the Dock: {error}");
+    }
+}
+
 /// The user chose to quit: Hako does so, or asks first when that stops someone at work.
 /// Asked again while the window is open, it comes forward as it is.
 pub fn ask(app: &AppHandle) {

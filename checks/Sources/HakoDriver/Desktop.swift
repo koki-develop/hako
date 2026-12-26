@@ -75,6 +75,19 @@ public enum Desktop {
         return CGPoint(x: display.minX + display.width * 0.65, y: display.minY + 10)
     }
 
+    /// Chooses to quit the app with the name in the menu of its Dock icon, as the last of it.
+    public static func quitInTheDock(_ name: String) throws {
+        try osascript(
+            """
+            tell application "System Events" to tell process "Dock"
+              set icon to UI element "\(name)" of list 1
+              perform action "AXShowMenu" of icon
+              delay 1
+              click last menu item of menu 1 of icon
+            end tell
+            """)
+    }
+
     /// The middle of the Dock icon with the name, in points from the top left of
     /// the screens.
     public static func dockIcon(_ name: String) throws -> CGPoint {
