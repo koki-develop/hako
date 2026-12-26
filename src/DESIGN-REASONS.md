@@ -128,6 +128,12 @@ The box to write to a Bot in, the form of a Bot and the search of the launcher h
 - The selected row of the launcher, and the selected window when switching, are stronger than what is chosen elsewhere, as the desktop shows through.
 - The list at the side of the settings is the blue of macOS, and grey in a window behind, which shows where the keys go.
 
+## The marks of the Bots that move
+
+- The eyes alone move at rest, and stay where they are. What goes from one place to another draws the eye from the text, and a small change in place does so far less.
+- They blink about as often as people do at rest. With long pauses between, each blink was a surprise.
+- The whole mark moves only when an answer is over that nobody has seen, so that it tells something, and one after another, so that it is seen whose answer it was.
+
 ## Shadow
 
 - A shadow says how near a thing is, and there are three relations: always there with the page passing below, opened by the part that was pressed, and over the whole window. More steps would tell of an order that is not there. [Atlassian](https://atlassian.design/foundations/elevation) ties each step to a kind of surface as well.
