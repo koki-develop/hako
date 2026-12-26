@@ -35,7 +35,7 @@ use crate::reports::{
 use crate::worktree;
 
 /// What a worker does without. The first two would have it go on by itself later,
-/// which nobody can see, and which is lost when Hako updates. It asks in its last
+/// which nobody can see, and which is lost when Hako quits. It asks in its last
 /// answer instead of with the third, as the Bot is to hear of it.
 const NOT_FOR_WORKERS: &str = "ScheduleWakeup,CronCreate,AskUserQuestion";
 
@@ -565,7 +565,7 @@ impl Team {
     }
 
     /// Has Hako do something with the Bots.
-    fn ask(&mut self, conversations: &Conversations, call: Call, what: OfBots) {
+    fn ask(&mut self, conversations: &mut Conversations, call: Call, what: OfBots) {
         let question = call.question.clone();
         conversations.tell(&self.bot, What::Asks { question, what });
         self.asked.push(call);

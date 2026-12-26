@@ -14,6 +14,9 @@ pub use platform::hear_of_presses;
 
 /// How long quitting waits for the notices that are of no use after it to be gone.
 const END: Duration = Duration::from_millis(500);
+/// The same for all that is still to be shown or removed as the next Hako takes over: each
+/// waits for macOS.
+const SHOWN: Duration = Duration::from_secs(5);
 
 /// What the IDs start with. macOS keeps them, also for the Hako that starts next.
 const SAID: &str = "said";
@@ -70,6 +73,8 @@ enum Task {
     Show(Notice, u64),
     Remove(Vec<String>),
     RemoveQuestions,
+    /// Says so once all before it is done.
+    Tell(Sender<()>),
     End(Sender<()>),
 }
 
@@ -88,8 +93,14 @@ pub struct Notices {
 
 impl Notices {
     /// Of this Mac.
-    pub fn start() -> Notices {
+    ///
+    /// Those of the questions that the Hako before asked are removed, as no answer goes to
+    /// that, unless this one took over what it had.
+    pub fn start(took_over: bool) -> Notices {
         let (notices, tasks) = Notices::new();
+        if !took_over {
+            notices.have_done(Task::RemoveQuestions);
+        }
         let new = Arc::clone(&notices.new);
         thread::spawn(move || work(&platform::OfTheMac, tasks, &new));
         notices
@@ -101,8 +112,6 @@ impl Notices {
             tasks,
             new: Arc::default(),
         };
-        // No answer goes to the Hako before.
-        notices.have_done(Task::RemoveQuestions);
         (notices, asked)
     }
 
@@ -128,6 +137,20 @@ impl Notices {
                 Task::Remove(ids)
             }
         });
+    }
+
+    /// The next Hako takes over, which knows nothing of what is still to be shown or removed.
+    pub fn finish(&self) {
+        let (tell, told) = mpsc::channel();
+        self.have_done(Task::Tell(tell));
+        if told.recv_timeout(SHOWN).is_err() {
+            log::error!("not all of the notices were shown or removed in time");
+        }
+    }
+
+    /// No answer goes to what the Hako before asked after all.
+    pub fn remove_questions(&self) {
+        self.have_done(Task::RemoveQuestions);
     }
 
     /// Hako quits, and nobody can answer a question any more. What was said stays.
@@ -171,6 +194,9 @@ fn work(center: &impl Center, tasks: impl IntoIterator<Item = Task>, new: &Mutex
             }
             Task::Remove(ids) => center.remove(&ids),
             Task::RemoveQuestions => remove_questions(),
+            Task::Tell(tell) => {
+                let _ = tell.send(());
+            }
             Task::End(tell) => {
                 remove_questions();
                 let _ = tell.send(());
@@ -309,6 +335,7 @@ mod tests {
         };
         there(&[(of_words("a"), "1"), (of_question("a", "q"), "2")]);
         let (notices, tasks) = Notices::new();
+        notices.have_done(Task::RemoveQuestions);
         work(&mac, tasks.try_iter(), &notices.new);
         assert_eq!(mac.there(), ["1"]);
 

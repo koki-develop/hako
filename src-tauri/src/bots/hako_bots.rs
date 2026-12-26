@@ -17,6 +17,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use hako_runner::app::Why;
+use hako_runner::messages::{Message, What};
 use hako_runner::{HakoBots, Over, Said};
 
 use crate::lock::lock;
@@ -34,6 +35,15 @@ pub fn start(data: &Path, tell: impl Fn(Said) + Send + 'static) -> Result<HakoBo
     start_from(&inside, data, tell)
 }
 
+/// Whether the Hako Bots that runs is the one that comes with this Hako, given that it was
+/// started from the copy.
+pub fn is_current(data: &Path) -> bool {
+    bundle::path().is_ok_and(|bundle| {
+        let inside = bundle.join("Contents/Helpers").join(APP);
+        is_same(&inside, &data.join("hako-bots").join(APP))
+    })
+}
+
 fn start_from(
     inside: &Path,
     data: &Path,
@@ -43,20 +53,28 @@ fn start_from(
     HakoBots::start(
         &inside.join(EXECUTABLE),
         &copy.join(EXECUTABLE),
-        move |said| {
-            if let Said::Over(over) = &said {
-                record(over);
-            }
-            tell(said);
-        },
+        recorded(tell),
     )
     .map_err(|error| format!("could not start Hako Bots: {error}"))
 }
 
-fn record(over: &Over) {
-    match over {
-        Over::Itself(Why::Closed) => log::info!("Hako Bots ended"),
-        _ => log::error!("Hako Bots ended: {over}"),
+/// Has what goes wrong in the record too.
+pub fn recorded(tell: impl Fn(Said) + Send + 'static) -> impl Fn(Said) + Send + 'static {
+    move |said| {
+        record(&said);
+        tell(said);
+    }
+}
+
+fn record(said: &Said) {
+    match said {
+        Said::Over(Over::Itself(Why::Closed)) => log::info!("Hako Bots ended"),
+        Said::Over(over) => log::error!("Hako Bots ended: {over}"),
+        Said::Message(Message {
+            what: What::Unknown,
+            ..
+        }) => log::error!("Hako Bots was asked for something it does not know"),
+        Said::Message(_) => {}
     }
 }
 
@@ -155,8 +173,6 @@ mod tests {
     use std::sync::mpsc::channel;
     use std::thread;
     use std::time::Duration;
-
-    use hako_runner::messages::{Message, What};
 
     use super::*;
     use crate::testing::Folder;

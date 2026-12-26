@@ -11,7 +11,7 @@ use std::time::Duration;
 use hako_runner::messages::{
     Ask, Choice, Ended, Event, Message, NotStarted, Numbered, Request, Session, Start, What,
 };
-use hako_runner::{HakoBots, Over, Said};
+use hako_runner::{HakoBots, Over, Paused, Said};
 
 /// Longer than anything here takes, on a slow Mac too.
 pub const LIMIT: Duration = Duration::from_secs(30);
@@ -136,6 +136,30 @@ impl Host {
     /// Lets go of Hako Bots, as Hako does when it quits.
     pub fn close(&mut self) {
         self.bot = None;
+    }
+
+    /// Has Hako pause it, and `then` have it once more.
+    pub fn hand_on(&mut self, patience: Duration, then: impl FnOnce(Paused) -> HakoBots) -> bool {
+        let paused = self.bot.take().unwrap().pause(1, patience);
+        let is_paused = paused.is_ok();
+        self.bot = Some(paused.map_or_else(|goes_on| goes_on, then));
+        is_paused
+    }
+
+    /// Lets the next Hako have it: whoever had it before is gone.
+    pub fn is_taken(&mut self) {
+        let (tell, said) = channel();
+        let next = move |paused: Paused| {
+            let pipes = paused.pipes().map(|pipe| pipe.try_clone().unwrap().into());
+            drop(paused);
+            let [stdin, stdout] = pipes;
+            HakoBots::taken(stdin, stdout, move |what| {
+                let _ = tell.send(what);
+            })
+        };
+        assert!(self.hand_on(LIMIT, next));
+        // What came until then is of the one before.
+        self.said = said;
     }
 
     /// How Hako Bots ends, after whatever else it says.

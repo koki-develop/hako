@@ -1,9 +1,15 @@
 //! All that goes between Hako Bots and Hako, each as a line of JSON.
+//!
+//! After an update, Hako talks to the Hako Bots of an older one, and never the other way
+//! around. So what there is stays as it is, and is only added to: Hako reads all that an
+//! older Hako Bots says, where a new field needs a default, and Hako Bots says so when it
+//! is asked for what it does not know ([`What::Unknown`]). The samples in `samples/`
+//! hold this.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::ops::ControlFlow;
 use std::path::PathBuf;
 
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -13,32 +19,76 @@ use serde_json::Value;
 /// there are. It also has the account of the user, which no record is to have.
 pub const INITIALIZED: &str = "hako-runner-initialize";
 
+/// The conversation of what is of none, or of nobody knows which.
+pub const NO_CONVERSATION: &str = "";
+
 /// How a reading of messages ended.
 #[derive(Debug, PartialEq)]
 pub enum Rest {
     Closed,
     /// In the middle of a line.
     CutOff,
-    /// One is not known. What it says stays out of it, as it can be what the
-    /// user works with, which no record is to have.
-    Unknown,
 }
 
-pub fn read_each<T: DeserializeOwned>(from: impl Read, mut each: impl FnMut(T)) -> Rest {
+/// Something that is not known. What it says stays out of it, as it can be what the user
+/// works with, which no record is to have.
+#[derive(Debug, PartialEq)]
+pub struct Unknown;
+
+/// Reads what Hako Bots says, up to the first message that is not known.
+pub fn read_messages(from: impl Read, mut each: impl FnMut(Message)) -> Result<Rest, Unknown> {
+    let mut from = BufReader::new(from);
+    read_some(&mut from, |message| {
+        each(message);
+        ControlFlow::Continue(())
+    })
+    .map(|rest| rest.expect("nothing breaks it off"))
+}
+
+/// The same until `each` breaks it off, and there is no rest then.
+pub fn read_some(
+    from: &mut impl BufRead,
+    mut each: impl FnMut(Message) -> ControlFlow<()>,
+) -> Result<Option<Rest>, Unknown> {
+    let mut line = Vec::new();
+    loop {
+        if let Some(rest) = next_line(from, &mut line) {
+            return Ok(Some(rest));
+        }
+        if each(serde_json::from_slice(&line).map_err(|_| Unknown)?).is_break() {
+            return Ok(None);
+        }
+    }
+}
+
+/// Reads what Hako Bots is asked for. Of what is not known, `each` gets the conversation.
+pub fn read_requests(from: impl Read, mut each: impl FnMut(Result<Request, String>)) -> Rest {
     let mut from = BufReader::new(from);
     let mut line = Vec::new();
     loop {
-        line.clear();
-        match from.read_until(b'\n', &mut line) {
-            Ok(0) => return Rest::Closed,
-            Ok(_) if line.ends_with(b"\n") => {}
-            _ => return Rest::CutOff,
+        if let Some(rest) = next_line(&mut from, &mut line) {
+            return rest;
         }
-        match serde_json::from_slice(&line) {
-            Ok(message) => each(message),
-            Err(_) => return Rest::Unknown,
-        }
+        each(serde_json::from_slice(&line).map_err(|_| conversation_of(&line)));
     }
+}
+
+/// Has the next line in `line`, unless there is none.
+fn next_line(from: &mut impl BufRead, line: &mut Vec<u8>) -> Option<Rest> {
+    line.clear();
+    match from.read_until(b'\n', line) {
+        Ok(0) => Some(Rest::Closed),
+        Ok(_) if line.ends_with(b"\n") => None,
+        _ => Some(Rest::CutOff),
+    }
+}
+
+fn conversation_of(line: &[u8]) -> String {
+    #[derive(Deserialize)]
+    struct Of {
+        conversation: String,
+    }
+    serde_json::from_slice(line).map_or(NO_CONVERSATION.into(), |of: Of| of.conversation)
 }
 
 pub fn write(mut to: impl Write, message: &impl Serialize) -> io::Result<()> {
@@ -48,7 +98,8 @@ pub fn write(mut to: impl Write, message: &impl Serialize) -> io::Result<()> {
     to.flush()
 }
 
-/// Something Hako Bots is asked to do.
+/// Something Hako Bots is asked to do. A new one has the same two fields, or an older Hako
+/// Bots cannot say which conversation it was for.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
     /// The name of the conversation. Whoever asks chooses it, and it stays the
@@ -88,6 +139,43 @@ pub enum Ask {
     Stop,
     /// Only this one: the workers of a Bot go on.
     StopOne,
+    /// Of [`NO_CONVERSATION`]. It says [`What::Paused`] after all that it said until then,
+    /// and keeps back what it has to say after that, while every Claude Code goes on. It
+    /// also does what else it is asked for. Only the answer to [`Ask::CatchUp`] still comes
+    /// at once, which is [`What::NotRunning`] for a conversation that never ran.
+    ///
+    /// So another Hako can take over in the middle of everything:
+    ///
+    /// 1. The one there was is asked for nothing any more, writes all it still has to write,
+    ///    each line to its end, and has the answer to each [`Ask::CatchUp`] of its own. Then
+    ///    it pauses it, and reads up to the `Paused` with this number: nothing comes after
+    ///    that by itself, so none of it is lost with what this one read. All of it is its
+    ///    own, and it hands on what is not done yet, as no [`What::Asks`] in it comes again,
+    ///    and the last number of each conversation.
+    /// 2. The next one asks once to catch up with each conversation that it builds anew,
+    ///    after no higher number than that. What is in the answer with a higher one is new:
+    ///    not only its lines count, but that it ended, or what its workers do now.
+    /// 3. It has it go on ([`Ask::GoOn`]), and leaves out of what comes then each
+    ///    [`What::Happened`] with a number up to the `newest` of that conversation. All of
+    ///    these are in the answer, but for the pieces whose whole is in it. The first one
+    ///    that is left has the number after `newest`.
+    ///
+    /// What waited for an answer when `newest` came is in `unanswered`, and what comes after
+    /// it can take that back. An [`What::Asks`] that was kept back is in no answer, and is
+    /// never left out. A conversation that nobody caught up with goes on after the last
+    /// number that came before `Paused`. Only once all that was kept back came does what is
+    /// known of one conversation fit what is known of the others.
+    ///
+    /// When there is no next one after all, the one there was has it go on itself. It leaves
+    /// out nothing then, as it did not catch up.
+    Pause {
+        /// Whoever asks chooses it, another one each time, to tell a late answer from this
+        /// one's.
+        number: u64,
+    },
+    /// Of [`NO_CONVERSATION`]. All that was kept back comes now, once and in order, and then
+    /// what comes from now on. Does nothing when it was not paused.
+    GoOn,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -220,6 +308,14 @@ pub enum What {
     /// What was asked for needs a conversation that runs and is not to stop, or,
     /// to catch up, one that ran.
     NotRunning,
+    /// The answer to the [`Ask::Pause`] with this number.
+    Paused {
+        number: u64,
+    },
+    /// It does not know what it was asked for in this conversation, and did nothing. It says
+    /// so at once, also while it is paused. A field that it does not know is left out
+    /// without a word.
+    Unknown,
 }
 
 /// What happens in a conversation is numbered from 1, with no number left out. Only
@@ -319,4 +415,92 @@ pub struct Ended {
     /// standard error.
     pub status: String,
     pub error: String,
+}
+
+/// `samples/` has each request and each message there is, as the Hako Bots and the Hako of
+/// some release write it, all made up. A sample is never edited or removed, or this would no
+/// longer say whether an update goes well: what is new gets a new line.
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::fmt::Debug;
+
+    use serde::de::DeserializeOwned;
+
+    use super::*;
+
+    const REQUESTS: &str = include_str!("../samples/requests.jsonl");
+    const MESSAGES: &str = include_str!("../samples/messages.jsonl");
+
+    /// Whether all that is in `old` is in `new` too, which can have more fields.
+    fn has(new: &Value, old: &Value) -> bool {
+        match (new, old) {
+            (Value::Object(new), Value::Object(old)) => old
+                .iter()
+                .all(|(name, old)| new.get(name).is_some_and(|new| has(new, old))),
+            (Value::Array(new), Value::Array(old)) => {
+                new.len() == old.len() && new.iter().zip(old).all(|(new, old)| has(new, old))
+            }
+            _ => new == old,
+        }
+    }
+
+    /// The names that an enum has in JSON, which serde says when it gets another one.
+    fn variants<T: DeserializeOwned + Debug>() -> BTreeSet<String> {
+        let error = serde_json::from_str::<T>("\"\"").unwrap_err().to_string();
+        let names = error.split('`').skip(3).step_by(2);
+        names.map(String::from).collect()
+    }
+
+    /// The names that the samples have at this place.
+    fn sampled(samples: &str, place: &str) -> BTreeSet<String> {
+        let lines = samples.lines().map(serde_json::from_str::<Value>);
+        lines
+            .filter_map(|line| match line.unwrap().pointer(place)? {
+                Value::String(name) => Some(name.clone()),
+                Value::Object(variant) => variant.keys().next().cloned(),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn reads_all_that_is_in_the_samples() {
+        for line in REQUESTS.lines() {
+            let request: Request = serde_json::from_str(line).expect(line);
+            let sample = serde_json::from_str(line).unwrap();
+            assert!(
+                has(&serde_json::to_value(request).unwrap(), &sample),
+                "{line}"
+            );
+        }
+        for line in MESSAGES.lines() {
+            let message: Message = serde_json::from_str(line).expect(line);
+            let sample = serde_json::from_str(line).unwrap();
+            assert!(
+                has(&serde_json::to_value(message).unwrap(), &sample),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn has_a_sample_of_each_there_is() {
+        let event = "/what/Happened/event";
+        for (all, samples, place) in [
+            (variants::<Ask>(), REQUESTS, "/ask"),
+            (variants::<Session>(), REQUESTS, "/ask/Start/session"),
+            (variants::<What>(), MESSAGES, "/what"),
+            (variants::<OfBots>(), MESSAGES, "/what/Asks/what"),
+            (variants::<Event>(), MESSAGES, event),
+            (
+                variants::<NotStarted>(),
+                MESSAGES,
+                &format!("{event}/NotStarted"),
+            ),
+        ] {
+            assert!(all.len() > 1, "{place}");
+            assert_eq!(sampled(samples, place), all, "{place}");
+        }
+    }
 }

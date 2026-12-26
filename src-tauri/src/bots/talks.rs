@@ -3,12 +3,13 @@
 //! window what there is to show. No Tauri types.
 //!
 //! A Claude Code runs from when the conversation is first opened until Hako
-//! quits, also while the window is closed. All that it says is taken in here as
+//! quits, also while the window is closed, and goes on while Hako restarts (`handover.rs`). All that it says is taken in here as
 //! it comes, so that a window that is opened again gets all of it.
 //!
 //! What Hako cuts off as it ends, however that happens, goes on once it is opened again
 //! and the user says so ([`Bot::unfinished`], `drafts.rs`).
 
+use std::cell::RefCell;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -27,7 +28,7 @@ use hako_runner::messages::{
     Ask, Choice, Event, INITIALIZED, Keep, Message, NotStarted, Numbered, Request, Session, Start,
     What, Workers,
 };
-use hako_runner::{Over, Said};
+use hako_runner::{HakoBots, Over, Said};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -36,7 +37,7 @@ use super::attach::Found;
 use super::bot::{self, Bot, Bots};
 use super::commands::Commands;
 use super::conversation::form;
-use super::conversation::question::{Answer, Question, Unasked};
+use super::conversation::question::{Answer, Question, SoFar, Unasked};
 use super::conversation::{Change, Conversation, Held, Item, Output, said_at};
 use super::drafts::Drafts;
 use super::holdup::Holdup;
@@ -53,10 +54,12 @@ use crate::trash::trash;
 use bots::Look;
 use workers::{Hand, Heard, WorkerRow};
 
+pub use handover::Taken;
 pub use workers::bot_of;
 
 mod bots;
 mod deleting;
+mod handover;
 mod workers;
 
 /// What the user says to a Bot that broke off.
@@ -134,7 +137,7 @@ pub enum Told {
     Task(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Returned {
     /// Higher than the one before of the same Bot.
     pub number: u64,
@@ -142,7 +145,7 @@ pub struct Returned {
 }
 
 /// The model of a Bot and how much effort it makes.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct Runs {
     pub chosen: Choice,
     /// What it runs with, as far as it is known.
@@ -151,7 +154,7 @@ pub struct Runs {
     pub models: Vec<Model>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Now {
     /// The `id` of a model.
     pub model: String,
@@ -170,7 +173,7 @@ pub struct WorkerAsks {
 }
 
 /// A worker, for what the conversation of its Bot says of it.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Known {
     pub number: u64,
     /// The ID of its conversation.
@@ -199,7 +202,7 @@ pub enum State {
 }
 
 /// What the list of the Bots shows of one.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     pub id: String,
@@ -223,7 +226,30 @@ type Notify = Box<dyn Fn(notices::Told) + Send + Sync>;
 /// Is told how much of a download is there, and how much there will be.
 type ClaudeCode = dyn Fn(&dyn Fn(u64, u64)) -> Result<Got, No> + Send + Sync;
 type Hear = Box<dyn Fn(Said) + Send>;
-type Asks = Box<dyn Fn(Request) + Send>;
+
+/// Who takes what Hako Bots is asked for.
+enum Asks {
+    HakoBots(HakoBots),
+    /// It is asked later, if at all: it is handed on just now.
+    Later(RefCell<Vec<Request>>),
+    /// It is to end.
+    Nobody,
+    #[cfg(test)]
+    Test(Box<dyn Fn(Request) + Send>),
+}
+
+impl Asks {
+    fn ask(&self, request: Request) {
+        match self {
+            Asks::HakoBots(hako_bots) => hako_bots.ask(request),
+            Asks::Later(requests) => requests.borrow_mut().push(request),
+            Asks::Nobody => {}
+            #[cfg(test)]
+            Asks::Test(ask) => ask(request),
+        }
+    }
+}
+
 /// Opens the page to sign in with this Claude Code. It waits in the second one, which
 /// answers with whether the user is signed in, and gives up when the first is dropped.
 type SignsIn = dyn Fn(&Got) -> Result<(Box<dyn Send>, Box<dyn FnOnce() -> bool>), No> + Send + Sync;
@@ -271,6 +297,8 @@ struct All {
     started: u64,
     /// Whether the user had all of them end, and Hako Bots still runs.
     is_ending: bool,
+    /// Whether Hako Bots is of an older Hako, which handed it on ([`Talks::renew`]).
+    is_old: bool,
     /// How often the user had all of them end.
     ends: u64,
     /// Those with the Bots that were read, and with all of their workers, by the names
@@ -280,6 +308,15 @@ struct All {
     list: HashMap<String, Listed>,
     deleting: HashMap<String, deleting::Going>,
     view: View,
+    /// What the Bots said before another Hako handed them on, until their conversations are
+    /// read here.
+    said: HashMap<String, handover::Words>,
+    /// The same with what the user did with the questions, by the names of the talks.
+    so_far: HashMap<String, Vec<SoFar>>,
+    /// Those that are to start once the conversations are read.
+    to_start: Vec<String>,
+    /// How often Hako Bots was asked to pause.
+    pauses: u64,
     signing_in: Option<SignIn>,
     /// How often the user was to sign in.
     sign_ins: u64,
@@ -310,18 +347,23 @@ impl View {
     }
 }
 
-/// A Bot in the list, with what the user has to know of its workers too.
+/// A Bot in the list, with what the user has to know of its workers too. The next Hako
+/// takes it over, as it does a [`Talk`].
+#[derive(Deserialize, Serialize)]
 struct Listed {
     row: Row,
     news: News,
     /// Whether its file says that it has something new.
     is_kept: bool,
     /// What its workers wait for answers to, the newest first.
+    #[serde(skip)]
     asking: Vec<WorkerAsks>,
     known: Vec<Known>,
 }
 
-/// The conversation with a Bot or a worker.
+/// The conversation with a Bot or a worker. The next Hako takes over all of it but what it
+/// can get elsewhere, and a new field needs a default for one from before (`handover.rs`).
+#[derive(Deserialize, Serialize)]
 struct Talk {
     /// The name that Hako Bots has for it.
     id: String,
@@ -331,7 +373,13 @@ struct Talk {
     sessions: Vec<String>,
     /// The one of a worker is only here while it is open: there can be many workers,
     /// and Claude Code keeps it.
+    #[serde(skip)]
     conversation: Option<Conversation>,
+    /// What Claude Code keeps, while Hako Bots is asked for the rest.
+    #[serde(skip)]
+    loading: Option<Conversation>,
+    /// The number of what happened last in it ([`Numbered`]).
+    last: u64,
     stage: Stage,
     failure: Option<Trouble>,
     /// Whether it was in the middle of something when the failure came, which it is to go
@@ -346,6 +394,8 @@ struct Talk {
     held_up: Option<Holdup>,
     /// Whether commands that it left running still do.
     background: bool,
+    /// Whether it goes on by itself later, as far as its Claude Code lasts.
+    later: bool,
     /// The workers of a Bot that said something, or broke off, which it did not hear of yet.
     unheard: Vec<u64>,
     /// What Hako Bots said to it and Claude Code may not have kept yet. What it never gets
@@ -364,9 +414,18 @@ struct Talk {
     makes_way: bool,
     /// What it waits for an answer to, the oldest first. Another agent that Claude
     /// started can ask while Claude does.
+    #[serde(skip)]
     asks: Vec<Question>,
     /// What became of what MCP servers asked, the oldest first.
     asked: Vec<Asked>,
+    /// What hooks of the user kept from it that is not theirs, as long as Hako Bots runs.
+    kept_from: Vec<Held>,
+    /// The IDs of what they kept and went back to the user, which the lines that Hako Bots
+    /// keeps still have.
+    went_back: Vec<String>,
+    /// Whether another Hako handed it on, and Hako Bots is yet to tell what `asks` is.
+    #[serde(skip)]
+    is_taken: bool,
     /// What the ones before got no answer to, by the IDs of the items.
     unanswered: Vec<String>,
     /// Whether the user stopped it since it was last at work.
@@ -387,13 +446,14 @@ struct Talk {
 }
 
 /// Why hooks held something back, each once.
+#[derive(Deserialize, Serialize)]
 struct Whys {
     /// The number of what went back then ([`Returned`]).
     number: u64,
     whys: Vec<String>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
 enum Stage {
     Off,
     Preparing,
@@ -435,10 +495,7 @@ impl Talks {
         let means = Means {
             claude_code: Box::new(claude_code),
             path: Box::new(login_shell::path),
-            hako_bots: Box::new(move |hear| {
-                let hako_bots = hako_bots::start(&bots_in, hear)?;
-                Ok(Box::new(move |request| hako_bots.ask(request)))
-            }),
+            hako_bots: Box::new(move |hear| hako_bots::start(&bots_in, hear).map(Asks::HakoBots)),
             trash: Box::new(trash),
             sign_in: Box::new(Got::sign_in),
             home: home.to_path_buf(),
@@ -958,6 +1015,7 @@ impl Talks {
         let said = new_uuid()?;
         // Claude Code reads a command only once the answer it works on is over.
         let answers = answers && !said::text(parts).starts_with('/');
+        self.renew();
         let mut is_said = false;
         let look = (id == bot_of(id)).then(|| self.look(id)).flatten();
         self.act(id, |talk, ask| {
@@ -1309,18 +1367,15 @@ impl Talks {
         !self.at_work().is_empty()
     }
 
-    /// Whether quitting would cut something off.
+    /// Whether something is on its way that the next Hako would have to begin anew, or could
+    /// not show any more. What a Bot is at goes on there ([`Talks::hand_on`]).
     pub fn is_any_busy(&self) -> bool {
         let all = self.lock();
-        let is_busy = |talk: &Talk| {
-            talk.runs_something() || talk.stage == Stage::Preparing || talk.is_at_work()
-        };
+        let is_preparing = |talk: &Talk| talk.stage == Stage::Preparing;
         let signs_in = |signing_in: &SignIn| signing_in.since.elapsed() < SIGN_IN_TIME;
         !all.deleting.is_empty()
             || all.signing_in.as_ref().is_some_and(signs_in)
-            // It would be lost, and the user is to see it first.
-            || all.list.values().any(|listed| listed.news.held().next().is_some())
-            || all.talks.values().any(is_busy)
+            || all.talks.values().any(is_preparing)
     }
 
     fn lock(&self) -> MutexGuard<'_, All> {
@@ -1334,9 +1389,7 @@ impl Talks {
             return Ok(());
         }
         let bot = self.bot(id)?;
-        // As Claude Code has it, which goes to where a link leads.
-        let folder = self.0.bots.folder(id);
-        let folder = folder.canonicalize().unwrap_or(folder);
+        let folder = self.folder_of(id);
         let mut conversation = self.kept(&bot.sessions, Some(&folder))?;
         // Only what was said to a worker has to be looked for in its conversation.
         let of_workers: HashMap<_, _> = (bot.workers.iter())
@@ -1436,6 +1489,12 @@ impl Talks {
         }
     }
 
+    /// The folder of a Bot as Claude Code has it, which goes to where a link leads.
+    fn folder_of(&self, id: &str) -> PathBuf {
+        let folder = self.0.bots.folder(id);
+        folder.canonicalize().unwrap_or(folder)
+    }
+
     /// What Claude Code keeps of these conversations, as one.
     /// `folder` is as in [`Conversation::kept`].
     fn kept(&self, sessions: &[String], folder: Option<&Path>) -> io::Result<Conversation> {
@@ -1479,7 +1538,7 @@ impl Talks {
         let asked = talk.asked.len();
         let changes = change(talk, &|what| {
             if let Some((_, ask)) = &hako_bots {
-                ask(request(id, what));
+                ask.ask(request(id, what));
             }
         });
         let only_writes = !changes.is_empty()
@@ -1554,6 +1613,10 @@ impl Talks {
         let (Some(talk), Some(listed)) = (talks.get_mut(bot), list.get_mut(bot)) else {
             return;
         };
+        // What another Hako had it show stays so until its conversation is read.
+        if talk.conversation.is_none() {
+            return;
+        }
         let state = talk.state();
         talk.of_workers = trouble;
         let now = talk.state();
@@ -1578,15 +1641,15 @@ impl Talks {
         let conversation = talk.conversation.as_ref();
         let trouble = conversation.and_then(Conversation::trouble);
         let trouble = talk.failure.as_ref().or(trouble);
-        let held_up = talk.held_up.as_ref().map(|holdup| holdup.short);
+        let held_up = talk.held_up.as_ref().map(|holdup| &holdup.short);
         let shown = match &now {
             State::Failed(shown) if !shown.short.is_empty() => Some(shown),
             _ => trouble,
         };
-        let short = held_up.or(shown.map(|trouble| trouble.short));
+        let short = held_up.or(shown.map(|trouble| &trouble.short));
         listed.row.says = match (talk.asks.first(), short) {
             (Some(asks), _) => asks.sentence.clone(),
-            (None, Some(short)) => short.into(),
+            (None, Some(short)) => short.to_string(),
             (None, None) => conversation.map_or(String::new(), Conversation::last_words),
         };
         listed.row.at_work = talk.is_at_work() && talk.asks.is_empty();
@@ -1619,7 +1682,7 @@ impl Talks {
             held: held.chain(of_each).collect(),
         });
         let held = listed.held(talk);
-        listed.row.says = match (talk.asks.first(), held.or(short)) {
+        listed.row.says = match (talk.asks.first(), held.or(short.map(|short| &**short))) {
             (Some(asks), _) => asks.sentence.clone(),
             (None, Some(short)) => short.into(),
             (None, None) => conversation.map_or(String::new(), Conversation::last_words),
@@ -1752,17 +1815,26 @@ impl Talks {
         }
     }
 
+    /// The number of the next Hako Bots, and who hears what that says.
+    fn hears(&self, all: &mut All) -> (u64, impl Fn(Said) + Send + 'static) {
+        all.started += 1;
+        let number = all.started;
+        let talks = Arc::downgrade(&self.0);
+        let hear = move |said| {
+            if let Some(inner) = Weak::upgrade(&talks) {
+                Talks(inner).hear(number, said);
+            }
+        };
+        (number, hear)
+    }
+
     fn run(&self, all: &mut All, id: &str, program: &Path, path: String) -> Result<(), String> {
         if all.hako_bots.is_none() {
-            all.started += 1;
-            let number = all.started;
-            let talks = Arc::downgrade(&self.0);
-            let hear = move |said| {
-                if let Some(inner) = Weak::upgrade(&talks) {
-                    Talks(inner).hear(number, said);
-                }
-            };
+            let (number, hear) = self.hears(all);
             all.hako_bots = Some((number, (self.0.means.hako_bots)(Box::new(hear))?));
+            all.is_old = false;
+            // It counts anew.
+            all.talks.values_mut().for_each(|talk| talk.last = 0);
         }
         let All {
             hako_bots: Some((_, ask)),
@@ -1800,7 +1872,7 @@ impl Talks {
         // Before Claude Code reads it, so that no change is missed.
         let goes_by = self.look(id);
         let logs = &self.0.means.logs;
-        ask(request(
+        ask.ask(request(
             id,
             Ask::Start(Start {
                 program: program.to_path_buf(),
@@ -1894,8 +1966,10 @@ impl Talks {
             }
             Said::Message(Message {
                 conversation: id,
-                what: What::CaughtUp { kept, .. },
-            }) => self.caught_up(&mut all, &id, kept),
+                what: What::CaughtUp {
+                    kept, unanswered, ..
+                },
+            }) => self.caught_up(&mut all, &id, kept, unanswered),
             Said::Message(Message {
                 conversation: id,
                 what: What::Asks { question, what },
@@ -1910,14 +1984,21 @@ impl Talks {
                         done,
                         meta,
                     };
-                    ask(request(&id, answer));
+                    ask.ask(request(&id, answer));
                 }
             }
             // What there is of it is what Claude Code keeps.
             Said::Message(Message {
                 conversation: id,
                 what: What::NotRunning,
-            }) => self.caught_up(&mut all, &id, Vec::new()),
+            }) => self.caught_up(&mut all, &id, Vec::new(), Vec::new()),
+            // The one who paused it reads that itself. What it does not know is in the record
+            // (`hako_bots.rs`), and is a mistake of Hako's own, as one that is older is asked
+            // for nothing new.
+            Said::Message(Message {
+                what: What::Paused { .. } | What::Unknown,
+                ..
+            }) => {}
         }
     }
 
@@ -1953,7 +2034,7 @@ impl Talks {
                 }
             });
             // There will be no answer to that any more.
-            self.caught_up(all, &id, Vec::new());
+            self.caught_up(all, &id, Vec::new(), Vec::new());
         }
     }
 
@@ -1970,7 +2051,7 @@ impl Talks {
             return;
         };
         // It ends once nobody can ask it for anything, and is heard until then.
-        *asks = Box::new(|_| {});
+        *asks = Asks::Nobody;
         all.is_ending = true;
         let runs = |all: &mut All| all.is_ending;
         let waited = self.0.stopped.wait_timeout_while(all, PATIENCE, runs);
@@ -1991,7 +2072,7 @@ impl Talks {
                 }
                 talk.end_for_now()
             });
-            self.caught_up(all, &id, Vec::new());
+            self.caught_up(all, &id, Vec::new(), Vec::new());
         }
         // Nor do the ones that were not read yet go on with anything.
         let bots = self.0.bots.all();
@@ -2010,6 +2091,9 @@ impl Talks {
     fn happened(&self, all: &mut All, id: &str, happened: Numbered) -> bool {
         let through = happened.number;
         let is_open = all.view.shows(id);
+        if let Some(talk) = all.talks.get_mut(id) {
+            talk.last = through;
+        }
         // They come in a great many.
         let is_closed = |talk: &Talk| talk.conversation.is_none();
         if all.talks.get(id).is_some_and(is_closed)
@@ -2120,7 +2204,11 @@ impl Talks {
                     }
                     Some(Says::Background(runs)) => talk.background = runs,
                     // It goes on, also for something else than what it broke off at.
-                    Some(Says::Writes(_) | Says::Wrote(..)) => talk.failure = None,
+                    Some(Says::Writes(_)) => talk.failure = None,
+                    Some(Says::Wrote(_, wrote)) => {
+                        talk.failure = None;
+                        talk.later |= wrote.later;
+                    }
                     Some(Says::Began(said)) => {
                         talk.stopped = false;
                         talk.is_signed_in = false;
@@ -2303,7 +2391,7 @@ impl Listed {
         };
         // When it broke off, what it said was not the end of it.
         let last = match (&talk.failure, &talk.conversation) {
-            (Some(trouble), _) if came.broke_off => trouble.short.into(),
+            (Some(trouble), _) if came.broke_off => trouble.short.to_string(),
             (_, Some(conversation)) if came.said > 0 => conversation.last_line(came.said),
             _ => String::new(),
         };
@@ -2335,9 +2423,13 @@ impl Talk {
         Talk {
             id: id.into(),
             asked: Vec::new(),
+            kept_from: Vec::new(),
+            went_back: Vec::new(),
             worker: None,
             sessions: Vec::new(),
             conversation: None,
+            loading: None,
+            last: 0,
             stage: Stage::Off,
             failure: None,
             cut_off: false,
@@ -2346,7 +2438,9 @@ impl Talk {
             busy: false,
             held_up: None,
             background: false,
+            later: false,
             asks: Vec::new(),
+            is_taken: false,
             unanswered: Vec::new(),
             unheard: Vec::new(),
             heard: Vec::new(),
@@ -2516,18 +2610,18 @@ impl Talk {
         let told: Vec<_> = heard
             .map(|heard| (heard.id.clone(), heard.text.clone()))
             .collect();
-        if is_own && let Some(hand) = &mut self.worker {
+        if is_own {
             let is_own = |id: &String| !told.iter().any(|(told, _)| told == id);
-            hand.returned.extend(texts.into_iter().filter(is_own));
+            self.went_back.extend(texts.into_iter().filter(is_own));
         }
         if is_own && told.is_empty() {
             return changes;
         }
         let mut held = Held { id, at, whys, told };
-        match &mut self.worker {
-            Some(hand) => hand.held.push(held.clone()),
-            None => held.told.clear(),
+        if self.worker.is_none() {
+            held.told.clear();
         }
+        self.kept_from.push(held.clone());
         if let Some(conversation) = &mut self.conversation {
             changes.extend(conversation.hold(&held));
         }
@@ -2568,6 +2662,7 @@ impl Talk {
         self.busy = false;
         self.held_up = None;
         self.background = false;
+        self.later = false;
         self.goes_by = None;
         let held = self.hooks.end();
         let held = held.map_or(Vec::new(), |held| self.hold(held));
@@ -2790,7 +2885,7 @@ mod tests {
     }
 
     impl Talks {
-        fn returned(&self) -> HashMap<String, Vec<Returned>> {
+        pub(super) fn returned(&self) -> HashMap<String, Vec<Returned>> {
             self.written().1
         }
     }
@@ -2841,9 +2936,9 @@ mod tests {
             hako_bots: Box::new(move |hear| {
                 add.lock().unwrap().send(hear).unwrap();
                 let ask = ask.clone();
-                Ok(Box::new(move |request: Request| {
+                Ok(Asks::Test(Box::new(move |request: Request| {
                     let _ = ask.send(request);
-                }))
+                })))
             }),
             trash: Box::new({
                 let trash = folder.join("trash");
@@ -3399,7 +3494,8 @@ mod tests {
         assert_eq!(hako.told(), Told::Now(State::Working));
         let (said, text) = hako.sent();
         assert_eq!(text, "やあ");
-        assert!(hako.talks.is_any_busy());
+        // The next Hako goes on with it.
+        assert!(hako.talks.is_any_at_work() && !hako.talks.is_any_busy());
         hako.state(&hear, "running", session);
         assert_eq!(&hako.sessions(), std::slice::from_ref(session));
         hako.line(
@@ -3435,7 +3531,7 @@ mod tests {
         assert!(hako.asked.try_recv().is_err());
         hako.state(&hear, "idle", session);
         assert_eq!(hako.told(), Told::Now(State::Idle));
-        assert!(!hako.talks.is_any_busy());
+        assert!(!hako.talks.is_any_at_work());
         assert!(matches!(hako.asks(), Ask::Forget { .. }));
         assert_eq!(texts(&hako.talks.earlier(&hako.bot.id, "2")), ["やあ"]);
     }
@@ -3512,7 +3608,6 @@ mod tests {
         };
         hako.happens(&hear, Event::Workers(vec![worker.clone()]));
         hako.happens(&hear, ENDED);
-        assert!(hako.talks.is_any_busy());
         named("新");
         hako.say("やあ");
         let start = hako.start();
@@ -4717,9 +4812,9 @@ mod tests {
         hako.start();
         hako.happens(&hear, Event::Workers(vec![worker(1, "一つ目")]));
         hako.happens(&hear, ENDED);
-        assert!(hako.talks.is_any_busy());
+        assert!(hako.talks.is_any_at_work());
         hear(Said::Over(hako_runner::Over::UnknownMessage));
-        assert!(!hako.talks.is_any_busy());
+        assert!(!hako.talks.is_any_at_work());
         while !matches!(hako.told(), Told::Now(State::Failed(why)) if why.is_in_the_middle()) {}
         hako.talks.go_on(&hako.bot.id).unwrap();
         hako.start();
@@ -4798,7 +4893,7 @@ mod tests {
         assert!(asked("1"));
         asks("2");
         assert_eq!((row().at_work, row().says.as_str()), (false, RUN));
-        assert!(row().unread && hako.talks.is_any_busy());
+        assert!(row().unread && !hako.talks.is_any_busy());
         hako.talks.answer(&hako.bot.id, "1", &Answer::Yes);
         assert!(asked("2"));
         assert!(answered().contains("allow"));

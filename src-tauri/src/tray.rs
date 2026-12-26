@@ -1,4 +1,4 @@
-//! The menu bar icon and its menu: the settings, quitting Hako, and what
+//! The menu bar icon and its menu: the settings, restarting and quitting Hako, and what
 //! `updates.rs` knows of a newer Hako: a mark on the icon, an item that
 //! updates, and an icon that moves while Hako updates for the user.
 
@@ -62,6 +62,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             &menu::settings_item(app)?,
             &ask_for_update,
             &PredefinedMenuItem::separator(app)?,
+            &menu::restart_item(app)?,
             &menu::quit_item(app, None)?,
         ],
     )?;

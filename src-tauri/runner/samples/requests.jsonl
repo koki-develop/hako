@@ -1,0 +1,12 @@
+{"conversation":"b1","ask":{"Start":{"program":"/made/up/claude","folder":"/made/up/b1","path":"/usr/bin:/bin","session":{"New":"00000000-0000-4000-8000-000000000001"},"runs":{"model":"opus","effort":"high"},"arguments":["--append-system-prompt","x"],"workers":{"arguments":["--append-system-prompt","y"],"logs":"/made/up/projects","worktrees":"/made/up/worktrees","known":[{"number":1,"title":"t","prompt":"p","folder":"/made/up/a","works_in":"/made/up/worktrees/a","sessions":["00000000-0000-4000-8000-000000000002"],"worked":5000,"begun":true,"working":false,"cut_off":false,"unread":true,"stopped":false,"chosen":{"model":"opus","effort":"low"},"ran_with":{"model":"claude-opus","effort":"low"}}]},"keep":{"logs":"/made/up/projects","earlier":["00000000-0000-4000-8000-000000000003"]}}}}
+{"conversation":"b2","ask":{"Start":{"program":"/made/up/claude","folder":"/made/up/b2","path":"/usr/bin:/bin","session":{"Resume":"00000000-0000-4000-8000-000000000004"},"runs":{"model":null,"effort":null},"arguments":[],"workers":null,"keep":null}}}
+{"conversation":"b1","ask":{"Send":{"line":"{\"type\":\"user\",\"uuid\":\"u1\"}"}}}
+{"conversation":"b1/w1","ask":{"Choose":{"model":"opus","effort":null}}}
+{"conversation":"b1","ask":{"Answer":{"question":"q1","done":{"Ok":"done"},"meta":{"name":"n"}}}}
+{"conversation":"b1","ask":{"Answer":{"question":"q2","done":{"Err":"not done"},"meta":null}}}
+{"conversation":"b1/w1","ask":{"CatchUp":{"after":3}}}
+{"conversation":"b1/w1","ask":{"Forget":{"through":3}}}
+{"conversation":"b1","ask":"Stop"}
+{"conversation":"b1","ask":"StopOne"}
+{"conversation":"","ask":{"Pause":{"number":1}}}
+{"conversation":"","ask":"GoOn"}

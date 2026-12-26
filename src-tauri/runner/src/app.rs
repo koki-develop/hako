@@ -35,7 +35,8 @@ const GLANCE: Duration = Duration::from_millis(50);
 pub enum Why {
     /// Its input was closed.
     Closed = 0,
-    UnknownRequest = 10,
+    /// What it was asked for ended in the middle.
+    CutOff = 10,
     Unheard = 11,
     /// macOS no longer has what it takes. It is not public.
     NoWayToLetGo = 12,
@@ -50,7 +51,7 @@ pub enum Why {
 impl Why {
     const ALL: [Why; 8] = [
         Why::Closed,
-        Why::UnknownRequest,
+        Why::CutOff,
         Why::Unheard,
         Why::NoWayToLetGo,
         Why::NoCopy,
@@ -67,7 +68,7 @@ impl Why {
     pub fn text(self) -> &'static str {
         match self {
             Why::Closed => "it was no longer needed",
-            Why::UnknownRequest => "it was asked for something it does not know",
+            Why::CutOff => "what it was asked for was cut off",
             Why::Unheard => "nobody took what it said",
             Why::NoWayToLetGo => "macOS has no way to keep the permissions of Hako from it",
             Why::NoCopy => "the copy of it could not be started",
@@ -142,10 +143,10 @@ fn work() -> Why {
 
     let asked = runner.clone();
     thread::spawn(move || {
-        let rest = messages::read_each(io::stdin(), |request| asked.ask(request));
+        let rest = messages::read_requests(io::stdin(), |request| asked.ask(request));
         let _ = over.send(match rest {
             Rest::Closed => Why::Closed,
-            Rest::CutOff | Rest::Unknown => Why::UnknownRequest,
+            Rest::CutOff => Why::CutOff,
         });
     });
 

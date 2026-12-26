@@ -221,7 +221,7 @@ fn is_new_until_the_user_saw_what_a_hook_kept() {
     let (hako, hear) = running();
     hako.talks.in_front(false);
     hako.says_in_vain(&hear, &["a"], "だめ");
-    assert!(hako.row_now().unread && hako.talks.is_any_busy());
+    assert!(hako.row_now().unread && !hako.talks.is_any_busy());
     assert_eq!(hako.notices(), ["送信できませんでした。"]);
     // It is gone once Hako ends.
     assert!(!hako.bots.all().unwrap().unwrap()[0].unread);
@@ -231,7 +231,7 @@ fn is_new_until_the_user_saw_what_a_hook_kept() {
 
     hako.talks.in_front(true);
     let row = hako.row_now();
-    assert!(!row.unread && !hako.talks.is_any_busy());
+    assert!(!row.unread);
     assert_eq!(row.says, "送信できませんでした。");
     // It is not new again.
     hako.talks.close();
@@ -267,14 +267,14 @@ fn says_that_a_hook_stopped_an_answer() {
     hako.line(&hear, halted);
     hako.state(&hear, "idle", "s");
     let short = "処理が停止しました。";
-    assert_eq!(whys(), [(short, Some("b".into()))]);
+    assert_eq!(whys(), [(short.into(), Some("b".into()))]);
     assert_eq!(hako.row_now().says, short);
 
     kept.extend([user("c"), hook("d")]);
     hako.log("s", &kept.join("\n"));
     hako.line(&hear, halted);
-    assert_eq!(whys()[1..], [(short, Some("d".into()))]);
+    assert_eq!(whys()[1..], [(short.into(), Some("d".into()))]);
     // It keeps none.
     hako.line(&hear, halted);
-    assert_eq!(whys()[2..], [(short, None)]);
+    assert_eq!(whys()[2..], [(short.into(), None)]);
 }

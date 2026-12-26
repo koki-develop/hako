@@ -12,16 +12,16 @@ use std::mem;
 
 use hako_runner::claude::{Says, State as Doing};
 use hako_runner::messages::{Ask, Choice, Event, Numbered, Worker};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use super::super::conversation::{Change, Conversation, Held, said_at};
+use super::super::conversation::{Change, Conversation, said_at};
 use super::super::trouble::Trouble;
 use super::super::waiting::Text;
 use super::super::words;
 use super::{All, Bot, Known, Now, Runs, Stage, Talk, Talks, WorkerAsks};
 
 /// What the list shows of a worker.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkerRow {
     /// What Hako Bots calls it.
@@ -36,6 +36,7 @@ pub struct WorkerRow {
     pub asks: bool,
 }
 
+#[derive(Deserialize, Serialize)]
 pub struct Hand {
     /// As Hako Bots last told of it.
     pub is: Worker,
@@ -44,17 +45,11 @@ pub struct Hand {
     /// Whether what Claude Code keeps could not be read, so that there is no conversation
     /// to say something in.
     pub is_unread: bool,
-    /// What Claude Code keeps, while Hako Bots is asked for the rest.
-    loading: Option<Conversation>,
-    /// What hooks of the user kept from it that is not theirs, as long as Hako Bots runs.
-    pub held: Vec<Held>,
-    /// The IDs of what they kept and went back to the user, which the lines that are kept
-    /// here still have.
-    pub returned: Vec<String>,
 }
 
 /// What was said to a Bot or a worker that Claude Code does not always say: by its Bot, or
 /// of its workers.
+#[derive(Deserialize, Serialize)]
 pub struct Heard {
     pub id: String,
     pub text: String,
@@ -217,9 +212,6 @@ impl Talk {
             },
             running: false,
             is_unread: false,
-            loading: None,
-            held: Vec::new(),
-            returned: Vec::new(),
         });
         (id, talk)
     }
@@ -233,8 +225,8 @@ impl Talk {
     /// The user goes elsewhere. The one of a Bot stays.
     pub fn close(&mut self) {
         if let Some(hand) = &mut self.worker {
-            hand.loading = None;
             hand.is_unread = false;
+            self.loading = None;
             self.conversation = None;
         }
     }
@@ -315,13 +307,14 @@ impl Talk {
     /// for the conversation: what there is to answer is known already, and can have been
     /// answered since. Whether there is something to show now.
     fn load(&mut self, kept: Vec<Numbered>) -> bool {
-        let Some(hand) = &mut self.worker else {
+        let Some(mut conversation) = self.loading.take() else {
             return false;
         };
-        let Some(mut conversation) = hand.loading.take() else {
-            return false;
-        };
-        for Numbered { event, .. } in kept {
+        for Numbered { number, event } in kept {
+            // The rest comes by itself, as another Hako paused Hako Bots before it.
+            if number > self.last {
+                break;
+            }
             let Event::Output { line } = event else {
                 continue;
             };
@@ -334,7 +327,7 @@ impl Talk {
             }
             conversation.take(&line);
         }
-        conversation.unsay(&hand.returned);
+        conversation.unsay(&self.went_back);
         for text in self.waiting.shown() {
             conversation.say(&text.id, &text.parts);
         }
@@ -345,7 +338,7 @@ impl Talk {
         {
             conversation.tell(&heard.id, None, &heard.text);
         }
-        for held in &hand.held {
+        for held in &self.kept_from {
             conversation.hold(held);
         }
         if !self.busy {
@@ -353,7 +346,9 @@ impl Talk {
         }
         conversation.put_in(&self.asked);
         // Claude Code deletes it after a month.
-        if conversation.items(None, 1).is_empty() {
+        if let Some(hand) = &self.worker
+            && conversation.items(None, 1).is_empty()
+        {
             conversation.tell("prompt", None, &hand.is.prompt);
         }
         self.conversation = Some(conversation);
@@ -362,24 +357,38 @@ impl Talk {
 }
 
 impl Talks {
-    /// Has the conversation of a worker, and tells all of it. It takes a moment when it
-    /// is long, and nothing waits for it.
+    /// Has the conversation of a worker that is open, or of a Bot that another Hako handed
+    /// on, and tells all of it. It takes a moment when it is long, and nothing waits for it.
     pub(super) fn load(&self, id: &str) -> io::Result<()> {
         let sessions = {
             let all = self.lock();
-            let hand = all.talks.get(id).and_then(|talk| talk.worker.as_ref());
-            hand.map_or(Vec::new(), |hand| hand.is.sessions.clone())
+            all.talks.get(id).map_or(Vec::new(), |talk| {
+                let hand = talk.worker.as_ref();
+                hand.map_or(&talk.sessions, |hand| &hand.is.sessions)
+                    .clone()
+            })
         };
-        let kept = self.kept(&sessions, None)?;
+        let is_bot = bot_of(id) == id;
+        let folder = is_bot.then(|| self.folder_of(id));
+        let mut kept = self.kept(&sessions, folder.as_deref()).or_else(|error| {
+            // Nobody opened it, and the rest of it goes on.
+            if is_bot {
+                log::error!("failed to read the conversation of a Bot: {error}");
+                Ok(Conversation::default())
+            } else {
+                Err(error)
+            }
+        })?;
+        self.0.pictures.add(kept.take_pictures());
         let mut all = self.lock();
         let is_open = all.view.shows(id);
         let runs = all.hako_bots.is_some();
         let mut is_asked = false;
         // The user can have gone elsewhere since, or have come here twice.
         self.change(&mut all, id, |talk, ask| {
-            if is_open && talk.conversation.is_none() {
+            if (is_open || is_bot) && talk.conversation.is_none() {
+                talk.loading = Some(kept);
                 if let Some(hand) = &mut talk.worker {
-                    hand.loading = Some(kept);
                     hand.is_unread = false;
                 }
                 is_asked = runs;
@@ -390,16 +399,45 @@ impl Talks {
             Vec::new()
         });
         if !is_asked {
-            self.caught_up(&mut all, id, Vec::new());
+            self.caught_up(&mut all, id, Vec::new(), Vec::new());
         }
         Ok(())
     }
 
-    /// Hako Bots told what it kept of a worker.
-    pub(super) fn caught_up(&self, all: &mut All, id: &str, kept: Vec<Numbered>) {
-        if all.talks.get_mut(id).is_some_and(|talk| talk.load(kept)) {
+    /// Hako Bots told what it kept, and what waits for an answer.
+    pub(super) fn caught_up(
+        &self,
+        all: &mut All,
+        id: &str,
+        kept: Vec<Numbered>,
+        unanswered: Vec<Numbered>,
+    ) {
+        let Some(talk) = all.talks.get_mut(id) else {
+            return;
+        };
+        if mem::take(&mut talk.is_taken) {
+            let known = unanswered.into_iter().filter(|it| it.number <= talk.last);
+            talk.asks = known.filter_map(|it| self.question(&it.event)).collect();
+            for so_far in all.so_far.remove(id).unwrap_or_default() {
+                let mut asks = talk.asks.iter_mut();
+                if let Some(asks) = asks.find(|asks| asks.id == so_far.question) {
+                    asks.has(so_far);
+                }
+            }
+        }
+        if !talk.load(kept) {
+            return;
+        }
+        if let Some(conversation) = &talk.conversation
+            && let Some(said) = all.said.remove(id)
+            && let Some(listed) = all.list.get_mut(id)
+        {
+            said.are_in(conversation, &mut listed.news);
+        }
+        if all.view.shows(id) {
             self.show(all, id);
         }
+        self.list(all, bot_of(id));
     }
 
     /// The Bot has these workers now.

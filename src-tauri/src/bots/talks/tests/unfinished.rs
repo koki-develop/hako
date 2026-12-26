@@ -382,6 +382,60 @@ fn a_failed_start_for_a_worker_leaves_the_bot_where_it_broke_off() {
     assert!(hako.unfinished().contains(&bot));
 }
 
+/// The next Hako took over from this one, before Hako Bots was there.
+fn next(
+    hako: Outside,
+    claude_code: impl Fn(&dyn Fn(u64, u64)) -> Result<Got, No> + Send + Sync + 'static,
+) -> Outside {
+    let mut what = None;
+    let given = hako.talks.hand_on(|given, pipes| {
+        assert!(pipes.is_none());
+        what = Some(given);
+        Ok(())
+    });
+    given.unwrap();
+    let Outside { folder, bot, .. } = hako;
+    let hako = opened(folder, bot, claude_code);
+    hako.talks.take_over(Taken {
+        what: what.unwrap(),
+        pipes: None,
+        is_old: false,
+    });
+    hako
+}
+
+/// The next Hako takes over while the one there is still gets Claude Code. That one has it go
+/// on with what was said, and a worker that broke off waits for the user as before.
+#[test]
+fn the_next_hako_starts_what_was_about_to_start() {
+    let (hako, hear) = with_worker();
+    let (bot, id) = (hako.bot.id.clone(), worker_of(&hako));
+    hako.runs(&hear, &id, "running");
+    let mut worker = worker(1, "ログイン");
+    worker.working = true;
+    hako.happens(&hear, Event::Workers(vec![worker]));
+    let Outside { talks, folder, .. } = hako;
+    drop(talks);
+    let is = Bots::new(folder.path()).all().unwrap().unwrap().remove(0);
+    let hako = opened(folder, is, |_| {
+        thread::sleep(LIMIT);
+        Err(No::Off)
+    });
+    hako.talks.read_all().unwrap();
+    assert_eq!(hako.state_of(&id), stopped());
+    hako.talks.say(&bot, &["a".into()], false).unwrap();
+    assert_eq!(hako.state_of(&bot), State::Preparing);
+
+    // The first of them does not even get to read the conversations.
+    let hako = next(hako, |_| {
+        thread::sleep(LIMIT);
+        Err(No::Off)
+    });
+    let hako = next(hako, |_| Ok(Got::at("/claude")));
+    hako.asked_until(&bot);
+    assert_eq!(hako.state_of(&id), stopped());
+}
+
 #[test]
 fn what_the_user_stopped_is_not_to_go_on() {
     let hako = ready(&[]);

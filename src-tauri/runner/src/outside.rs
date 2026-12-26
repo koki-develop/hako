@@ -1,19 +1,57 @@
-//! Hako Bots as Hako has it: started, asked, and heard.
+//! Hako Bots as Hako has it: started, asked, and heard. It is also handed on, to the next
+//! Hako that takes the place of this one.
 
 use std::fmt;
-use std::io;
+use std::fs::File;
+use std::io::{self, BufReader};
+use std::ops::ControlFlow;
+use std::os::fd::OwnedFd;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
+use std::time::Duration;
 
 use crate::app::Why;
-use crate::messages::{self, Message, Request, Rest};
+use crate::messages::{self, Ask, Message, NO_CONVERSATION, Request, Unknown, What};
 
 /// It runs until this is dropped, which stops every Bot.
 pub struct HakoBots {
     /// Nothing closes its input.
-    to_write: Sender<Option<Request>>,
+    to_write: Sender<ToWrite>,
+    pausing: Arc<Mutex<Option<Pausing>>>,
+}
+
+enum ToWrite {
+    Request(Box<Request>),
+    Close,
+    /// The input, once all before is written.
+    LetGo(Sender<File>),
+}
+
+/// The one who reads is to stop at the answer to the [`Ask::Pause`] with this number.
+struct Pausing {
+    number: u64,
+    to: Sender<Read>,
+}
+
+/// What the one who reads has.
+struct Read {
+    stdout: File,
+    /// None when another Hako started it.
+    child: Option<Child>,
+    tell: Tell,
+}
+
+type Tell = Box<dyn Fn(Said) + Send>;
+
+/// Hako Bots that keeps back what it has to say, and that nobody reads. Dropped, it ends.
+pub struct Paused {
+    stdin: File,
+    read: Read,
 }
 
 #[derive(Debug, PartialEq)]
@@ -49,51 +87,167 @@ impl HakoBots {
             .stdout(Stdio::piped())
             // A panic of its own could have in it what the Bots work with.
             .stderr(Stdio::null())
+            // macOS ends the group of an app that it started at login together with the app,
+            // and this one is to outlive it.
+            .process_group(0)
             .spawn()?;
-        let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             unreachable!("both are pipes");
         };
+        Ok(HakoBots::with(
+            OwnedFd::from(stdin).into(),
+            Read {
+                stdout: OwnedFd::from(stdout).into(),
+                child: Some(child),
+                tell: Box::new(tell),
+            },
+        ))
+    }
 
+    /// Has one that another Hako started, by its input and its output. It is still paused.
+    pub fn taken(
+        stdin: OwnedFd,
+        stdout: OwnedFd,
+        tell: impl Fn(Said) + Send + 'static,
+    ) -> HakoBots {
+        HakoBots::with(
+            stdin.into(),
+            Read {
+                stdout: stdout.into(),
+                child: None,
+                tell: Box::new(tell),
+            },
+        )
+    }
+
+    fn with(mut stdin: File, mut read: Read) -> HakoBots {
         // On a thread, as it waits while the pipe is full. It fails when Hako
         // Bot ends, which the thread that reads tells of.
-        let (to_write, writes) = channel::<Option<Request>>();
+        let (to_write, writes) = channel();
+        let is_closed = Arc::new(AtomicBool::new(false));
+        let closed = is_closed.clone();
         thread::spawn(move || {
-            for request in writes {
-                let Some(request) = request else {
-                    return;
-                };
-                if messages::write(&mut stdin, &request).is_err() {
-                    return;
+            for each in writes {
+                match each {
+                    ToWrite::Request(request) => {
+                        if messages::write(&mut stdin, &*request).is_err() {
+                            return;
+                        }
+                    }
+                    ToWrite::Close => {
+                        closed.store(true, Ordering::Release);
+                        return;
+                    }
+                    ToWrite::LetGo(to) => {
+                        let _ = to.send(stdin);
+                        return;
+                    }
                 }
             }
         });
 
-        let close = to_write.clone();
+        let pausing: Arc<Mutex<Option<Pausing>>> = Arc::default();
+        let (pauses, close) = (pausing.clone(), to_write.clone());
         thread::spawn(move || {
-            let rest = messages::read_each(stdout, |message| tell(Said::Message(message)));
-            let _ = close.send(None);
-            let ended = child.wait();
-            tell(Said::Over(match rest {
-                Rest::Unknown => Over::UnknownMessage,
-                Rest::Closed | Rest::CutOff => Over::of(ended),
-            }));
+            let mut from = BufReader::new(&mut read.stdout);
+            let mut to = None;
+            let rest = messages::read_some(&mut from, |message| {
+                if let What::Paused { number } = message.what
+                    && let Some(is) = lock(&pauses).take_if(|is| is.number == number)
+                {
+                    to = Some(is.to);
+                    return ControlFlow::Break(());
+                }
+                (read.tell)(Said::Message(message));
+                ControlFlow::Continue(())
+            });
+            if let Some(to) = to {
+                // Nothing comes after that by itself, so nothing is left in the buffer.
+                let _ = to.send(read);
+                return;
+            }
+            let _ = close.send(ToWrite::Close);
+            let over = match (rest, &mut read.child) {
+                (Err(Unknown), _) => Over::UnknownMessage,
+                (Ok(_), Some(child)) => Over::of(child.wait()),
+                // Only who started it can tell how it ended.
+                (Ok(_), None) if is_closed.load(Ordering::Acquire) => Over::Itself(Why::Closed),
+                (Ok(_), None) => Over::Otherwise("it ended".into()),
+            };
+            if let (Over::UnknownMessage, Some(child)) = (&over, &mut read.child) {
+                let _ = child.wait();
+            }
+            (read.tell)(Said::Over(over));
         });
 
-        Ok(HakoBots { to_write })
+        HakoBots { to_write, pausing }
     }
 
     /// Does not wait for it to be done. When Hako Bots is over, nothing comes of
     /// it.
     pub fn ask(&self, request: Request) {
-        let _ = self.to_write.send(Some(request));
+        let _ = self.to_write.send(ToWrite::Request(request.into()));
     }
+
+    /// Has it keep back what it has to say, once all that it was asked for is written. All
+    /// that it says until then is told as ever before this is back. When that takes longer
+    /// than `patience`, it goes on as before.
+    pub fn pause(self, number: u64, patience: Duration) -> Result<Paused, HakoBots> {
+        let of_none = |ask| Request {
+            conversation: NO_CONVERSATION.into(),
+            ask,
+        };
+        let (to, paused) = channel();
+        *lock(&self.pausing) = Some(Pausing { number, to });
+        self.ask(of_none(Ask::Pause { number }));
+        let read = paused.recv_timeout(patience).or_else(|_| {
+            // It can have come just now.
+            *lock(&self.pausing) = None;
+            paused.recv()
+        });
+        let Ok(read) = read else {
+            self.ask(of_none(Ask::GoOn));
+            return Err(self);
+        };
+        let (to, let_go) = channel();
+        let _ = self.to_write.send(ToWrite::LetGo(to));
+        match let_go.recv() {
+            Ok(stdin) => Ok(Paused { stdin, read }),
+            // It ended, which was to be told.
+            Err(_) => {
+                (read.tell)(Said::Over(Over::Otherwise("it ended".into())));
+                Err(self)
+            }
+        }
+    }
+}
+
+impl Paused {
+    /// The input and the output, for the next Hako.
+    pub fn pipes(&self) -> [&File; 2] {
+        [&self.stdin, &self.read.stdout]
+    }
+
+    /// There is no next Hako after all.
+    pub fn go_on(self) -> HakoBots {
+        let bots = HakoBots::with(self.stdin, self.read);
+        bots.ask(Request {
+            conversation: NO_CONVERSATION.into(),
+            ask: Ask::GoOn,
+        });
+        bots
+    }
+}
+
+fn lock<T>(what: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Drop for HakoBots {
     fn drop(&mut self) {
         // The thread that reads has a sender too, so that it would not be closed
         // by itself.
-        let _ = self.to_write.send(None);
+        let _ = self.to_write.send(ToWrite::Close);
     }
 }
 

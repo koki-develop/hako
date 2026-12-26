@@ -227,7 +227,13 @@ pub struct Wrote {
     pub unknown: bool,
     /// Whether it uses a tool, and so is not the end of what it has to say.
     pub uses: bool,
+    /// Whether that tool has it go on by itself later ([`LATER`]). It does so only as long
+    /// as this Claude Code runs.
+    pub later: bool,
 }
+
+/// The tools that have Claude Code go on by itself later.
+pub const LATER: [&str; 2] = ["ScheduleWakeup", "CronCreate"];
 
 /// What it runs with, and what the settings say of that.
 #[derive(Debug, PartialEq)]
@@ -516,6 +522,9 @@ struct Part {
     /// One that Hako does not know can have anything here.
     #[serde(default)]
     text: Value,
+    /// Of a tool.
+    #[serde(default)]
+    name: Value,
 }
 
 /// Whether Hako knows this part of an answer: all there are in the types of the API
@@ -563,10 +572,15 @@ fn wrote(line: &str) -> Wrote {
     let parts = message.content.iter();
     let texts = parts.filter(|part| part.r#type == "text");
     let texts: Vec<_> = texts.filter_map(|part| part.text.as_str()).collect();
+    let uses = || {
+        let parts = message.content.iter();
+        parts.filter(|part| part.r#type == "tool_use")
+    };
     Wrote {
         text: texts.join("\n\n"),
         unknown: message.content.iter().any(Part::is_unknown),
-        uses: message.content.iter().any(|part| part.r#type == "tool_use"),
+        uses: uses().next().is_some(),
+        later: uses().any(|part| LATER.iter().any(|tool| part.name == *tool)),
         answer: message.id,
     }
 }
@@ -765,11 +779,15 @@ pub struct Model {
     /// What it is called in the settings, such as `opus`. One is `default`.
     pub value: String,
     /// The same as `value` when Claude Code does not say.
-    #[serde(rename(deserialize = "resolvedModel"), default)]
+    #[serde(rename(deserialize = "resolvedModel"), alias = "id", default)]
     pub id: String,
-    #[serde(rename(deserialize = "displayName"))]
+    #[serde(rename(deserialize = "displayName"), alias = "name")]
     pub name: String,
-    #[serde(rename(deserialize = "supportedEffortLevels"), default)]
+    #[serde(
+        rename(deserialize = "supportedEffortLevels"),
+        alias = "efforts",
+        default
+    )]
     pub efforts: Vec<String>,
 }
 

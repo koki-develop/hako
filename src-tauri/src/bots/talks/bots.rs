@@ -4,6 +4,7 @@
 use std::io;
 
 use hako_runner::messages::{ChangedBot, NewBot, OfBots};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::super::conversation::OfBot;
@@ -22,7 +23,7 @@ const NOT_SEEN: &str = "Nothing was changed, as its instructions are not what yo
 type Done = Result<String, String>;
 
 /// What the Claude Code of a Bot has of it from when it started.
-#[derive(PartialEq)]
+#[derive(PartialEq, Deserialize, Serialize)]
 pub(super) struct Look {
     name: String,
     task: String,

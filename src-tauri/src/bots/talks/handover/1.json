@@ -1,0 +1,368 @@
+{
+  "later": [
+    {
+      "conversation": "b1",
+      "ask": {
+        "Send": {
+          "line": "{\"type\":\"user\",\"uuid\":\"u1\"}"
+        }
+      }
+    }
+  ],
+  "list": {
+    "fbdnd6sqkl2s": {
+      "is_kept": true,
+      "known": [
+        {
+          "number": 1,
+          "title": "題名",
+          "worked": 576,
+          "worker": "fbdnd6sqkl2s/w1"
+        }
+      ],
+      "news": {
+        "asks": [["fbdnd6sqkl2s/w1/0bb30876-1504-4bc3-b2f3-0b5931177c75", false]],
+        "failed": false,
+        "held": [["i", true]],
+        "known": 1,
+        "unread": true
+      },
+      "row": {
+        "atWork": false,
+        "expanded": false,
+        "id": "fbdnd6sqkl2s",
+        "mark": 0,
+        "name": "Hako",
+        "says": "fine",
+        "unread": true,
+        "workers": [
+          {
+            "asks": true,
+            "atWork": false,
+            "id": "fbdnd6sqkl2s/w1",
+            "runs": false,
+            "title": "題名"
+          }
+        ]
+      }
+    }
+  },
+  "said": {
+    "fbdnd6sqkl2s": {
+      "last": "8fb27097-ed7b-4d41-b03a-c3ca9b13b3b9",
+      "unknown": 0
+    }
+  },
+  "talks": {
+    "fbdnd6sqkl2s": {
+      "asked": [
+        {
+          "of": "fbdnd6sqkl2s",
+          "id": "i",
+          "at": "2026-12-26T00:00:00Z",
+          "server": "s",
+          "message": "m",
+          "wanted": "visit",
+          "became": {
+            "type": "opened",
+            "value": "example.com"
+          }
+        }
+      ],
+      "background": false,
+      "busy": true,
+      "commands": {
+        "builtin": [
+          {
+            "aliases": ["review"],
+            "description": "変更をれびゅー",
+            "name": ["code-review"],
+            "offer": {
+              "description": "変更をレビュー",
+              "hint": "[low|high]",
+              "name": "code-review"
+            }
+          }
+        ],
+        "hidden": ["color"],
+        "own": []
+      },
+      "cut_off": false,
+      "failure": null,
+      "goes_by": {
+        "name": "Hako",
+        "task": ""
+      },
+      "heard": [],
+      "held": {
+        "number": 1,
+        "whys": ["why"]
+      },
+      "held_up": {
+        "says": "Claude Code をダウンロードしています",
+        "short": "ダウンロードしています",
+        "soFar": "1 / 2 MB"
+      },
+      "hooks": {
+        "began": [],
+        "done": [],
+        "notices": [
+          {
+            "id": "i",
+            "at": null,
+            "kept": true,
+            "why": "why"
+          }
+        ]
+      },
+      "id": "fbdnd6sqkl2s",
+      "is_left": false,
+      "is_needed": false,
+      "is_signed_in": false,
+      "kept_from": [
+        {
+          "id": "i",
+          "at": "2026-12-26T00:00:00Z",
+          "whys": ["why"],
+          "told": [["w", "text"]]
+        }
+      ],
+      "last": 33,
+      "later": false,
+      "makes_way": false,
+      "of_workers": {
+        "says": "作業中に停止しました。",
+        "short": "停止しました。",
+        "why": "why",
+        "files": [],
+        "goesOn": "再開"
+      },
+      "returned": [
+        {
+          "number": 1,
+          "parts": [
+            {
+              "type": "text",
+              "value": "戻る"
+            }
+          ]
+        }
+      ],
+      "returns": 1,
+      "runs": {
+        "chosen": {
+          "effort": null,
+          "model": null
+        },
+        "models": [
+          {
+            "efforts": ["low", "high"],
+            "id": "model-1",
+            "name": "Model",
+            "value": "model"
+          }
+        ],
+        "now": {
+          "effort": "low",
+          "model": "model-1"
+        }
+      },
+      "seen": {
+        "b": "task"
+      },
+      "sessions": ["5f7335a0-cdb6-4fee-962d-a78b181f8c68"],
+      "stage": "On",
+      "stopped": false,
+      "unanswered": ["i"],
+      "unheard": [1],
+      "waiting": {
+        "asked": [
+          {
+            "request": "r1",
+            "what": {
+              "Stop": ["i"]
+            }
+          },
+          {
+            "request": "r2",
+            "what": {
+              "One": {
+                "id": "i",
+                "back": true
+              }
+            }
+          }
+        ],
+        "begun": [
+          {
+            "id": "43e0c4da-41c1-4b7c-b3cf-1de5096f8659",
+            "parts": [
+              {
+                "type": "text",
+                "value": "long"
+              }
+            ]
+          }
+        ],
+        "given": ["432d4ef8-580c-40c8-b886-4fb971c0c553"],
+        "held": false,
+        "left": [],
+        "queue": [
+          {
+            "id": "432d4ef8-580c-40c8-b886-4fb971c0c553",
+            "parts": [
+              {
+                "type": "text",
+                "value": "待つ"
+              }
+            ]
+          }
+        ],
+        "shown": [],
+        "told": ["432d4ef8-580c-40c8-b886-4fb971c0c553"]
+      },
+      "went_back": ["i"],
+      "worker": null
+    },
+    "fbdnd6sqkl2s/w1": {
+      "asked": [],
+      "background": false,
+      "busy": true,
+      "commands": {
+        "builtin": [
+          {
+            "aliases": ["review"],
+            "description": "変更をれびゅー",
+            "name": ["code-review"],
+            "offer": {
+              "description": "変更をレビュー",
+              "hint": "[low|high]",
+              "name": "code-review"
+            }
+          }
+        ],
+        "hidden": ["color"],
+        "own": []
+      },
+      "cut_off": false,
+      "failure": {
+        "says": "作業中に停止しました。",
+        "short": "停止しました。",
+        "why": "why",
+        "files": [
+          {
+            "name": "~/settings.json",
+            "path": "/settings.json",
+            "errors": [
+              {
+                "setting": "a",
+                "message": "b"
+              }
+            ]
+          }
+        ],
+        "goesOn": "再開"
+      },
+      "goes_by": null,
+      "heard": [
+        {
+          "begun": true,
+          "id": "bd6e02ff-5a21-4c4c-9f0f-0fa6eac53e2d",
+          "shown": true,
+          "text": "ファイルを作って"
+        }
+      ],
+      "held": null,
+      "held_up": null,
+      "hooks": {
+        "began": ["bd6e02ff-5a21-4c4c-9f0f-0fa6eac53e2d"],
+        "done": [],
+        "notices": []
+      },
+      "id": "fbdnd6sqkl2s/w1",
+      "is_left": false,
+      "is_needed": false,
+      "is_signed_in": false,
+      "kept_from": [],
+      "last": 19,
+      "later": false,
+      "makes_way": false,
+      "of_workers": null,
+      "returned": [],
+      "returns": 0,
+      "runs": {
+        "chosen": {
+          "effort": null,
+          "model": null
+        },
+        "models": [
+          {
+            "efforts": ["low", "high"],
+            "id": "model-1",
+            "name": "Model",
+            "value": "model"
+          }
+        ],
+        "now": {
+          "effort": "low",
+          "model": "model-1"
+        }
+      },
+      "seen": {},
+      "sessions": [],
+      "stage": "On",
+      "stopped": false,
+      "unanswered": [],
+      "unheard": [],
+      "waiting": {
+        "asked": [],
+        "begun": [],
+        "given": [],
+        "held": false,
+        "left": [],
+        "queue": [],
+        "shown": [],
+        "told": []
+      },
+      "went_back": [],
+      "worker": {
+        "is": {
+          "begun": true,
+          "chosen": {
+            "effort": null,
+            "model": null
+          },
+          "cut_off": false,
+          "folder": "/folder",
+          "number": 1,
+          "prompt": "ファイルを作って",
+          "ran_with": {
+            "effort": "low",
+            "model": "model-1"
+          },
+          "sessions": ["b33ac813-d1b7-44c9-8b53-f68479d40fc6"],
+          "stopped": false,
+          "title": "題名",
+          "unread": false,
+          "worked": 576,
+          "working": true,
+          "works_in": "/folder"
+        },
+        "is_unread": false,
+        "running": true
+      }
+    }
+  },
+  "so_far": {
+    "fbdnd6sqkl2s/w1": [
+      {
+        "question": "q1",
+        "filled": {
+          "name": "a"
+        },
+        "opened": true
+      }
+    ]
+  },
+  "to_start": ["fbdnd6sqkl2s"]
+}
