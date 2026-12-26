@@ -27,9 +27,9 @@ const HELD = 3000;
 const READIES = 400;
 // Between two boxes that move.
 const PAUSE = 1000;
-// Two that would blink at once would look like one thing.
-const APART = 150;
 const PICTURE = 62.5;
+// Two that would blink at once would look like one thing.
+const APART = 2 * PICTURE;
 // How far the eyes are open: half shut, shut to a line, and open again.
 const BLINK = [0.5, 0.16, 0.35, 0.75, 1];
 
@@ -174,19 +174,14 @@ export function makeLively() {
   function tick() {
     const at = nearest(now());
     drawnAt = at;
-    for (const [id, bot] of bots) {
-      if (id === moving?.id) continue;
-      if (at >= bot.blinksAt) {
-        if (at - blinkedAt < APART) {
-          bot.blinksAt = at + between(0.15, 0.4);
-        } else {
-          bot.blink = Math.random() < TWICE ? [...BLINK, 1, ...BLINK] : [...BLINK];
-          // The last time, if it does so twice.
-          blinkedAt = at + (bot.blink.length - BLINK.length) * PICTURE;
-          bot.blinksAt = at + about(BLINKS);
-        }
-      }
-      if (at >= bot.looksAt) look(bot, at);
+    const others = [...bots].flatMap(([id, bot]) => (id === moving?.id ? [] : [bot]));
+    for (const bot of others) if (at >= bot.looksAt) look(bot, at);
+    // The one that has waited the longest, so that none waits for ever where there are many.
+    const [next] = others.sort((one, other) => one.blinksAt - other.blinksAt);
+    if (next && at >= next.blinksAt && at - blinkedAt >= APART) {
+      next.blink = Math.random() < TWICE ? [...BLINK, 1, ...BLINK] : [...BLINK];
+      next.blinksAt = at + about(BLINKS);
+      blinkedAt = at;
     }
     for (const bot of bots.values()) draw(bot);
     if (!moving && turns.length > 0 && at >= nextAt) void move();
@@ -195,18 +190,18 @@ export function makeLively() {
 
   const nearest = (time: number) => Math.round(time / PICTURE) * PICTURE;
 
-  // One timer for all, for what comes next.
+  // One timer for the eyes of all, for what comes next.
   function plan() {
     clearTimeout(timer);
     if (!isOn) return;
     const next = [...bots].flatMap(([id, bot]) =>
-      id === moving?.id ? [] : [bot.blinksAt, bot.looksAt],
+      id === moving?.id ? [] : [Math.max(bot.blinksAt, blinkedAt + APART), bot.looksAt],
     );
     if (!moving && turns.length > 0) next.push(nextAt);
     if ([...bots.values()].some(({ blink, turn }) => blink.length + turn.length > 0)) next.push(0);
     if (next.length === 0) return;
     // Not twice at the same moment.
-    const soonest = Math.max(Math.min(...next), drawnAt + PICTURE);
+    const soonest = Math.max(Math.min(...next), drawnAt + PICTURE, now());
     const at = Math.ceil(soonest / PICTURE) * PICTURE;
     timer = setTimeout(tick, Math.max(0, at - now()));
   }
@@ -247,6 +242,8 @@ export function makeLively() {
         const looksOther = row !== undefined && bot.mark !== null && bot.mark !== row.mark;
         if (row) bot.mark = row.mark;
         else bots.delete(id);
+        // The eyes are others too, and look ahead.
+        if (looksOther) rest(bot);
         if (!row || looksOther || !row.unread || row.atWork) drop(id);
         if ((!row || looksOther) && moving?.id === id) done();
       }
