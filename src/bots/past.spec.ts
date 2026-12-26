@@ -79,7 +79,8 @@ test("says what each one did", () => {
     titleOfOne(steps[0], steps)
       .map((part) => ("code" in part ? `\`${part.code}\`` : part.text))
       .join("");
-  expect(one(run(" ls\npwd"))).toBe("`ls`");
+  const several = run(" ls\npwd");
+  expect(titleOfOne(several, [several])).toEqual([{ code: "ls", goesOn: true }]);
   expect(one(edit("/a/ui/index.ts"))).toBe("`index.ts`を編集しました");
   expect(one(edit("/a/ui/index.ts"), read("/a/index.ts"))).toBe("`ui/index.ts`を編集しました");
   const twins = ["/a/ui/index.ts", "/b/ui/index.ts", "index.ts"].map((path) => edit(path));

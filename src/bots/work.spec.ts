@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { Item, What } from "./backend";
-import { duration, saying, workedFor, workOf } from "./work";
+import { duration, firstLine, saying, workedFor, workOf } from "./work";
 
 const AT = "2026-12-24T00:00:00Z";
 const item = (id: string, what: What, at: string | null = AT): Item => ({ id, at, what });
@@ -124,8 +124,21 @@ test("is nothing while an answer comes in sight, or when there is nothing to do"
   expect(work([said], { atWork: false })).toBeNull();
 });
 
+test("says of a command that it has more lines", () => {
+  expect(firstLine(" ls\npwd ")).toEqual({ code: "ls", goesOn: true });
+  expect(firstLine("ls\n\n")).toEqual({ code: "ls" });
+  expect(saying({ type: "run", command: "ls\npwd" })).toEqual({
+    code: "ls",
+    goesOn: true,
+    rest: "",
+  });
+});
+
 test("says the name of what it works on", () => {
-  const words = (tool: Parameters<typeof saying>[0]) => Object.values(saying(tool)).join(" ");
+  const words = (tool: Parameters<typeof saying>[0]) => {
+    const { code, rest } = saying(tool);
+    return `${code} ${rest}`;
+  };
   expect(words({ type: "run", command: "cargo test \\\n  --lib" })).toBe("cargo test \\ ");
   expect(words({ type: "memory", path: "/m/rule.md" })).toBe(" メモリーを更新しています");
   expect(words({ type: "edit", path: "/a/launcher.rs" })).toBe("launcher.rs を編集しています");
