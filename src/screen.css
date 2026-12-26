@@ -63,8 +63,8 @@ body {
 
 h1 {
   margin: 0;
-  font-size: 28px;
-  font-weight: 600;
+  font-size: var(--text-welcome);
+  font-weight: 700;
   line-height: 42px;
   letter-spacing: 0.01em;
 }
@@ -76,7 +76,7 @@ h1:focus {
 p {
   margin: 6px 0 0;
   color: var(--quiet);
-  font-size: 15px;
+  font-size: var(--text-body);
   line-height: 24px;
 }
 
@@ -95,7 +95,7 @@ button {
   background: var(--soft);
   color: var(--quiet);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-control);
 }
 
 button:hover {
@@ -106,7 +106,7 @@ button.main {
   padding: 0 18px;
   background: var(--ink);
   color: var(--on-ink);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 button.main:hover {
@@ -192,14 +192,14 @@ button:focus-visible {
 }
 
 .permissions strong {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--text-body);
+  font-weight: 400;
   line-height: 22px;
 }
 
 .permissions small {
   color: var(--quiet);
-  font-size: 13px;
+  font-size: var(--text-control);
   line-height: 20px;
 }
 
@@ -210,13 +210,11 @@ button:focus-visible {
   }
 
   & strong {
-    font-size: 14px;
-    line-height: 19px;
+    line-height: 20px;
   }
 
   & small {
-    font-size: 12px;
-    line-height: 16px;
+    line-height: 18px;
   }
 }
 

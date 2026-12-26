@@ -2,6 +2,29 @@
    use, not by the number. The longer reasons are in DESIGN-REASONS.md, and values.spec.ts fails on a
    value of your own. A size that only one part has stays in the sheet of that part. */
 :root {
+  /* A key in a frame, in a row. It only reminds, and larger it would draw the eye from the name.
+     No Japanese is this small. */
+  --text-key: 11px;
+  /* What is pressed, looked up or added in a line or two: a button, a menu, a setting, code, a note.
+     The smallest a kanji of many strokes can be. */
+  --text-control: 13px;
+  /* What is read or chosen from: a conversation, a question, options, the rows of the launcher.
+     Enough larger than the last to be told from it without bold or colour. */
+  --text-body: 15px;
+  /* What a whole page or window is about or asks, and the parts of a long answer. Told from bold text
+     of the last by its size, so that what it holds is seen. */
+  --text-title: 18px;
+  /* What is typed into the launcher, and its answer, found at once by someone who looks up. */
+  --text-input: 22px;
+  /* The heading of the first start, beside the large logo. */
+  --text-welcome: 28px;
+
+  /* A few lines, or a heading that wraps: the next line is near. Text on one line needs neither, and
+     goes by the height of its part. */
+  --lines-few: 1.5;
+  /* Many lines as wide as a page: a long line needs more room to find the next one. */
+  --lines-many: 1.8;
+
   /* The name of what deletes or forces, the line that says what failed, and what a change removed.
      Nothing else is red but the logo and the pictures of the Bots, which have reds of their own. */
   --danger: light-dark(#b8001c, #ff9a92);

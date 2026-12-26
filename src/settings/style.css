@@ -1,12 +1,12 @@
 :root {
   color-scheme: light dark;
   font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  font-size: 13px;
+  font-size: var(--text-control);
 
   /* The blue of macOS. WebKit gives a page this one whatever accent colour the Mac has. */
   --selected: -apple-system-selected-content-background;
   --on: AccentColor;
-  --quiet: color-mix(in srgb, CanvasText 68%, transparent);
+  --quiet: color-mix(in srgb, CanvasText 74%, transparent);
   --link: light-dark(#0058c4, #8ac4ff);
 }
 
@@ -87,7 +87,7 @@ select:focus-visible {
 .category[aria-current] {
   background: var(--selected);
   color: #fff;
-  font-weight: 600;
+  font-weight: 400;
 }
 
 [data-in-front="false"] .category[aria-current] {
@@ -118,7 +118,7 @@ select:focus-visible {
   justify-content: space-between;
   padding: 8px 19px 12px;
   color: var(--quiet);
-  font-size: 12px;
+  font-size: var(--text-control);
 }
 
 /* Opens a page outside Hako. macOS shows the hand over these alone, and the arrow over buttons. */
@@ -151,8 +151,9 @@ select:focus-visible {
   flex: 1;
   margin: 0;
   padding: 0 20px;
-  font-size: 15px;
+  font-size: var(--text-title);
   line-height: 52px;
+  font-weight: 700;
 }
 
 .search {
@@ -225,8 +226,8 @@ select:focus-visible {
 /* In line with the names of the rows under it. */
 .group-heading {
   margin: 14px 12px 10px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--text-control);
+  font-weight: 700;
   line-height: 16px;
 }
 
@@ -335,10 +336,9 @@ select:focus-visible {
 /* What a setting does that its name does not say. */
 .description {
   display: block;
-  margin-top: 1px;
   color: var(--quiet);
-  font-size: 12px;
-  line-height: 17px;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
 }
 
 .select {
@@ -390,8 +390,8 @@ select:focus-visible {
   gap: 10px;
   margin: -3px 0 2px;
   color: var(--danger);
-  font-size: 12px;
-  line-height: 20px;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
 }
 
 .in-use-why {
@@ -502,7 +502,7 @@ button.app-line:focus-visible {
 .app-gone {
   flex: 1;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--text-control);
 }
 
 /* The mark in the place of an icon. */
@@ -582,16 +582,16 @@ svg.app-icon rect {
 
 .question h2 {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 20px;
+  font-size: var(--text-body);
+  font-weight: 700;
+  line-height: var(--lines-few);
 }
 
 .question p {
   margin: 4px 0 18px;
-  color: var(--quiet);
-  font-size: 12px;
-  line-height: 18px;
+  color: inherit;
+  font-size: var(--text-control);
+  line-height: var(--lines-few);
 }
 
 .answers {
@@ -609,7 +609,7 @@ svg.app-icon rect {
 .answers .danger {
   background: var(--danger-fill);
   color: #fff;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 @media (prefers-reduced-motion: reduce) {

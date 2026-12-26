@@ -2,7 +2,7 @@
 .uninstall {
   outline: 0;
   color: CanvasText;
-  font-size: 14px;
+  font-size: var(--text-control);
 }
 
 .uninstall-head {
@@ -23,8 +23,8 @@
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  font-size: 18px;
-  font-weight: 600;
+  font-size: var(--text-title);
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -90,7 +90,7 @@
 
 .leftover[data-app] .leftover-name,
 .leftover[data-app] .leftover-size {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .leftover-name,
@@ -101,7 +101,7 @@
 
 .leftover-folder {
   color: var(--quiet);
-  font-size: 13px;
+  font-size: var(--text-control);
 }
 
 .leftover-size {
@@ -132,8 +132,8 @@
 .total b {
   margin-left: 10px;
   color: CanvasText;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--text-body);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
@@ -156,11 +156,13 @@
 
 .uninstall-foot .action-key {
   color: color-mix(in srgb, currentColor 72%, transparent);
-  font-size: 13px;
+  font-size: var(--text-control);
+  font-weight: 400;
 }
 
 .uninstall-foot button[data-danger] {
   background: var(--danger-fill);
+  font-weight: 700;
 }
 
 .uninstall-foot button[data-danger],

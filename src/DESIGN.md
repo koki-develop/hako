@@ -2,9 +2,9 @@
 
 Read this before you add or change what a window, a menu or a dialog shows. The words are in `AGENTS.md`, the values in `values.css` and `radius.css`, each named by its use, and the reasons in `DESIGN-REASONS.md`: read that before you change a rule or a value.
 
-All of Hako has one look, its words and corners included, and the rules here hold for every window. What may differ is how things act: Hako itself does what someone expects of an app of the Mac, and the window of the Bots is nearly an app of its own.
+All of Hako has one look, its words and corners included, and these rules hold in every window. What may differ is how things act: Hako itself does what someone expects of an app of the Mac, and the window of the Bots is nearly an app of its own.
 
-Older parts differ here and there: take a part, a size or a shade from your own window where that keeps to this file, and the rest from here. The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`) look as macOS has them: there, only what is asked and said counts.
+The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`) look as macOS has them: there, only what is asked and said counts.
 
 ## Leave out
 
@@ -17,16 +17,17 @@ Older parts differ here and there: take a part, a size or a shade from your own 
 
 ## Shape and place
 
-- Choose a corner by what the part is for, not by its size: `radius.css` has the names, and `radius.spec.ts` fails on a number. Only the logo has its own (`--corner`). A corner that lies on a line or on the next part is not round, and what lights a row between lines is as wide as they. A control in a frame is less round than the frame.
+- Choose a corner by what the part is for, not by its size: `radius.css` has the names, and `radius.spec.ts` fails on a number. A corner that lies on a line or on the next part is not round. A control in a frame is less round than the frame.
 - Nothing jumps when a state changes: a sign that comes and goes keeps its room, a field its width, and text its place. Only a line that says what failed may push down what is below.
-- Names start at one place in every row. In a frame that asks something, the text starts where that above the frame does.
+- Names start at one place in every row.
 - Cut a long text on one line with 「…」, but never what the user decides by: a command to allow, a question, keys.
 
 ## Colour and depth
 
 - Every window is near white in light and near black in dark, and none is light in one part and dark in another. Choose each shade for light and for dark apart, and look at both.
-- Text reads at 4.5:1, quiet text (`--quiet`) too, on glass over any desktop and on a selected row. Only what cannot be used now may be fainter, such as a button that cannot be pressed yet or a feature that lacks a permission or is not turned on.
-- The font is that of macOS, and bold is 600, in an `h1` too.
+- Text reads at 4.5:1, quiet text (`--quiet`) too, on glass over any desktop and on a selected row. Only what cannot be used now may be fainter: a button that cannot be pressed yet, a feature that lacks a permission or is off.
+- The font is that of macOS, and for code `--mono`. Text to read or to choose from is `--text-body`. A button, a menu, a setting, code, a note of a line or two is `--text-control`. The name of a page, what a whole window asks, and the parts of a long answer are `--text-title`; what is asked over a page or in it is `--text-body`.
+- Bold is 700: a heading, a name with rows of its own below it, the button that ends a group, what Return does. Options and settings are not. What is lost or allowed is never quiet.
 - Red (`--danger`) is for the name or button of what deletes or forces, before anyone presses it, for what failed, and for the lines a change removed. A sentence is red as a whole or not at all. The × of a row stays grey. The logo has a red of its own. Colour never says a thing alone.
 - At most one button of a group is filled and strong. The others are faint.
 - Only what floats in a page has a shadow: `--shadow-menu`, `--shadow-dialog`, and `--shadow-rest` for the box to write in.
@@ -64,7 +65,7 @@ Older parts differ here and there: take a part, a size or a shade from your own 
 ## Hako itself, without the Bots
 
 - The pointer stays an arrow over buttons and rows, and is a hand over links alone. Whether a button changes its shade under it goes by those beside it.
-- In the list of the launcher the row under the pointer is lit more faintly than the selected one, and not selected. What can be done with a row is in ⌘K. A menu without room goes outside the window, which does not grow for it.
+- In the list of the launcher the row under the pointer is lit more faintly than the selected one, and not selected. What can be done with a row is in ⌘K.
 - In the settings, a feature with something to set has a page of its own, and 「一般」 is for Hako itself and what several features share. A long list is in the order of the names.
 
 ## The window of the Bots
@@ -74,7 +75,6 @@ Older parts differ here and there: take a part, a size or a shade from your own 
 - Escape, with nothing open, stops the Bot at work.
 - Choosing what to fill in only fills it in: it sends nothing. A message that was sent shows a sign of waiting at once, and after a while how long it has been.
 - Do not line up the stock controls of macOS: where the window has no part for something, draw one for it. Space and surfaces set groups apart, and lines are few.
-- Code is in `--mono`.
 
 ## A new screen
 
