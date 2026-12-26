@@ -6,7 +6,8 @@ export function keepKeyboard(event: { preventDefault: () => void }) {
 }
 
 // What takes the keyboard from a press or sees to it by itself, and what can be selected.
-const ITS_OWN = "button, a[href], input, textarea, .answer, [contenteditable=true], [tabindex]";
+const ITS_OWN =
+  "button, a[href], input, select, textarea, .answer, [contenteditable=true], [tabindex]";
 
 // A press on anything else, such as the space between the Bots, would take the keyboard from
 // what the user writes in, and give it to nothing. Here for all of the window, as such space is

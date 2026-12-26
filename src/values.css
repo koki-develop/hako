@@ -34,8 +34,8 @@
   /* The least width of a button that answers: 「削除」 alone would be too small to hit. */
   --answer-width: 80px;
 
-  /* The name of what deletes or forces, the line that says what failed, and what a change removed.
-     Nothing else is red but the logo and the pictures of the Bots, which have reds of their own. */
+  /* The name of what deletes or forces, the line that says what failed or may deceive, and what a
+     change removed. Nothing else is red but the logo and the pictures of the Bots, which have reds of their own. */
   --danger: light-dark(#b8001c, #ff9a92);
   /* The surface of the button that does it, under the pointer, and pressed. It is not the red of text
      in dark, on which white cannot be read, and it gets darker for the same reason. */

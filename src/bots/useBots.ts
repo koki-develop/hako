@@ -16,9 +16,11 @@ import {
   goOnWithBot,
   keepChoosing,
   keepDraft,
+  keepFilled,
   makeBot,
   type News,
   openBot,
+  openPageOfQuestion,
   openSettingsOfBot,
   type Part,
   readQueueNow,
@@ -32,6 +34,7 @@ import {
   takeOutOfQueue,
 } from "./backend";
 import type { Asked } from "./choosing";
+import type { Filled } from "./filling";
 import { type Draft, withoutLoading } from "./parts";
 import { type Talk, told, withEarlier } from "./talk";
 import { useLively } from "./useLively";
@@ -52,6 +55,8 @@ export type BotsNow = {
   drafts: Record<string, Draft>;
   // What is chosen of what they ask, by the IDs of the items.
   choosings: Record<string, Asked>;
+  // What is filled in for MCP servers since the window opened, by the IDs of the questions.
+  filled: Record<string, Filled>;
   // What goes back into the drafts, once the box to write in is there.
   returned: Record<string, Returned[]>;
   // The highest number that is in the draft of each.
@@ -66,6 +71,7 @@ const NOTHING: BotsNow = {
   came: 0,
   drafts: {},
   choosings: {},
+  filled: {},
   returned: {},
   took: {},
 };
@@ -278,6 +284,11 @@ export function useBots() {
     void keepChoosing(item, asked);
   }, []);
 
+  const fill = useCallback((id: string, question: string, filled: Filled) => {
+    setNow((now) => ({ ...now, filled: { ...now.filled, [question]: filled } }));
+    void keepFilled(id, question, filled);
+  }, []);
+
   // Each one that was not sent has a number of its own, below those of Rust.
   const refused = useRef(0);
   const say = useCallback(async (id: string, parts: Part[], answers: boolean) => {
@@ -313,6 +324,8 @@ export function useBots() {
     onSay: say,
     onAnswer: answerBot,
     onChoosing: choose,
+    onFill: fill,
+    onOpenPage: openPageOfQuestion,
     onStop: stopBot,
     onNow: readQueueNow,
     onGoOn: goOnWithBot,

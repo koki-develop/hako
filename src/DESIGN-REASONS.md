@@ -12,24 +12,26 @@
 
 The parts there are, and what each is for. Take one of these before you make another:
 
-| To                                             | Take                                                                                                                      |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| end a group of parts with the act it is for    | the strong button (`--strong`), one to a group                                                                            |
-| do anything else                               | a grey button (`--fill`)                                                                                                  |
-| go back, close, copy, add                      | an icon, with a surface only under the pointer                                                                            |
-| take away a row, or what a field holds         | the round × of `CrossButton.tsx`; in the Bots `CrossMark`                                                                 |
-| find something in a long list                  | `SearchField.tsx`, at the end of the line of its heading                                                                  |
-| write, press a key or choose a value           | a field: `--field-edge` and the shade of the page                                                                         |
-| turn on or off                                 | the switch of macOS, which acts at once                                                                                   |
-| choose one or some of a few that are all shown | the marks of `bots/Choices.tsx`                                                                                           |
-| show which row or thing is chosen              | `--chosen` in a list, a ✓ in a menu, a dark line around a picture                                                         |
-| show what is decided on, a command or a plan   | a grey surface with a faint line, below the question (`bots/Asking.tsx`)                                                  |
-| ask before something is lost                   | `Question.tsx`                                                                                                            |
-| say what failed                                | one line in `--danger` where it happened; in a conversation `bots/Trouble.tsx`, above the box to write in `bots/Held.tsx` |
-| say in a conversation what is no failure       | the quiet line of a step (`bots/Line.tsx`), which opens what it is about                                                  |
-| say that a list is empty                       | one quiet line in its place                                                                                               |
-| let something float                            | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                                                                       |
-| say what is not seen yet                       | the blue dot (`--unread`)                                                                                                 |
+| To                                                | Take                                                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| end a group of parts with the act it is for       | the strong button (`--strong`), one to a group                                                                            |
+| do anything else                                  | a grey button (`--fill`)                                                                                                  |
+| go back, close, copy, add                         | an icon, with a surface only under the pointer                                                                            |
+| take away a row, or what a field holds            | the round × of `CrossButton.tsx`; in the Bots `CrossMark`                                                                 |
+| find something in a long list                     | `SearchField.tsx`, at the end of the line of its heading                                                                  |
+| write, press a key or choose a value              | a field: `--field-edge` and the shade of the page                                                                         |
+| turn on or off                                    | the switch of macOS, which acts at once                                                                                   |
+| choose one or some of a few that are all shown    | the marks of `bots/Choices.tsx`                                                                                           |
+| choose one of many in what is asked               | the menu of macOS, with the edge of a field (`bots/Form.tsx`)                                                             |
+| show which row or thing is chosen                 | `--chosen` in a list, a ✓ in a menu, a dark line around a picture                                                         |
+| show what is decided on: a command, a plan, a URL | a grey surface with a faint line, below the question (`bots/Asking.tsx`)                                                  |
+| ask before something is lost                      | `Question.tsx`                                                                                                            |
+| say what failed                                   | one line in `--danger` where it happened; in a conversation `bots/Trouble.tsx`, above the box to write in `bots/Held.tsx` |
+| say in a conversation what is no failure          | the quiet line of a step (`bots/Line.tsx`), which opens what it is about                                                  |
+| warn of what may deceive the user                 | `AlertMark` and a line in `--danger`, below the question (`bots/OfServer.tsx`)                                            |
+| say that a list is empty                          | one quiet line in its place                                                                                               |
+| let something float                               | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                                                                       |
+| say what is not seen yet                          | the blue dot (`--unread`)                                                                                                 |
 
 Not decided, as nothing has needed it: a form or a field of several lines in the settings, and a dialog that is filled in. Whoever needs one shows it to the owner first, and adds it here.
 
@@ -59,6 +61,7 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - **What only cannot be shown is no failure.** An answer in a form that Hako does not know has a grey line where it came, also when the rest of the answer is there and nothing went wrong. Red would have the user stop for it.
 - **There is one, with two values in dark.** Text has to be light on a dark page, and a button dark under white text: no single red has 4.5:1 for both.
 - **A deletion the user chose is red too.** Apple advises against that in an alert. Here the button that loses something is to be told from キャンセル before either is read. What prevents a slip is not the red. Where nothing can be undone, no button is chosen at first. What goes to the Trash can be put back, so there Enter goes ahead, but not one pressed as the question comes up (`useSeen.ts`).
+- **A warning is red only where the user could be deceived**: an address with letters that look like those of another site (`bots/OfServer.tsx`). Yellow would be a colour for this alone. It may also be a Japanese name and all right, so it says 「可能性」, nothing is blocked, and only the button that opens it is no longer the strong one.
 - **Where the button changes under the pointer, it gets darker**, as white text could not be read on a lighter red.
 - **The red of the logo is another one, and stays with it.** The one part beside the logo that has it is the line of the step the user is at in the first start: it is the red box that goes into the H there, so the two are read as one, and nothing on that screen fails or deletes.
 
@@ -89,7 +92,7 @@ Others go by the same: Raycast has the name of the main action white and the nex
 
 There are two kinds, and which it is decides the shade.
 
-- **It says where to write, press or choose** (`--field-edge`, 52%): the search and the values in the settings, the search of the notes of a Bot, a hotkey, 「自由に入力」, an empty mark. Without the edge nobody could tell where the part is, so it is 3:1 or more, as [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks of what is needed to find a control, and as [Primer](https://primer.style/foundations/color/accessibility) asks of the border of every input. All that hold a value have it, not only the empty ones, or one kind of field would have two looks. A hotkey that is not set holds none: 「なし」 is plain in a list of hundreds of apps, where the few that are set are what someone looks for, and the edge comes with the pointer. One that cannot be pressed, as of an app that is gone, has none either.
+- **It says where to write, press or choose** (`--field-edge`, 52%): the search and the values in the settings, the search of the notes of a Bot, a hotkey, 「自由に入力」, the fields and menus of what a Bot asks, an empty mark. Without the edge nobody could tell where the part is, so it is 3:1 or more, as [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks of what is needed to find a control, and as [Primer](https://primer.style/foundations/color/accessibility) asks of the border of every input. All that hold a value have it, not only the empty ones, or one kind of field would have two looks. A hotkey that is not set holds none: 「なし」 is plain in a list of hundreds of apps, where the few that are set are what someone looks for, and the edge comes with the pointer. One that cannot be pressed, as of an app that is gone, has none either.
 - **It only parts things** (9 to 24%): around a frame, code, a plan, between rows. The page can be used without it, and a darker one would draw the eye from what is in it.
 
 The edge against what is around it and what is in it, the lower of the two:
@@ -107,7 +110,8 @@ The box to write to a Bot in, the form of a Bot and the search of the launcher h
 
 ## What a Bot asks
 
-- What the user decides on, a command or a plan, lies on one grey surface below the question. It is what was handed over, and the question and the answers are of Hako. A plan had a line above it alone, and looked like more of the question.
+- What the user decides on, a command, a plan or a URL, lies on one grey surface below the question. It is what was handed over, and the answers are of Hako. A plan had a line above it alone, and looked like more of the question.
+- What an MCP server asks says so in a line above the question. The server wrote the question, not the Bot, and what is filled in goes to it.
 - The question and what it is about are 8px or less apart, and the answers further away: what belongs together is nearer.
 
 ## The question before something is lost

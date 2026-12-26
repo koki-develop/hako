@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::bots::conversation::What as Shown;
-use crate::bots::conversation::question::About;
+use crate::bots::conversation::question::{About, Shown as What};
 use crate::bots::conversation::{Outcome, Tool};
 use crate::testing::Folder;
 
@@ -53,9 +53,9 @@ fn serve() -> (String, Questions) {
     (address, all)
 }
 
-fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
+/// The first line of what is asked for, and the body.
+fn request(stream: &TcpStream) -> Option<(String, Vec<u8>)> {
     let mut from = BufReader::new(stream.try_clone().ok()?);
-    let mut to = stream;
     let mut first = String::new();
     from.read_line(&mut first).ok()?;
     let mut length = 0;
@@ -71,6 +71,12 @@ fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
     }
     let mut body = vec![0; length];
     from.read_exact(&mut body).ok()?;
+    Some((first, body))
+}
+
+fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
+    let (first, body) = request(&stream)?;
+    let mut to = stream;
     if !first.starts_with("POST /v1/messages?") {
         let none = "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
         return to.write_all(none.as_bytes()).ok();
@@ -316,7 +322,7 @@ impl Hako {
     fn until_idle_or_asks(&mut self) -> Option<Question> {
         self.until(|hako| matches!(hako.state, State::Idle | State::Asks(_)));
         match &self.state {
-            State::Asks(question) => Some(question.clone()),
+            State::Asks(question) => Some(*question.clone()),
             _ => None,
         }
     }
@@ -353,6 +359,13 @@ impl Hako {
         let items = &mut self.items;
         match change {
             Change::Add { item, before: None } => items.push(item),
+            Change::Add {
+                item,
+                before: Some(before),
+            } => {
+                let at = items.iter().position(|is| is.id == before).unwrap();
+                items.insert(at, item);
+            }
             Change::Replace(item) => {
                 let at = items.iter().position(|is| is.id == item.id).unwrap();
                 items[at] = item;
@@ -361,7 +374,6 @@ impl Hako {
             Change::Writes(_) => self.is_writing = true,
             Change::Written => self.is_writing = false,
             Change::Compacts(since) => self.is_compacting = since.is_some(),
-            other => panic!("{other:?}"),
         }
     }
 
@@ -432,6 +444,7 @@ impl Hako {
                 removed,
                 ..
             } => format!("{name} {before:?} +{added} -{removed}"),
+            Shown::Server(of) => format!("{:?}", of.became),
             other => panic!("{other:?}"),
         };
         self.items.iter().map(words).collect()
@@ -504,6 +517,128 @@ fn goes_on_after_hako_quit_and_has_what_was_said_before_a_clear() {
     let items = next.quit();
     let next = hako(&folder, &bot, &claude_code);
     assert_eq!(next.items, items);
+}
+
+/// An MCP server whose one tool asks the user where to go, and then gives back what it got.
+/// It is of MCP 2026-07-28, in which each question is an answer of its own.
+fn mcp_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}/mcp", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            thread::spawn(move || answer_mcp(stream));
+        }
+    });
+    address
+}
+
+fn answer_mcp(mut stream: TcpStream) -> Option<()> {
+    let (_, body) = request(&stream)?;
+    let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
+    let params = &asked["params"];
+    let result = match asked["method"].as_str().unwrap_or_default() {
+        "server/discover" => json!({
+            "supportedVersions": ["2026-07-28"], "capabilities": { "tools": {} },
+            "serverInfo": { "name": "deploy", "version": "1" }, "ttlMs": 0, "cacheScope": "private",
+        }),
+        "tools/list" => json!({
+            "tools": [{ "name": "start", "description": "d", "inputSchema": { "type": "object" } }],
+            "ttlMs": 0, "cacheScope": "private",
+        }),
+        "tools/call" if params["inputResponses"].is_null() => json!({
+            "resultType": "input_required", "requestState": "s",
+            "inputRequests": { "where": { "method": "elicitation/create", "params": {
+                "mode": "form", "message": "どの環境？",
+                "requestedSchema": { "type": "object", "required": ["env"], "properties": "PROPERTIES" },
+            } } },
+        }),
+        "tools/call" => {
+            let got = format!("got {}", params["inputResponses"]["where"]);
+            json!({ "content": [{ "type": "text", "text": got }] })
+        }
+        _ => {
+            let none =
+                "HTTP/1.1 405 Method Not Allowed\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+            return stream.write_all(none.as_bytes()).ok();
+        }
+    };
+    let mut result = result;
+    if result["resultType"].is_null() {
+        result["resultType"] = "complete".into();
+    }
+    let body = json!({ "jsonrpc": "2.0", "id": asked["id"], "result": result }).to_string();
+    // serde_json has them in the order of the alphabet, and this server does not.
+    let properties = r#"{"env":{"type":"string","enum":["staging","production"]},"count":{"type":"integer","minimum":1}}"#;
+    let body = body.replace(r#""PROPERTIES""#, properties);
+    let head = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all((head + &body).as_bytes()).ok()
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn hands_what_an_mcp_server_asks_to_the_user_and_the_answer_back() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    settings(
+        &folder,
+        &json!({ "permissions": { "allow": ["mcp__deploy__start"] } }),
+    );
+    let servers = json!({ "mcpServers": { "deploy": { "type": "http", "url": mcp_server() } } });
+    fs::write(folder.join("home/.claude.json"), servers.to_string()).unwrap();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    // Each call has an ID of its own by how long its input is.
+    let asks = |hako: &mut Hako, input: &str| {
+        hako.send(&format!("use mcp__deploy__start {input}"));
+        let question = hako.until_idle_or_asks().unwrap();
+        assert_eq!(question.sentence, "どの環境？");
+        let What::Form { server, fields } = question.shown else {
+            panic!();
+        };
+        let keys: Vec<_> = fields.iter().map(|field| &*field.key).collect();
+        assert_eq!((&*server, &keys[..]), ("deploy", &["env", "count"][..]));
+        question.id
+    };
+    let got = |answer: &str| {
+        let answer = json!(answer).to_string();
+        let questions = questions.lock().unwrap();
+        questions.last().unwrap().contains(answer.trim_matches('"'))
+    };
+
+    let id = asks(&mut hako, "{}");
+    let filled = json!({ "type": "filled", "value": { "env": "staging", "count": 2 } });
+    let filled = serde_json::from_value(filled).unwrap();
+    hako.talks.answer(&hako.bot, &id, &filled);
+    hako.until_idle();
+    assert!(got(
+        r#"got {"action":"accept","content":{"count":2,"env":"staging"}}"#
+    ));
+
+    let id = asks(&mut hako, "{ }");
+    hako.talks.answer(&hako.bot, &id, &Answer::No);
+    hako.until_idle();
+    assert!(got(r#"got {"action":"decline"}"#));
+
+    asks(&mut hako, "{  }");
+    hako.reply("やめて");
+    assert!(got(r#"got {"action":"cancel"}"#) && got("やめて"));
+
+    let shown = hako.shown();
+    let steps = [
+        r#"Answered([Given { label: "env", value: "staging" }, Given { label: "count", value: "2" }])"#,
+        "Declined",
+        "Skipped",
+    ];
+    for (at, step) in steps.iter().enumerate() {
+        let of_step = shown.iter().position(|text| text == step).unwrap();
+        assert_eq!(shown[of_step - 1], "Done", "{at}: {shown:?}");
+    }
+    // Claude Code does not keep them, and Hako does.
+    let items = hako.quit();
+    let again = self::hako(&folder, &bot, &claude_code);
+    assert_eq!(again.shown(), shown);
+    assert_eq!(again.items.len(), items.len());
 }
 
 /// Claude Code hands on what it does not know either, and asks the model once more.
