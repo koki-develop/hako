@@ -246,7 +246,7 @@ body,
 /* While the actions are open, one of them is what is selected, and a click on a row
    closes them. */
 .launcher[data-actions] .hit[aria-selected="true"] {
-  background: color-mix(in srgb, CanvasText 9%, transparent);
+  background: var(--fill);
 }
 
 /* Under the clipboard history, which has the keyboard: what is typed stays as it is, and

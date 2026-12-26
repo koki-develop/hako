@@ -8,6 +8,8 @@
   --on: AccentColor;
   --quiet: color-mix(in srgb, CanvasText 74%, transparent);
   --dialog: light-dark(#fff, #2c2c2e);
+  /* A field, which is of the shade of the page and has an edge, and no grey surface as a button. */
+  --field: light-dark(#fff, #1e1e1e);
   --link: light-dark(#0058c4, #8ac4ff);
 }
 
@@ -80,9 +82,17 @@ select:focus-visible {
   gap: 9px;
   box-sizing: border-box;
   width: 100%;
-  height: 32px;
+  height: var(--control);
   padding: 0 9px;
   border-radius: var(--radius-control);
+}
+
+.category:hover {
+  background: var(--lit);
+}
+
+.category:active {
+  background: var(--fill-lit);
 }
 
 .category[aria-current] {
@@ -166,7 +176,8 @@ select:focus-visible {
   height: 28px;
   padding: 0 6px 0 8px;
   border-radius: var(--radius-control);
-  background: color-mix(in srgb, CanvasText 7%, transparent);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--field-edge);
 }
 
 .search:focus-within {
@@ -296,9 +307,10 @@ select:focus-visible {
 .hotkey {
   box-sizing: border-box;
   width: 130px;
-  height: 24px;
+  height: var(--control-row);
   border-radius: var(--radius-control);
-  background: color-mix(in srgb, CanvasText 9%, transparent);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--field-edge);
   white-space: nowrap;
   word-spacing: -2px;
 }
@@ -311,14 +323,21 @@ select:focus-visible {
 
 .hotkey[data-none="true"]:not([data-choosing="true"]) {
   background: transparent;
+  box-shadow: none;
   color: var(--quiet);
 }
 
 /* Under the pointer, what can be pressed looks like it. */
 .hotkey-field:hover .hotkey:enabled:not([data-choosing="true"]),
 .app:not([data-gone]):hover .hotkey:not([data-choosing="true"]) {
-  background: color-mix(in srgb, CanvasText 18%, transparent);
+  background: color-mix(in srgb, CanvasText 6%, var(--field));
+  box-shadow: inset 0 0 0 1px var(--field-edge);
   color: CanvasText;
+}
+
+.hotkey-field .hotkey:enabled:active:not([data-choosing="true"]),
+.app:not([data-gone]) .app-line:active .hotkey:not([data-choosing="true"]) {
+  background: color-mix(in srgb, CanvasText 15%, var(--field));
 }
 
 /* The button in it that removes the hotkey is always there for the Tab key and assistive
@@ -348,15 +367,20 @@ select:focus-visible {
 }
 
 .select select {
-  height: 24px;
+  height: var(--control-row);
   margin: 0;
   padding: 0 24px 0 10px;
   border: 0;
   border-radius: var(--radius-control);
   appearance: none;
-  background: color-mix(in srgb, CanvasText 9%, transparent);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--field-edge);
   color: inherit;
   font: inherit;
+}
+
+.select select:hover {
+  background: color-mix(in srgb, CanvasText 6%, var(--field));
 }
 
 .select svg {
@@ -375,10 +399,10 @@ select:focus-visible {
 
 .push {
   flex: none;
-  height: 24px;
-  padding: 0 13px;
+  height: var(--control-row);
+  padding: 0 12px;
   border-radius: var(--radius-control);
-  background: color-mix(in srgb, CanvasText 9%, transparent);
+  background: var(--fill);
 }
 
 /* A line of its own under the name and the hotkey. */
@@ -388,8 +412,8 @@ select:focus-visible {
   min-width: 0;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
-  margin: -3px 0 2px;
+  gap: 12px;
+  margin: -4px 0 0;
   color: var(--danger);
   font-size: var(--text-control);
   line-height: var(--lines-few);
@@ -401,11 +425,19 @@ select:focus-visible {
 
 .replace {
   flex: none;
-  height: 20px;
-  padding: 0 9px;
-  border-radius: var(--radius-small);
-  background: color-mix(in srgb, CanvasText 9%, transparent);
+  height: var(--control-row);
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
   color: CanvasText;
+}
+
+:is(.push, .replace):hover {
+  background: var(--fill-lit);
+}
+
+:is(.push, .replace):active {
+  background: var(--fill-pressed);
 }
 
 /* The button in it takes the whole row, and what is over the button is beside it in the page. */
@@ -431,7 +463,7 @@ select:focus-visible {
 }
 
 .app[data-selected="true"] {
-  background: color-mix(in srgb, CanvasText 9%, transparent);
+  background: var(--chosen);
 }
 
 .app-line {
@@ -493,6 +525,7 @@ button.app-line:focus-visible {
 }
 
 .app[data-gone] .hotkey {
+  box-shadow: none;
   background: color-mix(in srgb, CanvasText 4%, transparent);
 }
 
@@ -572,6 +605,8 @@ svg.app-icon rect {
 
   .group,
   .hotkey,
+  .app[data-gone] .hotkey,
+  .hotkey[data-none="true"]:not([data-choosing="true"]),
   .select select,
   .push,
   .replace,

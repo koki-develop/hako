@@ -140,18 +140,16 @@
 .uninstall-foot button {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   height: var(--control);
+  min-width: var(--answer-width);
   padding: 0 12px;
   border: 0;
   border-radius: var(--radius-control);
-  background: color-mix(in srgb, CanvasText 9%, transparent);
+  background: var(--fill);
   color: CanvasText;
   font: inherit;
-}
-
-.uninstall-foot button:disabled {
-  opacity: 0.6;
 }
 
 .uninstall-foot .action-key {
@@ -160,12 +158,37 @@
   font-weight: 400;
 }
 
-.uninstall-foot button[data-danger] {
+.uninstall-foot button[data-danger]:enabled {
   background: var(--danger-fill);
   font-weight: 700;
 }
 
-.uninstall-foot button[data-danger],
-.uninstall-foot button[data-danger] .action-key {
+.uninstall-foot button[data-danger]:enabled,
+.uninstall-foot button[data-danger]:enabled .action-key {
   color: #fff;
+}
+
+/* Not red until it can be pressed. As wide as then, so that it does not move. */
+.uninstall-foot button:disabled {
+  color: var(--cannot);
+}
+
+.uninstall-foot button[data-danger] {
+  font-weight: 700;
+}
+
+.uninstall-foot button:enabled:hover {
+  background: var(--fill-lit);
+}
+
+.uninstall-foot button:enabled:active {
+  background: var(--fill-pressed);
+}
+
+.uninstall-foot button[data-danger]:enabled:hover {
+  background: var(--danger-fill-lit);
+}
+
+.uninstall-foot button[data-danger]:enabled:active {
+  background: var(--danger-fill-pressed);
 }

@@ -48,6 +48,41 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - Two pixels of room around a button show that the ring is no edge of it, on a black button and on a blue switch alike. A field and a row that reach an edge have it inside, where it is not cut off.
 - A box that is the one place to type has none: the caret says it.
 
+## Buttons
+
+- Apple [asks for a pressed state](https://developer.apple.com/design/human-interface-guidelines/buttons) in a button of one's own: one without it seems not to react. The button answers the press before the act is over.
+- Every button changes under the pointer. Where only some do, the others look as if they could not be pressed.
+- The grey shades are shares of the colour of the text and not greys, so that a step is as large on every surface, light or dark. Under the pointer something without a surface gets 6%, which is not to be taken for the chosen row at 11%.
+- The strong button gets lighter in light, as nothing is darker than black. The red one gets darker, as white could not be read on a lighter red.
+- One height for each place: 24px in a row of settings, 28px for an icon or in the line of a heading, 32px for all else and for the rows of a menu. The keys under the launcher are a hint first and a button second, and as high as their line. A place that seems to need another height usually has the wrong kind of part.
+- A button that cannot be pressed yet has the same surface and only fainter text. It stays where it will be.
+- A second button has the grey surface, not an outline: an outline is for what holds a value.
+
+## Edges
+
+There are two kinds, and which it is decides the shade.
+
+- **It says where to write, press or choose** (`--field-edge`, 50%): the search and the values in the settings, a hotkey, 「自由に入力」, an empty mark. Without the edge nobody could tell where the part is, so it is 3:1 or more, as [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks of what is needed to find a control, and as [Primer](https://primer.style/foundations/color/accessibility) asks of the border of every input. All that hold a value have it, not only the empty ones, or one kind of field would have two looks. A hotkey that is not set holds none: 「なし」 is plain in a list of hundreds of apps, where the few that are set are what someone looks for, and the edge comes with the pointer. One that cannot be pressed, as of an app that is gone, has none either.
+- **It only parts things** (9 to 16%): around a frame, code, a plan, between rows. The page can be used without it, and a darker one would draw the eye from what is in it.
+
+Measured in the page, the edge against what is around it and what is in it, the lower of the two:
+
+| On                                   | Light | Dark |
+| ------------------------------------ | ----- | ---- |
+| a row of settings                    | 3.71  | 4.56 |
+| a row of settings, under the pointer | 3.87  | 4.73 |
+| the page of the settings, the search | 4.00  | 5.15 |
+| the box in which a Bot asks          | 3.25  | 4.54 |
+
+Not chosen: 18%, which looked calmer and is 1.4:1, and 30%, at most 2.7:1. On a new surface, measure again: the light one of the Bots leaves little.
+
+The box to write to a Bot in and the search of the launcher have no such edge. Each is the one place to write in its window, has words in it that say so, and has the keyboard when the window opens.
+
+## What a Bot asks
+
+- What the user decides on, a command or a plan, lies on one grey surface below the question. It is what was handed over, and the question and the answers are of Hako. A plan had a line above it alone, and looked like more of the question.
+- The question and what it is about are 8px or less apart, and the answers 12px and more: what belongs together is nearer.
+
 ## The question before something is lost
 
 - The settings and the window of the Bots ask it over the page, in one way (`question.css`), so that the place to press and what the red button means are learnt once. The launcher has no page to ask over: there it is asked in the list of actions, or on a screen of its own as for uninstalling, where the keys are.

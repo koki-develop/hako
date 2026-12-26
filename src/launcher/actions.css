@@ -36,7 +36,7 @@
 
 .actions-question {
   margin: 0;
-  padding: 7px 10px 9px;
+  padding: 6px 10px 8px;
   font-size: var(--text-control);
   font-weight: 700;
 }
@@ -46,7 +46,7 @@
   align-items: center;
   gap: 16px;
   box-sizing: border-box;
-  height: 34px;
+  height: var(--control);
   padding: 0 10px;
   border-radius: var(--radius-control);
   outline: 0;
@@ -121,7 +121,7 @@ button.action {
 }
 
 .action:hover {
-  background: color-mix(in srgb, CanvasText 7%, transparent);
+  background: var(--lit);
 }
 
 .action[data-danger] {
@@ -129,7 +129,7 @@ button.action {
 }
 
 .action[data-selected] {
-  background: color-mix(in srgb, CanvasText 16%, transparent);
+  background: var(--chosen);
 }
 
 .action[data-danger][data-selected] {
@@ -139,4 +139,12 @@ button.action {
 
 .action[data-danger][data-selected] .action-key {
   color: #fff;
+}
+
+.action:active {
+  background: var(--fill-pressed);
+}
+
+.action[data-danger][data-selected]:active {
+  background: var(--danger-fill-pressed);
 }

@@ -47,7 +47,14 @@
   font-weight: 400;
 }
 
-.launcher[data-pointer] .footer-key:hover,
+.launcher[data-pointer] .footer-key:hover {
+  background: var(--lit);
+}
+
 .footer-key[aria-expanded="true"] {
-  background: color-mix(in srgb, CanvasText 9%, transparent);
+  background: var(--chosen);
+}
+
+.launcher[data-pointer] .footer-key:active {
+  background: var(--fill-lit);
 }

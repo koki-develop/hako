@@ -21,12 +21,10 @@
   --added: light-dark(rgb(46 184 92 / 17%), rgb(63 185 80 / 15%));
   --removed: light-dark(rgb(240 72 72 / 11%), rgb(248 81 73 / 16%));
 
-  /* What is chosen or open, and more faintly what is under the pointer. */
-  --chosen: color-mix(in srgb, var(--ink) 11%, transparent);
-  --lit: color-mix(in srgb, var(--ink) 6%, transparent);
-  /* The grey buttons under the pointer, and the strong ones. */
-  --grey-lit: color-mix(in srgb, var(--ink) 17%, transparent);
-  --strong-lit: color-mix(in srgb, var(--strong) 88%, var(--paper));
+  /* The strong button under the pointer, and pressed. It gets lighter in light, as nothing is
+     darker than black. */
+  --strong-lit: color-mix(in srgb, var(--strong) 86%, var(--paper));
+  --strong-pressed: color-mix(in srgb, var(--strong) 72%, var(--paper));
 
   --chosen-edge: none;
 }
@@ -35,6 +33,12 @@
 @media (prefers-contrast: more) {
   :root {
     --chosen-edge: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+  }
+
+  :is(.ways, .choices, .queue-head) button,
+  .send,
+  .do {
+    box-shadow: var(--chosen-edge);
   }
 }
 
@@ -90,6 +94,11 @@ button:disabled {
    for the question before something is deleted, which is not in the root. */
 :is(#root, body) button:not(:disabled):hover {
   background: var(--over, var(--lit));
+}
+
+/* Held down, it is a step further. */
+:is(#root, body) button:not(:disabled):active {
+  background: var(--down, var(--over, var(--fill-lit)));
 }
 
 /* What is paler than the text in one of these gets as dark as it. */
@@ -150,6 +159,7 @@ pre {
   .choice > button[aria-expanded="true"]
 ) {
   --over: var(--chosen);
+  --down: var(--fill-lit);
   background: var(--chosen);
   box-shadow: var(--chosen-edge);
 }
@@ -185,8 +195,8 @@ aside {
   right: 16px;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: var(--control-icon);
+  height: var(--control-icon);
   border-radius: var(--radius-control);
   color: color-mix(in srgb, var(--ink) 74%, transparent);
 }
@@ -213,6 +223,10 @@ aside {
 .bot[data-menu="true"],
 .bots > li:has(.fold button:hover) > .bot {
   background: var(--over, var(--lit));
+}
+
+.bots > li:has(.fold button:active) > .bot {
+  background: var(--down, var(--fill-lit));
 }
 
 /* Its shapes say their own colours. */
@@ -632,7 +646,8 @@ main::before {
 }
 
 button.chip {
-  --over: color-mix(in srgb, var(--ink) 13%, transparent);
+  --over: var(--fill-lit);
+  --down: var(--fill-pressed);
 }
 
 .chip .picture {
@@ -881,14 +896,15 @@ th {
 /* A long line goes on behind it, so it is not see-through. */
 .copy {
   position: absolute;
-  top: 7px;
-  right: 7px;
+  top: 6px;
+  right: 6px;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: var(--control-icon);
+  height: var(--control-icon);
   border-radius: var(--radius-control);
   --over: color-mix(in srgb, var(--ink) 11%, var(--paper));
+  --down: color-mix(in srgb, var(--ink) 18%, var(--paper));
   background: color-mix(in srgb, var(--ink) 3.5%, var(--paper));
   color: var(--quiet);
 }
@@ -1063,21 +1079,25 @@ th {
 
 .ways button {
   box-sizing: border-box;
-  height: 36px;
-  padding: 0 20px;
-  border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  height: var(--control);
+  min-width: var(--answer-width);
+  padding: 0 16px;
+  border: 0;
   border-radius: var(--radius-control);
-  background: none;
+  background: var(--fill);
   color: var(--ink);
   font-size: var(--text-control);
   font-weight: 400;
   -webkit-user-select: none;
   user-select: none;
+  --over: var(--fill-lit);
+  --down: var(--fill-pressed);
+  text-align: center;
 }
 
 .ways button:first-child {
-  border: 0;
   --over: var(--strong-lit);
+  --down: var(--strong-pressed);
   background: var(--strong);
   color: var(--on-strong);
   font-weight: 700;
@@ -1485,7 +1505,7 @@ button.line {
 }
 
 .asking .for {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   padding: 0 8px;
   font-size: var(--text-control);
   line-height: var(--lines-few);
@@ -1497,11 +1517,7 @@ button.line {
 }
 
 .asking .code {
-  margin: 6px 0 0;
-}
-
-.asking .for + .code {
-  margin-top: 4px;
+  margin: 8px 0 0;
 }
 
 .whole pre {
@@ -1532,10 +1548,13 @@ button.line {
 }
 
 .asking .plan {
-  margin-top: 12px;
-  /* What fades out right above the answers is empty at the end of the plan. */
-  padding: 14px 8px 25px;
-  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  /* What fades out right above the answers is below the end of the plan. */
+  margin-bottom: 12px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
+  border-radius: var(--radius-frame);
+  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
 }
 
 .plan {
@@ -1555,14 +1574,14 @@ button.line {
 .options {
   display: grid;
   gap: 4px;
-  margin-top: 4px;
+  margin-top: 8px;
 }
 
 .option {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
   column-gap: 12px;
-  padding: 8px 8px 9px;
+  padding: 8px;
   border-radius: var(--radius-control);
   font-size: var(--text-body);
   line-height: var(--lines-few);
@@ -1587,7 +1606,7 @@ button.line {
   width: 16px;
   height: 16px;
   margin-top: 3px;
-  border: 1.5px solid color-mix(in srgb, var(--ink) 45%, transparent);
+  border: 1.5px solid var(--field-edge);
   border-radius: var(--radius-pill);
   color: transparent;
 }
@@ -1613,13 +1632,13 @@ button.line {
 
 .option.other {
   margin-top: 4px;
-  padding: 8px 8px 9px;
-  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  padding: 8px;
+  border: 1px solid var(--field-edge);
   cursor: text;
 }
 
 .option.other:not([data-checked="true"]):hover {
-  border-color: color-mix(in srgb, var(--ink) 34%, transparent);
+  border-color: color-mix(in srgb, var(--ink) 75%, transparent);
 }
 
 .option:not([aria-checked="true"], [data-checked="true"]):hover .mark {
@@ -1671,13 +1690,14 @@ button.line {
 .choices .page {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: var(--control-icon);
+  height: var(--control-icon);
   padding: 0;
   border-radius: var(--radius-control);
   --over: var(--lit);
   background: none;
   color: var(--ink);
+  min-width: 0;
 }
 
 .page svg {
@@ -1696,6 +1716,7 @@ button.line {
 
 .choices .page[data-waits="true"] {
   --over: var(--strong-lit);
+  --down: var(--strong-pressed);
   background: var(--strong);
   color: var(--on-strong);
 }
@@ -1729,19 +1750,23 @@ button.line {
 }
 
 .choices button {
-  height: 36px;
-  padding: 0 20px;
+  height: var(--control);
+  min-width: var(--answer-width);
+  padding: 0 16px;
   border-radius: var(--radius-control);
-  --over: var(--grey-lit);
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  --over: var(--fill-lit);
+  --down: var(--fill-pressed);
+  background: var(--fill);
   font-size: var(--text-control);
   font-weight: 400;
   -webkit-user-select: none;
   user-select: none;
+  text-align: center;
 }
 
 .choices .yes {
   --over: var(--strong-lit);
+  --down: var(--strong-pressed);
   background: var(--strong);
   color: var(--on-strong);
   font-weight: 700;
@@ -1752,8 +1777,8 @@ button.line {
 }
 
 .choices .yes:disabled {
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
-  color: color-mix(in srgb, var(--ink) 42%, transparent);
+  background: var(--fill);
+  color: var(--cannot);
 }
 
 /* The answers to a long plan stay in sight, with the end of the frame below them. */
@@ -1763,7 +1788,7 @@ button.line {
   bottom: var(--covered);
   isolation: isolate;
   box-sizing: border-box;
-  height: 58px;
+  height: 54px;
   margin: 3px -11px 0;
   padding: 11px;
 }
@@ -1791,9 +1816,9 @@ button.line {
 /* What goes on behind the answers fades out right above them. */
 .fade {
   position: sticky;
-  bottom: calc(var(--covered) + 58px);
-  height: 28px;
-  margin: -28px -11px 0;
+  bottom: calc(var(--covered) + 54px);
+  height: 12px;
+  margin: -12px -11px 0;
   background: linear-gradient(transparent, var(--face));
   pointer-events: none;
 }
@@ -1868,11 +1893,12 @@ button.line {
 }
 
 .queue-head button {
-  height: 30px;
+  height: var(--control-icon);
   padding: 0 12px;
   border-radius: var(--radius-control);
-  --over: var(--grey-lit);
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  --over: var(--fill-lit);
+  --down: var(--fill-pressed);
+  background: var(--fill);
   color: var(--ink);
   font-weight: 400;
 }
@@ -1918,8 +1944,8 @@ button.line {
   position: relative;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: var(--control-icon);
+  height: var(--control-icon);
   /* It fills the row but for 2px, and follows its corners. */
   border-radius: var(--radius-small);
   color: color-mix(in srgb, var(--ink) 66%, transparent);
@@ -1928,6 +1954,7 @@ button.line {
 /* On a row that is lit. */
 :is(.queue li button, .forget) {
   --over: color-mix(in srgb, var(--ink) 9%, transparent);
+  --down: var(--fill-lit);
 }
 
 /* There for VoiceOver, and without a place of its own. */
@@ -2054,6 +2081,10 @@ main > .bot-form {
   background: var(--lit);
 }
 
+.memories .head:has(.memory:active) {
+  background: var(--fill-lit);
+}
+
 .memory {
   --over: none;
   box-sizing: border-box;
@@ -2110,12 +2141,12 @@ main > .bot-form {
 
 .forget {
   position: absolute;
-  top: 9px;
+  top: 8px;
   right: 6px;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: var(--control-icon);
+  height: var(--control-icon);
   border-radius: var(--radius-control);
   color: var(--quiet);
 }
@@ -2197,19 +2228,22 @@ main > .bot-form {
   position: absolute;
   right: 12px;
   bottom: 12px;
-  height: 36px;
-  padding: 0 20px;
+  height: var(--control);
+  min-width: var(--answer-width);
+  padding: 0 16px;
   border-radius: var(--radius-control);
   --over: var(--strong-lit);
+  --down: var(--strong-pressed);
   background: var(--strong);
   color: var(--on-strong);
   font-size: var(--text-control);
   font-weight: 700;
+  text-align: center;
 }
 
 .do:disabled {
-  background: color-mix(in srgb, var(--ink) 13%, transparent);
-  color: color-mix(in srgb, var(--ink) 50%, transparent);
+  background: var(--fill);
+  color: var(--cannot);
 }
 
 .written {
@@ -2324,7 +2358,7 @@ main > .bot-form {
 }
 
 .offers li {
-  padding: 0 14px;
+  padding: 0 10px;
   border-radius: var(--radius-control);
   color: light-dark(var(--quiet), color-mix(in srgb, var(--ink) 74%, transparent));
   font-size: var(--text-control);
@@ -2335,7 +2369,7 @@ main > .bot-form {
 }
 
 .offers li[aria-selected="true"] {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  background: var(--chosen);
 }
 
 .offers code {
@@ -2416,33 +2450,28 @@ main > .bot-form {
   gap: 8px;
   align-items: center;
   justify-content: space-between;
-  height: 31px;
-  padding: 0 11px;
+  height: var(--control);
+  padding: 0 10px;
   border-radius: var(--radius-control);
   outline: 0;
-  color: color-mix(in srgb, var(--ink) 77%, transparent);
+  color: var(--ink);
   font-size: var(--text-control);
   line-height: 1.4;
 }
 
-.menu > div[aria-checked="true"] {
-  color: var(--ink);
-  font-weight: 400;
-}
-
 .menu > div[data-selected] {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  background: var(--chosen);
 }
 
 .menu > div[data-danger] {
   position: relative;
-  margin-top: 13px;
+  margin-top: 11px;
   color: var(--danger);
 }
 
 .menu > div[data-danger]::before {
   position: absolute;
-  inset: -7px 11px auto;
+  inset: -6px 10px auto;
   height: 1px;
   background: color-mix(in srgb, var(--ink) 13%, transparent);
   content: "";
@@ -2494,18 +2523,20 @@ main > .bot-form {
   margin-left: auto;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: var(--control);
+  height: var(--control);
   border-radius: var(--radius-control);
   --over: var(--strong-lit);
+  --down: var(--strong-pressed);
   background: var(--strong);
   color: var(--on-strong);
 }
 
 /* The answers stand out more. */
 .send[data-quiet="true"] {
-  --over: var(--grey-lit);
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  --over: var(--fill-lit);
+  --down: var(--fill-pressed);
+  background: var(--fill);
   color: var(--ink);
 }
 
@@ -2515,6 +2546,6 @@ main > .bot-form {
 }
 
 .send:disabled {
-  background: color-mix(in srgb, var(--ink) 13%, transparent);
-  color: color-mix(in srgb, var(--ink) 50%, transparent);
+  background: var(--fill);
+  color: var(--cannot);
 }
