@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.27.0](https://github.com/koki-develop/hako/compare/v0.26.0...v0.27.0) (2026-12-26)
+
+
+### 新機能
+
+* Bot が決まったことや調べたことをメモに残し、あとの会話で使う ([#354](https://github.com/koki-develop/hako/issues/354)) ([871ff2c](https://github.com/koki-develop/hako/commit/871ff2cd2799cf74903e730ff1353e8fdd6e1a29))
+* hook にブロックされたメッセージを入力欄に戻し、理由を表示 ([#356](https://github.com/koki-develop/hako/issues/356)) ([35bd59f](https://github.com/koki-develop/hako/commit/35bd59f030e07e2a9a752399c4c5b78415da1537))
+* MCP サーバーからの質問に Bots で答えられるようにする ([#351](https://github.com/koki-develop/hako/issues/351)) ([16b3afc](https://github.com/koki-develop/hako/commit/16b3afc419b577d4f52497a32c7c2d80f5eb4dc7))
+
 ## [0.26.0](https://github.com/koki-develop/hako/compare/v0.25.0...v0.26.0) (2026-12-26)
 
 
