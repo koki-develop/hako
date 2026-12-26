@@ -29,7 +29,8 @@ impl Early {
             .map(|(_, window, told)| (window, told))
             .collect();
         if let Some(last) = used.last_mut() {
-            last.1 = at;
+            // It can have been told of after macOS said so, and heard of before.
+            last.1 = last.1.max(at);
         }
         used
     }
@@ -91,9 +92,10 @@ mod tests {
         let start = Instant::now();
         let mut order = after_two_windows(start);
         order.keep_only(&[SETTINGS, GREEN]);
+        // macOS can give its number to a new window.
         assert_eq!(
-            sorted(&order, &[SETTINGS, GREEN], ms(start, 1000)),
-            [GREEN, SETTINGS]
+            sorted(&order, &[RED, SETTINGS, GREEN], ms(start, 1000)),
+            [GREEN, SETTINGS, RED]
         );
     }
 
@@ -108,6 +110,18 @@ mod tests {
             [(RED, ms(start, 10)), (GREEN, ms(start, 300))]
         );
         assert_eq!(early.came(APP, ms(start, 310)), []);
+    }
+
+    #[test]
+    fn the_last_stays_the_last_when_heard_of_before_its_app() {
+        let start = Instant::now();
+        let mut early = Early::default();
+        early.told(APP, RED, ms(start, 11));
+        early.told(APP, GREEN, ms(start, 12));
+        assert_eq!(
+            early.came(APP, ms(start, 10)),
+            [(RED, ms(start, 11)), (GREEN, ms(start, 12))]
+        );
     }
 
     #[test]
