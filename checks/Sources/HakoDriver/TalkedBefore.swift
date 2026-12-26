@@ -109,7 +109,7 @@ public struct TalkedBefore {
     public static func addBots(_ names: [String]) throws {
         for (at, name) in names.enumerated() {
             let id = "b2c3d4e5f6" + (at < 10 ? "0" : "") + "\(at)"
-            try addBot(named: name, id: id, mark: 11 - at)
+            try addBot(named: name, id: id, mark: 11 - at % 12)
         }
     }
 
