@@ -55,6 +55,7 @@ export function Bots() {
         // What was open in it is of no use to them.
         key={came}
         rows={rows}
+        lively={bots.lively}
         open={setup ? setup.row.id : boxed}
         making={making}
         onOpen={(id) => {

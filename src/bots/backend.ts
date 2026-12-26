@@ -251,6 +251,8 @@ export type News = { bot: string } &
     | { type: "asking"; value: WorkerAsks[] }
     // The user pressed something outside the window that is of it, as a notice.
     | { type: "goTo" }
+    // It is done with an answer that the user does not see.
+    | { type: "answered" }
     | { type: "task"; value: string }
     | { type: "known"; value: Known[] }
   );
