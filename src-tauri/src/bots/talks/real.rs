@@ -2204,7 +2204,7 @@ fn a_bot_answers_nothing_as_it_is_opened_after_hako_cut_its_worker_off() {
 
     let before = questions.lock().unwrap().len();
     let mut next = hako(&folder, &bot, &claude_code);
-    assert_eq!(next.state, State::Idle);
+    assert_eq!(next.state, State::Failed(Trouble::stopped()));
     thread::sleep(Duration::from_secs(2));
     assert_eq!(questions.lock().unwrap().len(), before);
     next.open(&worker);
