@@ -33,6 +33,7 @@ use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
+pub use claude::is_known;
 use conversations::Conversations;
 use keep::Keeper;
 pub use mcp::{META, Tool, is_tool, number, tool};

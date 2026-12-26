@@ -17,20 +17,27 @@ export const StepOutput = memo(function StepOutput({ command, output }: StepOutp
   return (
     <figure className="code output">
       {command !== null && <pre className="command">{command}</pre>}
-      <Printed text={output.value} />
+      <Printed text={output.value} label="出力" from="end" />
     </figure>
   );
 });
 
-// The result is mostly at the end, so that is what shows of a long one.
-function Printed({ text }: { text: string }) {
+type PrintedProps = {
+  text: string;
+  // What it is.
+  label: string;
+  // What shows of a long one. The result of a command is mostly at the end.
+  from: "start" | "end";
+};
+
+export function Printed({ text, label, from }: PrintedProps) {
   if (text.trim() === "") return <p>出力はありません</p>;
   return (
     <div className="printed">
-      <Scroller from="end" label="出力">
+      <Scroller from={from} label={label}>
         <pre>{text}</pre>
       </Scroller>
-      <CopyButton text={text} label="出力をコピー" />
+      <CopyButton text={text} label={`${label}をコピー`} />
     </div>
   );
 }

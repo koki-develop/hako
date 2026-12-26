@@ -1265,6 +1265,19 @@ test("says that the conversation is made shorter, and has the summary then", asy
   expect(screen.queryByText("やること")).toBeNull();
 });
 
+test("opens an answer in a form that it does not know", async () => {
+  outputs.chart = { type: "text", value: '{\n  "type": "chart"\n}' };
+  kept.a = [{ id: "chart", at: null, what: { type: "unknown" } }];
+  await start();
+  const line = pressed("Hako が対応していない形式の返答です");
+  expect(screen.getAllByRole("status")[0].textContent).toBe(line.textContent);
+  fireEvent.click(line);
+  await settle();
+  expect(document.querySelector("pre")!.textContent).toBe(outputs.chart.value);
+  fireEvent.click(line);
+  expect(document.querySelector("pre")).toBeNull();
+});
+
 test("says why the conversation is not shorter, and that it was cleared", async () => {
   const failed = trouble("コンテキストを圧縮できませんでした。", { why: "API Error: 500" });
   kept.a = [

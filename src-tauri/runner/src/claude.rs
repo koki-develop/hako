@@ -185,7 +185,7 @@ pub enum Says {
     /// A piece of what it is writing, and then the whole of that. With each is the
     /// tool that has an agent of its own, when that writes it.
     Writes(Option<String>),
-    Wrote(Option<String>),
+    Wrote(Option<String>, Wrote),
     /// How an answer ended.
     Answered(Answered),
     /// It got to what was said with this ID, or dropped it. It also says that it
@@ -208,6 +208,18 @@ pub enum Says {
     /// The answer to [`runs_question`] with this number, or that something was set,
     /// which is for the runner alone too.
     Runs(u64, Option<Runs>),
+}
+
+/// The words in a line of what it wrote. An answer comes in several, and all of them have
+/// its ID.
+#[derive(Debug, Default, PartialEq)]
+pub struct Wrote {
+    pub answer: Option<String>,
+    pub text: String,
+    /// Whether there is a part in it that Hako does not know ([`is_known`]).
+    pub unknown: bool,
+    /// Whether it uses a tool, and so is not the end of what it has to say.
+    pub uses: bool,
 }
 
 /// What it runs with, and what the settings say of that.
@@ -270,6 +282,9 @@ pub enum Answered {
     Done(String),
     /// Something went wrong that another answer may not run into.
     Failed(String),
+    /// The answer came to its end, and yet Claude Code finds none in it. This is what it
+    /// says of that.
+    Empty(String),
     /// Every answer runs into this for now: the plan of the user is used up,
     /// nobody is signed in, or something else is with the account.
     Refused(String),
@@ -314,6 +329,8 @@ struct Ending {
     errors: Vec<String>,
     #[serde(default)]
     terminal_reason: Option<String>,
+    #[serde(default)]
+    stop_reason: Option<String>,
     #[serde(default)]
     queued_turn_count: u64,
     #[serde(default)]
@@ -409,6 +426,80 @@ fn read<'a, T: Deserialize<'a>>(line: &'a str) -> Option<T> {
     serde_json::from_str(line).ok()
 }
 
+#[derive(Deserialize)]
+struct Answering {
+    message: OneAnswer,
+}
+
+#[derive(Deserialize)]
+struct OneAnswer {
+    #[serde(default)]
+    id: Option<String>,
+    content: Vec<Part>,
+}
+
+#[derive(Deserialize)]
+struct Part {
+    #[serde(default)]
+    r#type: String,
+    /// One that Hako does not know can have anything here.
+    #[serde(default)]
+    text: Value,
+}
+
+/// Whether Hako knows this part of an answer: all there are in the types of the API
+/// (`BetaContentBlock` of `@anthropic-ai/sdk`). It shows the first two. The others are no
+/// words of the answer: what Claude thinks, what the tools that run at Anthropic do, and
+/// notes such as that the conversation is shorter or that another model goes on.
+pub fn is_known(part: &str) -> bool {
+    matches!(
+        part,
+        "text"
+            | "tool_use"
+            | "thinking"
+            | "redacted_thinking"
+            | "server_tool_use"
+            | "web_search_tool_result"
+            | "web_fetch_tool_result"
+            | "advisor_tool_result"
+            | "code_execution_tool_result"
+            | "bash_code_execution_tool_result"
+            | "text_editor_code_execution_tool_result"
+            | "tool_search_tool_result"
+            | "mcp_tool_use"
+            | "mcp_tool_result"
+            | "mcp_tool_listing"
+            | "container_upload"
+            | "compaction"
+            | "fallback"
+    )
+}
+
+impl Part {
+    fn is_unknown(&self) -> bool {
+        !is_known(&self.r#type) || self.r#type == "text" && !self.text.is_string()
+    }
+}
+
+/// The words in what it wrote.
+fn wrote(line: &str) -> Wrote {
+    let Some(Answering { message }) = read(&mend(line)) else {
+        return Wrote {
+            unknown: true,
+            ..Wrote::default()
+        };
+    };
+    let parts = message.content.iter();
+    let texts = parts.filter(|part| part.r#type == "text");
+    let texts: Vec<_> = texts.filter_map(|part| part.text.as_str()).collect();
+    Wrote {
+        text: texts.join("\n\n"),
+        unknown: message.content.iter().any(Part::is_unknown),
+        uses: message.content.iter().any(|part| part.r#type == "tool_use"),
+        answer: message.id,
+    }
+}
+
 impl Ending {
     /// Nothing when it makes way for what the user said next.
     fn answered(self) -> Option<Answered> {
@@ -434,6 +525,9 @@ impl Ending {
             )
         {
             Answered::Refused(text)
+        } else if self.api_error_status.is_none() && self.stop_reason.as_deref() == Some("end_turn")
+        {
+            Answered::Empty(text)
         } else {
             Answered::Failed(text)
         })
@@ -488,7 +582,7 @@ impl Says {
                 folder: is.cwd,
             }),
             ("stream_event", _) => read::<Written>(line).map(|is| Says::Writes(is.by)),
-            ("assistant", _) => read::<Written>(line).map(|is| Says::Wrote(is.by)),
+            ("assistant", _) => read::<Written>(line).map(|is| Says::Wrote(is.by, wrote(line))),
             ("result", _) => read::<Ending>(&mend(line))
                 .and_then(Ending::answered)
                 .map(Says::Answered),
