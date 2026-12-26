@@ -1523,7 +1523,7 @@ fn tells_the_bot_that_a_hook_stopped_its_worker_and_not_what_the_user_said() {
         "{last}"
     );
     assert!(
-        last.contains("kept it from doing something that you said"),
+        last.contains("may not have done all that you said"),
         "{last}"
     );
     assert!(

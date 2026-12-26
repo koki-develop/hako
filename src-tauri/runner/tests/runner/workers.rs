@@ -611,11 +611,11 @@ fn tells_the_bot_that_a_hook_kept_from_a_worker_what_it_said() {
     );
     let (text, wakes) = host.letter();
     assert!(
-        text.contains("state=\"message blocked by a hook of the user\""),
+        text.contains("state=\"stopped by a hook of the user\""),
         "{text}"
     );
     assert!(
-        wakes && text.contains("kept it from doing something that you said"),
+        wakes && text.contains("may not have done all that you said"),
         "{text}"
     );
     // The reason can quote it.
@@ -627,7 +627,7 @@ fn tells_the_bot_that_a_hook_kept_from_a_worker_what_it_said() {
 fn says_last_that_a_hook_kept_from_a_worker_what_the_bot_said() {
     let more = r#"calls message_worker '{"worker":"w1","message":"more"}'"#;
     for (kept, why) in [
-        ("false", "message blocked by a hook of the user"),
+        ("false", "stopped by a hook of the user"),
         ("true", "stopped by a hook of the user"),
     ] {
         let does = format!(
@@ -641,7 +641,7 @@ fn says_last_that_a_hook_kept_from_a_worker_what_the_bot_said() {
             "{text}"
         );
         assert!(
-            text.contains("first") && text.contains("kept it from doing something that you said"),
+            text.contains("first") && text.contains("may not have done all that you said"),
             "{text}"
         );
     }
@@ -723,23 +723,6 @@ fn tells_the_bot_nothing_of_what_a_hook_gave_back_also_when_the_worker_ends_then
     );
 }
 
-/// It was to hear that a command is done, and has more to do.
-#[test]
-fn does_not_say_that_a_worker_stopped_that_goes_on_without_what_a_hook_kept() {
-    let host = Hako::with(
-        &[(
-            "a",
-            &format!("{HOOKS}; hears; blocks why; answers more; stay"),
-        )],
-        &format!("answers ok; {LISTENS}"),
-    );
-    let (text, _) = host.letter();
-    assert!(
-        text.contains("state=\"done\"") && text.contains("more"),
-        "{text}"
-    );
-}
-
 #[test]
 fn tells_the_bot_that_a_worker_stopped_also_when_a_hook_kept_the_next_from_it() {
     let more = r#"calls message_worker '{"worker":"w1","message":"more"}'"#;
@@ -750,7 +733,7 @@ fn tells_the_bot_that_a_worker_stopped_also_when_a_hook_kept_the_next_from_it() 
     let host = Hako::with(&[("a", &does)], &format!("{more}; answers ok; {LISTENS}"));
     let (text, _) = host.letter();
     assert!(
-        text.contains("message blocked by a hook") && text.contains("stopped it before that"),
+        text.contains("state=\"stopped by a hook of the user\""),
         "{text}"
     );
 
@@ -787,9 +770,12 @@ fn tells_the_bot_of_its_text_alone_when_a_hook_kept_that_and_one_of_the_user() {
     host.say_to("bot/w1", "u2", "SECRET one");
     let (text, _) = host.letter();
     // It went on with something else.
-    assert!(text.contains("state=\"done\""), "{text}");
     assert!(
-        text.contains("kept it from doing something that you said"),
+        text.contains("state=\"stopped by a hook of the user\"") && text.contains("\ndone\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("may not have done all that you said"),
         "{text}"
     );
     assert!(!text.contains("SECRET") && !text.contains("why"), "{text}");
@@ -804,6 +790,9 @@ fn does_not_have_the_bot_think_that_a_worker_is_done_when_a_hook_stopped_it() {
         r#"state running; reads; blocks why true; ends "\"$id\""; state idle"#.into(),
         // It was to hear that a command is done that it left running.
         "state running; reads; blocks why; ends ''; state idle".into(),
+        // It answered to something else after that.
+        format!("hears; {halts}; answers done"),
+        "hears; blocks why; answers done".into(),
     ] {
         let host = Hako::with(
             &[("a", &format!("{HOOKS}; {does}; stay"))],
@@ -816,17 +805,6 @@ fn does_not_have_the_bot_think_that_a_worker_is_done_when_a_hook_stopped_it() {
         );
         assert!(!text.contains("SECRET") && wakes, "{text}");
     }
-
-    // It answered to something else after that.
-    let host = Hako::with(
-        &[("a", &format!("{HOOKS}; hears; {halts}; answers done; stay"))],
-        &format!("answers ok; {LISTENS}"),
-    );
-    let (text, _) = host.letter();
-    assert!(
-        text.contains("A hook of the user stopped it before that"),
-        "{text}"
-    );
 }
 
 /// A worker that asks first.

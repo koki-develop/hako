@@ -30,12 +30,9 @@ use crate::messages::{
     Choice, Ended, Event, NotStarted, OfBots, Session, Start, What, Worker, Workers,
 };
 use crate::reports::{
-    self, BLOCKED, CUT_OFF, DONE, FAILED, HALTED, NOT_ALLOWED, NOT_STARTED, REFUSED, STOPPED,
+    self, CUT_OFF, DONE, FAILED, HALTED, NOT_ALLOWED, NOT_STARTED, REFUSED, STOPPED,
 };
 use crate::worktree;
-
-/// What the Bot is told when a hook of the user held back something that it said.
-const MISSED: &str = "A hook of the user kept it from doing something that you said to it.";
 
 /// What a worker does without. The first two would have it go on by itself later,
 /// which nobody can see, and which is lost when Hako updates. It asks in its last
@@ -91,12 +88,9 @@ struct Hand {
     wrote: Wrote,
     /// Whether something in its answers was in a form that Hako does not know.
     unknown: bool,
-    /// Whether a hook of the user stopped it, before it answered to something else.
-    halted: bool,
-    /// Whether one kept from it what the Bot said, since the Bot heard of it, and whether it
-    /// has done nothing after that.
-    missed: bool,
-    blocked: bool,
+    /// Whether a hook of the user stopped it, or kept something from it that was not the
+    /// user's, since the Bot heard of it. All that it did after that does not make it done.
+    stopped_short: bool,
     /// How its answers ended, until it is done for now.
     answers: Vec<Answered>,
     hooks: Hooks,
@@ -901,8 +895,7 @@ impl Team {
         };
         let is_held = held.is_some();
         if let Some(held) = held {
-            let goes_on = !matches!(news, News::Says(Says::Answered(Answered::Not(..))));
-            self.held(at, &held, goes_on);
+            self.held(at, &held);
         }
         let hand = &mut self.workers[at];
         match news {
@@ -958,7 +951,7 @@ impl Team {
             News::Says(Says::Answered(answered)) => {
                 let wrote = mem::take(&mut hand.wrote);
                 hand.begun.clear();
-                hand.blocked &= is_held;
+                hand.stopped_short |= answered == Answered::Halted;
                 hand.answers.push(match answered {
                     // It has what was held back in it, which can be the user's.
                     Answered::Not(..) if is_held => return,
@@ -993,24 +986,15 @@ impl Team {
     }
 
     /// A hook of the user held something back from a worker. What the user said to it goes
-    /// back to them, and nothing of that is for the Bot. When the worker is done, the Bot
-    /// hears that something it said came to nothing, but neither those words nor the reason,
-    /// which can quote them: the same hook would keep them from the Bot too.
-    fn held(&mut self, at: usize, held: &Held, goes_on: bool) {
+    /// back to them, and the Bot hears nothing of that. Of the rest it hears once the worker
+    /// is done.
+    fn held(&mut self, at: usize, held: &Held) {
         let hand = &mut self.workers[at];
         let is_it = |words: &mut Words| held.texts.contains(&words.id);
-        let missed = hand.begun.extract_if(.., is_it).count() > 0;
+        let of_bot = hand.begun.extract_if(.., is_it).count() > 0;
         let own = hand.said.extract_if(.., is_it).count() > 0;
-        hand.missed |= missed;
-        // Without the user's, or without hearing that a command is done.
-        if goes_on || own && !missed {
-            return;
-        }
-        if missed && !held.kept {
-            hand.blocked = true;
-        } else {
-            hand.answers.push(Answered::Halted);
-        }
+        // With neither, it was to hear that a command is done.
+        hand.stopped_short |= of_bot || !own;
     }
 
     /// A worker is done for now, and what it said is for the Bot.
@@ -1020,25 +1004,17 @@ impl Team {
             .into_iter()
             .partition(|answered| matches!(answered, Answered::Not(..)));
         let mut text = words(&answers);
-        let blocked = mem::take(&mut hand.blocked);
-        // What the state does not say.
-        let before = answers.len().saturating_sub(usize::from(!blocked));
-        hand.halted = answers[..before].contains(&Answered::Halted);
+        let stopped_short = mem::take(&mut hand.stopped_short);
         let (state, wakes) = match answers.last() {
-            _ if blocked => {
-                hand.missed = false;
-                text = format!("{text}\n\n{MISSED}").trim().to_string();
-                (BLOCKED, true)
-            }
-            Some(Answered::Done(_)) => (DONE, true),
-            Some(Answered::Failed(_)) => (FAILED, true),
             Some(Answered::Refused(_)) => (REFUSED, false),
-            Some(Answered::Halted) => (HALTED, true),
             Some(Answered::Stopped) if !hand.not_allowed.is_empty() => {
                 text = mem::take(&mut hand.not_allowed).join("\n");
                 (NOT_ALLOWED, true)
             }
             Some(Answered::Stopped) => (STOPPED, false),
+            _ if stopped_short => (HALTED, true),
+            Some(Answered::Done(_)) => (DONE, true),
+            Some(Answered::Failed(_)) => (FAILED, true),
             // The Bot waits for it, and there will be no more: the user took back
             // what the Bot said, or it did not get to the model.
             _ if !hand.owes => return,
@@ -1058,8 +1034,7 @@ impl Team {
         hand.is_at_work(false);
         let answers = mem::take(&mut hand.answers);
         let calls = mem::take(&mut hand.calls);
-        let missed = hand.missed;
-        hand.blocked = false;
+        let stopped_short = mem::take(&mut hand.stopped_short);
         hand.asks.clear();
         hand.not_allowed.clear();
         hand.wrote = Wrote::default();
@@ -1085,7 +1060,7 @@ impl Team {
                 for call in calls {
                     self.answer(conversations, call, Err("It was stopped.".to_string()));
                 }
-                if !(cut_off || background || missed || !answers.is_empty()) {
+                if !(cut_off || background || stopped_short || !answers.is_empty()) {
                     return;
                 }
                 let mut text = words(&answers);
@@ -1120,20 +1095,15 @@ impl Team {
         if [CUT_OFF, REFUSED].contains(&state) {
             notes.push("Ask the user before it goes on.".to_string());
         }
+        if state == HALTED {
+            notes.push("It may not have done all that you said to it.".to_string());
+        }
         // It went on with something else that was said to it.
         for what in hand.not_allowed.drain(..) {
             notes.push(format!("The user did not allow this: {what}"));
         }
         if mem::take(&mut hand.unknown) {
             notes.push("A part of its answer was in a form that Hako cannot read.".to_string());
-        }
-        if mem::take(&mut hand.halted) {
-            notes.push(
-                "A hook of the user stopped it before that, in the middle of its work.".to_string(),
-            );
-        }
-        if mem::take(&mut hand.missed) {
-            notes.push(MISSED.to_string());
         }
         if background {
             notes.push("A command it started still runs.".to_string());
@@ -1242,9 +1212,7 @@ impl Hand {
             owes: false,
             wrote: Wrote::default(),
             unknown: false,
-            halted: false,
-            missed: false,
-            blocked: false,
+            stopped_short: false,
             answers: Vec::new(),
             hooks: Hooks::default(),
             asks: Vec::new(),
