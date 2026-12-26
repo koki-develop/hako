@@ -808,7 +808,7 @@ impl Talks {
     /// says that there was a question of an MCP server.
     pub fn end(&self) {
         let mut all = self.lock();
-        let asks = |(_, talk): &(&String, &Talk)| !talk.asks.is_empty();
+        let asks = |(_, talk): &(&String, &Talk)| talk.asks.iter().any(Question::is_of_server);
         let ids: Vec<_> = all
             .talks
             .iter()
@@ -816,7 +816,9 @@ impl Talks {
             .map(|(id, _)| id.clone())
             .collect();
         for id in ids {
-            self.change(&mut all, &id, |talk, _| talk.take_back_all());
+            self.change(&mut all, &id, |talk, _| {
+                talk.take_back(Question::is_of_server)
+            });
         }
     }
 
@@ -1044,7 +1046,8 @@ impl Talks {
         // The one of a worker is also in the conversation of its Bot.
         let of_worker = list.get_mut(bot_of(id)).map(|listed| {
             let asking = listed.asking.iter_mut();
-            asking.map(|asking| &mut asking.question)
+            let is_it = asking.filter(|asking| asking.worker == id);
+            is_it.map(|asking| &mut asking.question)
         });
         let all = own
             .into_iter()
@@ -2096,7 +2099,7 @@ impl Talk {
         self.background = false;
         self.is_outdated = false;
         self.unanswered = self.unanswered();
-        let taken_back = self.take_back_all();
+        let taken_back = self.take_back(|_| true);
         let back = self.waiting.ended();
         if mem::take(&mut self.makes_way) {
             self.waiting.go_on();
@@ -2166,9 +2169,13 @@ impl Talk {
     }
 
     /// Nobody waits for an answer any more.
-    fn take_back_all(&mut self) -> Vec<Change> {
+    fn take_back(&mut self, which: impl Fn(&Question) -> bool) -> Vec<Change> {
         let mut changes = Vec::new();
-        for question in mem::take(&mut self.asks) {
+        for question in self
+            .asks
+            .extract_if(.., |asks| which(asks))
+            .collect::<Vec<_>>()
+        {
             let became = question.became(Became::TakenBack);
             changes.extend(self.is_over_with(&question, became));
         }
@@ -4481,9 +4488,17 @@ mod tests {
         assert!(kept.iter().all(|asked| asked.what.became == expected));
         assert_eq!(kept.len(), 2);
 
-        // Hako quits before there is an answer.
+        // Hako quits before there is an answer. What was to be allowed was not done, and
+        // the next Hako is to say so.
         asks("4");
+        let run = asks_to_run("5", "ls").replace("tool_name", r#"tool_use_id":"t5","tool_name"#);
+        hako.line(&hear, &run);
+        let before = || hako.bots.all().unwrap().unwrap().remove(0).unanswered;
+        while before().is_empty() {
+            thread::yield_now();
+        }
         hako.talks.end();
+        assert_eq!(before().len(), 1);
         let kept = hako.bots.asked(bot).unwrap().pop().unwrap();
         assert_eq!(
             (&*kept.id, kept.what.became),

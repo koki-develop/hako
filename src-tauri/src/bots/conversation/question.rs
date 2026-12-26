@@ -361,6 +361,10 @@ impl Question {
         }
     }
 
+    pub fn is_of_server(&self) -> bool {
+        matches!(self.about, About::OfServer { .. })
+    }
+
     /// Whether it is the page that the user is `done` with.
     pub fn is_done(&self, done: &Done) -> bool {
         let page = self.page().and_then(|(page, _)| page.id.as_ref());

@@ -493,18 +493,19 @@ impl Conversation {
     }
 
     /// Puts in what became of what MCP servers asked, the oldest first, as it is not in
-    /// what Claude Code keeps. Each is below the tool that ran then, or without one below
-    /// the last that there was. With nothing before it, it is of a part that is gone.
+    /// what Claude Code keeps. Each is below what there was then. With nothing before it,
+    /// it is of a part that is gone.
     pub fn put_in(&mut self, asked: &[Asked]) {
         for asked in asked {
-            let was = |item: &&Item| item.at.as_ref().is_some_and(|at| *at <= asked.at);
-            let ran = |what: &What| matches!(what, What::Step { .. } | What::Server(_));
-            let ran = |item: &Item| was(&item) && ran(&item.what);
-            let mut items = self.items.iter();
-            let below = items.rposition(ran);
-            let Some(at) = below.or_else(|| self.items.iter().rposition(|item| was(&item))) else {
+            let was = |item: &Item| item.at.as_ref().is_some_and(|at| *at <= asked.at);
+            let Some(last) = self.items.iter().rposition(was) else {
                 continue;
             };
+            // What the user said while the tool ran is read after it.
+            let is_said = |item: &Item| matches!(item.what, What::Said { .. });
+            let before = self.items[..=last].iter().rposition(|item| !is_said(item));
+            let ran = |item: &Item| matches!(item.what, What::Step { .. } | What::Server(_));
+            let at = before.filter(|at| ran(&self.items[*at])).unwrap_or(last);
             if self.ids.insert(asked.id.clone()) {
                 let item = Item {
                     id: asked.id.clone(),
@@ -1394,6 +1395,9 @@ mod tests {
             text: "a".into(),
             cut: false,
         };
+        let said = What::Said {
+            parts: vec!["a".into()],
+        };
         let asked = |second: u32| Asked {
             of: "a".into(),
             id: format!("asked {second}"),
@@ -1406,13 +1410,20 @@ mod tests {
             },
         };
         let mut conversation = Conversation {
-            items: vec![item(10, answer.clone()), item(20, step), item(30, answer)],
+            items: vec![
+                item(10, answer.clone()),
+                item(20, step),
+                item(25, said),
+                item(30, answer),
+            ],
             ..Default::default()
         };
-        conversation.put_in(&[asked(5), asked(15), asked(31), asked(32)]);
+        conversation.put_in(&[asked(5), asked(15), asked(26), asked(27), asked(31)]);
         let ids: Vec<_> = conversation.items.iter().map(|item| &*item.id).collect();
         // The first was before all that is left of it.
-        let expected = ["10", "asked 15", "20", "asked 31", "asked 32", "30"];
+        let expected = [
+            "10", "asked 15", "20", "asked 26", "asked 27", "25", "30", "asked 31",
+        ];
         assert_eq!(ids, expected);
     }
 

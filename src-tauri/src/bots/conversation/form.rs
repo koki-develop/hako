@@ -282,7 +282,11 @@ fn in_words(takes: &Takes, value: &Value) -> String {
         (Takes::Several { options, .. }, Value::Array(values)) => {
             let values = values.iter().filter_map(Value::as_str);
             let labels: Vec<_> = values.map(|value| label(options, value)).collect();
-            labels.join("、")
+            if labels.is_empty() {
+                "選択なし".into()
+            } else {
+                labels.join("、")
+            }
         }
         // Without the seconds and the time zone, which the page added.
         (
@@ -328,12 +332,19 @@ fn takes(property: Property) -> Result<Takes, &'static str> {
         default, options, ..
     } = property;
     let text = default.as_ref().and_then(|value| value.as_str());
+    let some = |options: Vec<Pick>| match options.len() {
+        0 => Err("a field without options"),
+        _ => Ok(options),
+    };
     Ok(match property.r#type.as_str() {
         "string" => match options.all() {
-            Some(options) => Takes::One {
-                value: text.filter(|text| has(&options, text)).map(String::from),
-                options,
-            },
+            Some(options) => {
+                let options = some(options)?;
+                Takes::One {
+                    value: text.filter(|text| has(&options, text)).map(String::from),
+                    options,
+                }
+            }
             None => Takes::Text {
                 format: property.format.as_deref().and_then(format),
                 min: property.min_length,
@@ -343,8 +354,8 @@ fn takes(property: Property) -> Result<Takes, &'static str> {
         },
         kind @ ("number" | "integer") => Takes::Number {
             whole: kind == "integer",
-            min: property.minimum,
-            max: property.maximum,
+            min: property.minimum.filter(is_meant),
+            max: property.maximum.filter(is_meant),
             value: default.and_then(|value| value.as_f64()),
         },
         "boolean" => Takes::YesNo {
@@ -352,7 +363,7 @@ fn takes(property: Property) -> Result<Takes, &'static str> {
         },
         "array" => {
             let options = property.items.and_then(|items| items.options.all());
-            let options = options.ok_or("a list without options")?;
+            let options = some(options.ok_or("a list without options")?)?;
             let chosen = default.as_ref().and_then(|value| value.as_array());
             let chosen = chosen.into_iter().flatten().filter_map(|one| one.as_str());
             Takes::Several {
@@ -367,6 +378,12 @@ fn takes(property: Property) -> Result<Takes, &'static str> {
         }
         _ => return Err("the type of a field"),
     })
+}
+
+/// Some libraries write the ends of what JavaScript can count to where there are none.
+fn is_meant(end: &f64) -> bool {
+    const LAST: f64 = 9_007_199_254_740_991.0;
+    end.abs() < LAST
 }
 
 /// None is one that nothing is known of, and then any text goes.
@@ -385,7 +402,18 @@ fn has(options: &[Pick], value: &str) -> bool {
 }
 
 impl Options {
+    /// Each of them once.
     fn all(self) -> Option<Vec<Pick>> {
+        let mut options: Vec<Pick> = Vec::new();
+        for option in self.named()? {
+            if !has(&options, &option.value) {
+                options.push(option);
+            }
+        }
+        Some(options)
+    }
+
+    fn named(self) -> Option<Vec<Pick>> {
         if let Some(titled) = self.titled {
             let option = |Titled { r#const, title }: Titled| Pick {
                 label: title.unwrap_or_else(|| r#const.clone()),
@@ -486,6 +514,15 @@ mod tests {
                 r#"{"type":"array","minItems":1,"maxItems":2,"items":{"anyOf":[{"const":"r","title":"赤"},{"const":"g","title":"緑"}]},"default":["g"]}"#,
                 json!({ "type": "several", "options": options, "min": 1, "max": 2, "value": ["g"] }),
             ),
+            // Zod writes these ends where there are none.
+            (
+                r#"{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991}"#,
+                json!({ "type": "number", "whole": true, "min": null, "max": null, "value": null }),
+            ),
+            (
+                r#"{"type":"string","enum":["r","r"]}"#,
+                json!({ "type": "one", "options": [{ "value": "r", "label": "r" }], "value": null }),
+            ),
             // The default is none of the options.
             (
                 r#"{"type":"array","items":{"type":"string","enum":["r"]},"default":["g"]}"#,
@@ -571,6 +608,11 @@ mod tests {
                     r#"["a"]"#,
                 ),
                 "a list without options",
+            ),
+            (
+                "form",
+                &form(r#"{"a":{"type":"string","enum":[]}}"#, r#"["a"]"#),
+                "a field without options",
             ),
             (
                 "form",

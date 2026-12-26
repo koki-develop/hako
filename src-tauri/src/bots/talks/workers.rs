@@ -280,7 +280,7 @@ impl Talk {
     /// Hako Bots tells the Bot of it, and the user gets back what Hako Bots does not have.
     pub fn end(&mut self) -> Vec<Change> {
         self.unanswered = self.unanswered();
-        let mut changes = self.take_back_all();
+        let mut changes = self.take_back(|_| true);
         let (unread, back) = self.waiting.end();
         changes.extend(self.get_back(back));
         for Text { id, parts } in unread {
