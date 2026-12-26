@@ -4,9 +4,6 @@
 
   --ink: light-dark(#17181a, #f4f4f5);
   --paper: light-dark(#fcfcfd, #2c2c2e);
-  --main-hover: light-dark(#35373b, #d6d6da);
-  --main-pressed: light-dark(#4d5055, #b9b9bf);
-  --on-ink: light-dark(#fff, #17181a);
 }
 
 body {
@@ -100,17 +97,17 @@ button:active {
 }
 
 button.main {
-  background: var(--ink);
-  color: var(--on-ink);
+  background: var(--strong);
+  color: var(--on-strong);
   font-weight: 700;
 }
 
 button.main:hover {
-  background: var(--main-hover);
+  background: var(--strong-lit);
 }
 
 button.main:active {
-  background: var(--main-pressed);
+  background: var(--strong-pressed);
 }
 
 @media (prefers-contrast: more) {

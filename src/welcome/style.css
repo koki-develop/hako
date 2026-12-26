@@ -91,7 +91,7 @@
 
 .cap {
   background: var(--ink);
-  color: var(--on-ink);
+  color: var(--on-strong);
   font-size: var(--text-welcome);
   font-weight: 400;
   line-height: 32px;

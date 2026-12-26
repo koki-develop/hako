@@ -7,9 +7,12 @@
   --selected: -apple-system-selected-content-background;
   --on: AccentColor;
   --quiet: color-mix(in srgb, CanvasText 74%, transparent);
+  --page: light-dark(#fff, #1e1e1e);
+  /* The rows on it. */
+  --group: light-dark(#f6f6f6, #282828);
   --dialog: light-dark(#fff, #2c2c2e);
   /* A field, which is of the shade of the page and has an edge, and no grey surface as a button. */
-  --field: light-dark(#fff, #1e1e1e);
+  --field: var(--page);
   --link: light-dark(#0058c4, #8ac4ff);
 }
 
@@ -147,7 +150,7 @@ select:focus-visible {
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  background: light-dark(#fff, #1e1e1e);
+  background: var(--page);
 }
 
 /* Stays while the settings under it scroll. */
@@ -224,7 +227,7 @@ select:focus-visible {
 
 .group {
   border-radius: var(--radius-frame);
-  background: light-dark(#f6f6f6, #282828);
+  background: var(--group);
 }
 
 .group + .group {
