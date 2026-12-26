@@ -15,9 +15,10 @@ const line = (what: What) =>
     .join("");
 
 test("says what the user refused, and what became of a plan", () => {
-  expect(line(refused({ type: "run", command: " git push\nls " }))).toBe(
-    "[git push]を拒否しました",
-  );
+  expect(decided(refused({ type: "run", command: " git push\nls " }))?.words).toEqual([
+    { code: "git push", goesOn: true },
+    { text: "を拒否しました" },
+  ]);
   expect(line(refused({ type: "memory", path: "/m/b.md" }))).toBe("[b.md]の編集を拒否しました");
   expect(line(refused({ type: "edit", path: "/a/b.rs" }))).toBe("[b.rs]の編集を拒否しました");
   expect(line(refused({ type: "fetch", url: "https://a.b" }))).toBe(

@@ -12,26 +12,27 @@
 
 The parts there are, and what each is for. Take one of these before you make another:
 
-| To                                                | Take                                                                           |
-| ------------------------------------------------- | ------------------------------------------------------------------------------ |
-| end a group of parts with the act it is for       | the strong button (`--strong`), one to a group                                 |
-| do anything else                                  | a grey button (`--fill`)                                                       |
-| go back, close, copy, add                         | an icon, with a surface only under the pointer                                 |
-| take away a row, or what a field holds            | the round × of `CrossButton.tsx`; in the Bots `CrossMark`                      |
-| write, press a key or choose a value              | a field: `--field-edge` and the shade of the page                              |
-| turn on or off                                    | the switch of macOS, which acts at once                                        |
-| choose one or some of a few that are all shown    | the marks of `bots/Choices.tsx`                                                |
-| choose one of many in what is asked               | the menu of macOS, with the edge of a field (`bots/Form.tsx`)                  |
-| show which row or thing is chosen                 | `--chosen` in a list, a ✓ in a menu, a dark line around a picture              |
-| show what is decided on: a command, a plan, a URL | a grey surface with a faint line, below the question (`bots/Asking.tsx`)       |
-| ask before something is lost                      | `Question.tsx`                                                                 |
-| say what failed                                   | one line in `--danger` where it happened; in a conversation `bots/Trouble.tsx` |
-| warn of what may deceive the user                 | `AlertMark` and a line in `--danger`, below the question (`bots/OfServer.tsx`) |
-| say that a list is empty                          | one quiet line in its place                                                    |
-| let something float                               | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                            |
-| say what is not seen yet                          | the blue dot (`--unread`)                                                      |
+| To                                                | Take                                                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| end a group of parts with the act it is for       | the strong button (`--strong`), one to a group                                                                            |
+| do anything else                                  | a grey button (`--fill`)                                                                                                  |
+| go back, close, copy, add                         | an icon, with a surface only under the pointer                                                                            |
+| take away a row, or what a field holds            | the round × of `CrossButton.tsx`; in the Bots `CrossMark`                                                                 |
+| write, press a key or choose a value              | a field: `--field-edge` and the shade of the page                                                                         |
+| turn on or off                                    | the switch of macOS, which acts at once                                                                                   |
+| choose one or some of a few that are all shown    | the marks of `bots/Choices.tsx`                                                                                           |
+| choose one of many in what is asked               | the menu of macOS, with the edge of a field (`bots/Form.tsx`)                                                             |
+| show which row or thing is chosen                 | `--chosen` in a list, a ✓ in a menu, a dark line around a picture                                                         |
+| show what is decided on: a command, a plan, a URL | a grey surface with a faint line, below the question (`bots/Asking.tsx`)                                                  |
+| ask before something is lost                      | `Question.tsx`                                                                                                            |
+| say what failed                                   | one line in `--danger` where it happened; in a conversation `bots/Trouble.tsx`, above the box to write in `bots/Held.tsx` |
+| say in a conversation what is no failure          | the quiet line of a step (`bots/Line.tsx`), which opens what it is about                                                  |
+| warn of what may deceive the user                 | `AlertMark` and a line in `--danger`, below the question (`bots/OfServer.tsx`)                                            |
+| say that a list is empty                          | one quiet line in its place                                                                                               |
+| let something float                               | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                                                                       |
+| say what is not seen yet                          | the blue dot (`--unread`)                                                                                                 |
 
-Not decided, as nothing has needed it: a form or a field of several lines in the settings, a dialog that is filled in, and a notice in a conversation that is no failure. Whoever needs one shows it to the owner first, and adds it here.
+Not decided, as nothing has needed it: a form or a field of several lines in the settings, and a dialog that is filled in. Whoever needs one shows it to the owner first, and adds it here.
 
 The tests hold what can be held. `values.spec.ts` fails on a size, a weight, a red, a ring or a shadow that has no name, and on a surface that changes under the pointer and not when pressed. `contrast.spec.ts` fails when text or an edge gets too faint on one of the surfaces it lists, so a new surface goes in there. Room and measures are not checked, as most are of one part alone. Whether the right part was taken nobody checks but you and the review.
 
@@ -56,6 +57,7 @@ Others go by the same: Raycast has the name of the main action white and the nex
 ## Red
 
 - **It means one thing: stop and read.** So deleting and failing share it, and their shape tells them apart: a name or a button, and a sentence.
+- **What only cannot be shown is no failure.** An answer in a form that Hako does not know has a grey line where it came, also when the rest of the answer is there and nothing went wrong. Red would have the user stop for it.
 - **There is one, with two values in dark.** Text has to be light on a dark page, and a button dark under white text: no single red has 4.5:1 for both.
 - **A deletion the user chose is red too.** Apple advises against that in an alert. Here the button that loses something is to be told from キャンセル before either is read. What prevents a slip is not the red. Where nothing can be undone, no button is chosen at first. What goes to the Trash can be put back, so there Enter goes ahead, but not one pressed as the question comes up (`useSeen.ts`).
 - **A warning is red only where the user could be deceived**: an address with letters that look like those of another site (`bots/OfServer.tsx`). Yellow would be a colour for this alone. It may also be a Japanese name and all right, so it says 「可能性」, nothing is blocked, and only the button that opens it is no longer the strong one.
@@ -131,6 +133,12 @@ The box to write to a Bot in, the form of a Bot and the search of the launcher h
 - The grey of the Bots is a little warm, which tells the windows apart.
 - The selected row of the launcher, and the selected window when switching, are stronger than what is chosen elsewhere, as the desktop shows through.
 - The list at the side of the settings is the blue of macOS, and grey in a window behind, which shows where the keys go.
+
+## The marks of the Bots that move
+
+- The eyes alone move at rest, and stay where they are. What goes from one place to another draws the eye from the text, and a small change in place does so far less.
+- They blink about as often as people do at rest. With long pauses between, each blink was a surprise.
+- The whole mark moves only when an answer is over that nobody has seen, so that it tells something, and one after another, so that it is seen whose answer it was.
 
 ## Shadow
 

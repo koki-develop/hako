@@ -27,6 +27,7 @@ import { Bubble } from "./Said";
 import { Steps } from "./Steps";
 import { lastAnswer, lastItem, lastTrouble, type Talk } from "./talk";
 import { Trouble } from "./Trouble";
+import { Unknown } from "./Unknown";
 import { type Coming, useComing } from "./useComing";
 import { useFollowing } from "./useFollowing";
 import { workOf } from "./work";
@@ -392,6 +393,8 @@ const Shown = memo(function Shown({
           <Markdown text={what.text} />
         </div>
       );
+    case "unknown":
+      return <Unknown bot={talk} id={id} onOpened={onOpened} />;
     case "cleared":
       return <p className="cleared">会話をリセットしました</p>;
     case "compacted":
@@ -400,23 +403,32 @@ const Shown = memo(function Shown({
     case "plan":
       return <Decided what={what} chosen={undefined} onOpened={onOpened} />;
     case "asked":
-      if (what.reply?.type === "answers") {
-        return (
-          <div className="said" role="group" aria-label="自分">
-            <Answers questions={what.questions} answers={what.reply.value} />
-          </div>
-        );
-      }
-      return (
-        <Decided
-          what={what}
-          chosen={asked && answersOf(asked.questions, asked.choosing)}
-          onOpened={onOpened}
-        />
-      );
+      return <WasAsked what={what} asked={asked} onOpened={onOpened} />;
     case "server":
       return <Outcome of={what} onOpened={onOpened} />;
     case "trouble":
       return <Trouble trouble={what} onGoOn={onGoOn} />;
   }
 });
+
+type WasAskedProps = Pick<ShownProps, "asked" | "onOpened"> & {
+  what: Extract<What, { type: "asked" }>;
+};
+
+// What the Bot asked, with the answers, or what the user had chosen when they gave none.
+function WasAsked({ what, asked, onOpened }: WasAskedProps) {
+  if (what.reply?.type === "answers") {
+    return (
+      <div className="said" role="group" aria-label="自分">
+        <Answers questions={what.questions} answers={what.reply.value} />
+      </div>
+    );
+  }
+  return (
+    <Decided
+      what={what}
+      chosen={asked && answersOf(asked.questions, asked.choosing)}
+      onOpened={onOpened}
+    />
+  );
+}

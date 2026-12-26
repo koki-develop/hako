@@ -1,9 +1,10 @@
-import { type MouseEvent, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isComposing } from "../keys";
 import { Question } from "../Question";
 import { botOf, type Row } from "./backend";
 import { keepKeyboard } from "./keyboard";
+import type { Lively } from "./lively";
 import { BotMark, PlusMark, Spinner } from "./marks";
 import { Menu } from "./Menu";
 import { NameField } from "./NameField";
@@ -14,6 +15,7 @@ const MENU = { width: 158, height: 126 };
 
 type SidebarProps = {
   rows: Row[];
+  lively: Lively;
   // The ID of a Bot or of a worker.
   open: string | null;
   // Whether the user makes a Bot just now.
@@ -29,8 +31,8 @@ type SidebarProps = {
 };
 
 export function Sidebar(props: SidebarProps) {
-  const { rows, open, making, onOpen, onExpand, onMake, onRename, onSetup, onDelete, onLeave } =
-    props;
+  const { rows, lively, open, making, onOpen, onExpand, onMake } = props;
+  const { onRename, onSetup, onDelete, onLeave } = props;
   const [menu, setMenu] = useState<{
     id: string;
     byKey: boolean;
@@ -67,7 +69,7 @@ export function Sidebar(props: SidebarProps) {
           <li key={row.id}>
             {row.id === renamed ? (
               <div className="bot" data-current={isIn(row, open)}>
-                <BotMark mark={row.mark} />
+                <LivelyMark row={row} lively={lively} />
                 <Rename
                   name={row.name}
                   onDone={(name) => {
@@ -87,7 +89,7 @@ export function Sidebar(props: SidebarProps) {
                 onClick={() => onOpen(row.id)}
                 onContextMenu={(event) => onMenu(event, row.id)}
               >
-                <BotMark mark={row.mark} />
+                <LivelyMark row={row} lively={lively} />
                 <span className="words">
                   <strong onDoubleClick={() => setRenamed(row.id)}>{row.name}</strong>
                   {row.says && <small>{row.says}</small>}
@@ -147,6 +149,12 @@ export function Sidebar(props: SidebarProps) {
       )}
     </aside>
   );
+}
+
+function LivelyMark({ row: { id, mark }, lively }: { row: Row; lively: Lively }) {
+  // Another function each time would take the mark away and bring it back at each draw.
+  const ref = useCallback((svg: SVGSVGElement) => lively.draws(id, svg), [id, lively]);
+  return <BotMark mark={mark} ref={ref} />;
 }
 
 // Whether what is open is the Bot, or a worker that has no row of its own now.

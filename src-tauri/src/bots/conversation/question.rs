@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use super::diff::whole;
 use super::form::{self, Asked, Done, Field, Page, Unknown, Wants};
 use super::line::Text;
-use super::tool::{PLAN, QUESTION};
+use super::tool::{PLAN, QUESTION, title};
 use crate::bots::asked::{Became, OfServer};
 use crate::bots::{bot, words};
 
@@ -261,7 +261,8 @@ impl Question {
             }
             // Its cells can also go, and move.
             ("NotebookEdit", ..) => (About::Edit, all_of(&input)),
-            _ => of_bot(&tool, &input, bot).unwrap_or_else(|| (About::Use(tool), all_of(&input))),
+            _ => of_bot(&tool, &input, bot)
+                .unwrap_or_else(|| (About::Use(title(&tool)), all_of(&input))),
         };
         // Another tool can have something else by this name.
         let description = known.description.filter(|_| about == About::Run);
@@ -624,14 +625,14 @@ mod tests {
             (
                 "mcp__hako__update_bot",
                 r#"{"bot":"a2"}"#,
-                About::Use("mcp__hako__update_bot".into()),
+                About::Use("hako: update_bot".into()),
                 None,
                 code("{\n  \"bot\": \"a2\"\n}"),
             ),
             (
                 "mcp__a__b",
                 r#"{"description":"c"}"#,
-                About::Use("mcp__a__b".into()),
+                About::Use("a: b".into()),
                 None,
                 code("{\n  \"description\": \"c\"\n}"),
             ),

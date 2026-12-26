@@ -82,7 +82,7 @@ jobs:
     if: needs.release-please.outputs.release_created == 'true'
     permissions:
       contents: read
-      actions: read # for the runs of the pull request and of the morning
+      actions: read # for the runs of the pull request
       pull-requests: read # for the one a commit was merged from
     runs-on: ubuntu-latest
     timeout-minutes: 5

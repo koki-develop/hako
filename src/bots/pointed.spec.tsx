@@ -117,7 +117,7 @@ beforeEach(() => {
     }
     if (command === "open_bot") {
       const title = id === worker.id ? worker.title : null;
-      const value = { title, items, writing: "", compacting: null, state, queue, runs };
+      const value = { title, items, writing: "", compacting: null, state, queue, held: null, runs };
       const known = [{ number: 1, worker: "a/9", title: "調べた", worked: 1000 }];
       tell({ bot: id, type: "opened", value: { ...value, asking, known } });
     }

@@ -106,6 +106,7 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
           onUrls={attaching.attachUrls}
           returned={returned[who.id] ?? NONE}
           queue={talk.queue}
+          held={talk.held}
           runs={talk.runs}
           offers={talk.offers}
           onFind={(typed, first) => bots.onFind(who.id, typed, first)}

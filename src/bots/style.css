@@ -523,7 +523,7 @@ main::before {
   isolation: isolate;
 }
 
-.conversation:focus-visible {
+:is(.conversation, .held):focus-visible {
   border-radius: var(--radius-frame);
   outline: var(--focus-ring);
   outline-offset: -2px;
@@ -1183,6 +1183,13 @@ button.line {
   white-space: pre;
 }
 
+/* It has more lines. The sign is that of a line that is cut, and is cut away with it, so there is
+   one at most. It is not copied, and VoiceOver says it in words, which more can follow. */
+code[data-goes-on]::after {
+  content: "…";
+  content: "…" / "（続きあり）";
+}
+
 .did > code:first-child {
   margin-left: -2px;
 }
@@ -1313,9 +1320,7 @@ button.line {
   color: var(--quiet);
 }
 
-.output .command {
-  max-height: 236px;
-  overflow: auto;
+.output .command:not(:last-child) {
   border-bottom: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
 }
 
@@ -1336,6 +1341,10 @@ button.line {
   max-height: 300px;
 }
 
+.command .scroller {
+  max-height: 236px;
+}
+
 .scroller[data-from="end"][data-more="true"] {
   mask-image: linear-gradient(transparent, #000 44px);
 }
@@ -1345,7 +1354,7 @@ button.line {
 }
 
 /* It scrolls as one, so that each line is as wide as the widest. */
-.scroller > * {
+:not(.whole) > .scroller > * {
   width: max-content;
   min-width: 100%;
 }
@@ -2142,7 +2151,7 @@ button.line {
 }
 
 /* The queue is on a surface of its own, which the box is on too. */
-.composer:has(.queue)::after {
+.composer:has(.queue, .held)::after {
   position: absolute;
   z-index: -1;
   inset: 0;
@@ -2153,6 +2162,23 @@ button.line {
 
 .queue {
   padding: 10px 12px 10px 20px;
+}
+
+/* Up to seven lines of what a hook says. Of more, half a line shows that it goes on. */
+.held {
+  box-sizing: border-box;
+  max-height: 187px;
+  margin: 0;
+  padding: 12px 20px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* It is about what is in the box, not about what waits. */
+.queue + div > .held {
+  border-top: 1px solid var(--line);
 }
 
 .queue-head {

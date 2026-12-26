@@ -14,7 +14,7 @@ use hako_runner::claude::{Says, State as Doing};
 use hako_runner::messages::{Ask, Choice, Event, Numbered, Worker};
 use serde::Serialize;
 
-use super::super::conversation::{Change, Conversation, said_at};
+use super::super::conversation::{Change, Conversation, Held, said_at};
 use super::super::waiting::Text;
 use super::super::words;
 use super::{All, Bot, Known, Now, Runs, Stage, Talk, Talks, WorkerAsks};
@@ -45,13 +45,18 @@ pub struct Hand {
     pub is_unread: bool,
     /// What Claude Code keeps, while Hako Bots is asked for the rest.
     loading: Option<Conversation>,
+    /// What hooks of the user kept from it that is not theirs, as long as Hako Bots runs.
+    pub held: Vec<Held>,
+    /// The IDs of what they kept and went back to the user, which the lines that are kept
+    /// here still have.
+    pub returned: Vec<String>,
 }
 
 /// What was said to a Bot or a worker that Claude Code does not always say: by its Bot, or
 /// of its workers.
 pub struct Heard {
-    id: String,
-    text: String,
+    pub id: String,
+    pub text: String,
     /// Whether it is in the conversation before that gets to it.
     shown: bool,
     begun: bool,
@@ -198,6 +203,8 @@ impl Talk {
             running: false,
             is_unread: false,
             loading: None,
+            held: Vec::new(),
+            returned: Vec::new(),
         });
         (id, talk)
     }
@@ -312,6 +319,7 @@ impl Talk {
             }
             conversation.take(&line);
         }
+        conversation.unsay(&hand.returned);
         for text in self.waiting.shown() {
             conversation.say(&text.id, &text.parts);
         }
@@ -321,6 +329,9 @@ impl Talk {
             .filter(|heard| heard.shown && !heard.begun)
         {
             conversation.tell(&heard.id, None, &heard.text);
+        }
+        for held in &hand.held {
+            conversation.hold(held);
         }
         if !self.busy {
             conversation.end_all(&self.unanswered);

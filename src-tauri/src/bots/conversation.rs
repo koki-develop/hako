@@ -1,23 +1,27 @@
 //! What the window shows of a conversation with Claude Code: a list of items,
 //! made from the lines of Claude Code. The same items come of the lines it says
 //! while it works and of the ones it keeps, so that a conversation looks the
-//! same after Hako was opened again. What became of what an MCP server asked is
-//! in none of these lines, and is put in between them ([`super::asked`]). Nothing of a line that Hako does not know
-//! or does not show gets out of here. No Tauri types.
+//! same after Hako was opened again. What became of what an MCP server asked is in
+//! none of these lines, and is put in between them ([`super::asked`]). Of what Hako
+//! does not know, only what Claude said gets out of here (`unknown.rs`). No Tauri
+//! types.
 
 pub mod diff;
 pub mod form;
 mod line;
 pub mod question;
 mod tool;
+mod unknown;
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader};
+use std::mem;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 use super::asked::{Asked, OfServer};
 use super::markdown;
@@ -26,7 +30,8 @@ use super::said::{self, Image, Part};
 use super::trouble::Trouble;
 use hako_runner::reports::{self, How};
 use line::{
-    Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Origin, Status, When,
+    Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Origin, Status, Text,
+    Unreadable, When,
 };
 pub use tool::{Hunk, Outcome, Output, PlanReply, Tool};
 
@@ -65,6 +70,9 @@ pub enum What {
         text: String,
         reply: Option<PlanReply>,
     },
+    /// Claude said something in a form that Hako does not know, which is there to be
+    /// opened ([`Conversation::output`]).
+    Unknown,
     /// What a command of Claude Code itself printed, such as `/context`.
     Printed { text: String },
     /// Claude Code made the conversation shorter for Claude, which knows a summary
@@ -107,7 +115,7 @@ impl What {
     fn is_words(&self) -> bool {
         matches!(
             self,
-            What::Answer { .. } | What::Printed { .. } | What::Trouble(_)
+            What::Answer { .. } | What::Unknown | What::Printed { .. } | What::Trouble(_)
         )
     }
 
@@ -176,6 +184,16 @@ pub enum Reply {
     Skipped,
 }
 
+/// What a hook of the user kept from Claude that is not theirs.
+#[derive(Clone, Debug)]
+pub struct Held {
+    pub id: String,
+    pub at: Option<String>,
+    pub whys: Vec<String>,
+    /// What a Bot said to its worker, by its ID.
+    pub told: Vec<(String, String)>,
+}
+
 /// What a line changes in what is shown.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
@@ -208,15 +226,20 @@ pub struct Conversation {
     items: Vec<Item>,
     /// How many of the items there ever were are words ([`What::is_words`]).
     words: usize,
+    /// How many of them were there before the answer that came last.
+    before: usize,
+    /// Whether Claude was told something that it has not said a word to yet.
+    asked: bool,
     /// The IDs of the items.
     ids: HashSet<String>,
-    /// The ID of the item of a tool, by the one of its line.
-    steps: HashMap<String, String>,
+    /// The IDs of the items of a line, by its own, when they have others.
+    of_line: HashMap<String, Vec<String>>,
     /// What the Bot is about to have done with a worker or a Bot, by the ID of the tool.
     calls: HashMap<String, hako_runner::Tool>,
-    /// What came out of each step, each summary, what was said to a worker and by it, and
-    /// what changed in what a Bot is to do, by the ID of the item. The items go to the page
-    /// without it, as it can be long and few are looked at.
+    /// What came out of each step, each summary, what Claude said in a form that Hako does
+    /// not know, what was said to a worker and by it, and what changed in what a Bot is to
+    /// do, by the ID of the item. The items go to the page without it, as it can be long and
+    /// few are looked at.
     outputs: HashMap<String, Output>,
     /// The answer that is on its way.
     writing: String,
@@ -235,6 +258,9 @@ pub struct Conversation {
     waited: Vec<String>,
     /// The IDs of what the user said in Hako, until Claude Code says it too.
     sent: HashSet<String>,
+    /// Why hooks of the user stopped the answer that is read, as it is kept, with the ID and
+    /// the time of the first. Tools that ran together can each have one.
+    halts: Option<(String, Option<String>, Vec<String>)>,
     /// Whether it is the one of a worker, and shows what the Bot says there. The one of a
     /// Bot shows what it is told of its workers.
     of_worker: bool,
@@ -276,7 +302,7 @@ impl Conversation {
                 continue;
             };
             let opened = File::open(file)?;
-            if std::mem::take(&mut gone) {
+            if mem::take(&mut gone) {
                 conversation = new();
             }
             let mut from = BufReader::new(opened);
@@ -293,6 +319,7 @@ impl Conversation {
                 line.clear();
             }
         }
+        conversation.halts(&mut Vec::new());
         conversation.waited.clear();
         conversation.line = None;
         Ok(conversation)
@@ -301,7 +328,7 @@ impl Conversation {
     /// Where the images are that were read with what is kept, by their IDs. They are here
     /// once.
     pub fn take_pictures(&mut self) -> Vec<(String, Place)> {
-        std::mem::take(&mut self.pictures)
+        mem::take(&mut self.pictures)
     }
 
     /// Up to `count` items: the last ones, or the ones before the one with the ID
@@ -321,11 +348,22 @@ impl Conversation {
 
     /// The last thing that was said to the user, in one line. Not what went wrong.
     pub fn last_words(&self) -> String {
-        let last = self.items.iter().rev().find_map(|item| match &item.what {
-            What::Answer { text, .. } | What::Printed { text } => Some(text),
+        let words = || {
+            let items = self.items.iter().rev().map(|item| &item.what);
+            items.filter(|what| what.is_words())
+        };
+        let text = |what: &What| match what {
+            What::Answer { text, .. } | What::Printed { text } => Some(markdown::line(text)),
             _ => None,
-        });
-        last.map(|text| markdown::line(text)).unwrap_or_default()
+        };
+        let mut of_last = words().take(self.words - self.before);
+        // There is no word in the answer that Hako knows how to show.
+        if of_last.clone().any(|what| *what == What::Unknown)
+            && !of_last.any(|what| text(what).is_some())
+        {
+            return unknown::SHORT.into();
+        }
+        words().find_map(text).unwrap_or_default()
     }
 
     /// The first line of the last thing that was said to the user, also of what came in
@@ -333,12 +371,18 @@ impl Conversation {
     /// of them is text.
     pub fn last_line(&self, among: usize) -> String {
         let last = self.items.iter().rev().filter(|item| item.what.is_words());
+        let mut unknown = "";
         let mut lines = last.take(among).map(|item| match &item.what {
             What::Answer { text, .. } | What::Printed { text } => markdown::first_line(text),
             What::Trouble(trouble) => trouble.short.into(),
+            What::Unknown => {
+                unknown = unknown::SHORT;
+                String::new()
+            }
             _ => String::new(),
         });
-        lines.find(|line| !line.is_empty()).unwrap_or_default()
+        let line = lines.find(|line| !line.is_empty());
+        line.unwrap_or_else(|| unknown.into())
     }
 
     /// What came in the place of an answer, when that is the last thing there is, besides
@@ -537,6 +581,68 @@ impl Conversation {
         self.insert(Some(id), at, what, before, changes);
     }
 
+    /// A hook of the user kept something from Claude that does not go back to the box, which
+    /// says so where it happened: what a Bot said to its worker, or that a command is done.
+    /// Claude Code keeps none of it with whom it was from, so it is said again each time that
+    /// the conversation is read, until Hako Bots ends.
+    pub fn hold(&mut self, held: &Held) -> Vec<Change> {
+        let mut changes = Vec::new();
+        let is_later = |item: &Item| held.at.is_some() && item.at > held.at;
+        let later = self.items.iter().position(is_later);
+        let before = later.map(|at| self.items[at].id.clone());
+        for (id, text) in &held.told {
+            let (id, at) = (Some(id.clone()), held.at.clone());
+            let what = What::Told { text: text.clone() };
+            self.insert(id, at, what, before.clone(), &mut changes);
+        }
+        let what = What::Trouble(Trouble::blocked(&held.whys));
+        let id = Some(held.id.clone());
+        self.insert(id, held.at.clone(), what, before, &mut changes);
+        changes
+    }
+
+    /// A hook of the user stopped Claude, with this notice.
+    pub fn halt(&mut self, id: String, at: Option<String>, whys: &[String]) -> Vec<Change> {
+        let mut changes = Vec::new();
+        self.halted(id, at, whys, &mut changes);
+        changes
+    }
+
+    fn halted(
+        &mut self,
+        id: String,
+        at: Option<String>,
+        whys: &[String],
+        changes: &mut Vec<Change>,
+    ) {
+        let what = What::Trouble(Trouble::halted(whys));
+        self.add(Some(id), at, what, changes);
+    }
+
+    /// The answer ended that hooks stopped.
+    fn halts(&mut self, changes: &mut Vec<Change>) {
+        if let Some((id, at, whys)) = self.halts.take() {
+            self.halted(id, at, &whys, changes);
+        }
+    }
+
+    /// The last that says that a hook stopped Claude, for one that does not have it yet:
+    /// Claude Code gives no reason in what it says, and only keeps it.
+    pub fn last_halt(&self, of: &Conversation) -> Option<Item> {
+        let is_halt = |item: &&Item| match &item.what {
+            What::Trouble(trouble) => trouble.is_halt() && !of.ids.contains(&item.id),
+            _ => false,
+        };
+        self.items.iter().rev().find(is_halt).cloned()
+    }
+
+    /// Has an item that was read elsewhere.
+    pub fn have(&mut self, item: Item) -> Vec<Change> {
+        let mut changes = Vec::new();
+        self.add(Some(item.id), item.at, item.what, &mut changes);
+        changes
+    }
+
     /// What the user said with these IDs never gets to Claude.
     pub fn unsay(&mut self, ids: &[String]) -> Vec<Change> {
         let mut changes = Vec::new();
@@ -558,8 +664,13 @@ impl Conversation {
                     | "result",
                     _,
                 )
-                | ("system", Some("local_command")) => {
-                    self.read(&kind.r#type, serde_json::from_str(text)?, &mut changes);
+                | ("system", Some("local_command" | "informational")) => {
+                    let read = serde_json::from_str(text)
+                        .and_then(|line| self.read(&kind.r#type, line, &mut changes));
+                    if read.is_err() && kind.r#type == "assistant" {
+                        self.unreadable(serde_json::from_str(text)?, &mut changes);
+                    }
+                    read?;
                 }
                 ("system", Some("status")) => {
                     let status: Status = serde_json::from_str(text)?;
@@ -602,18 +713,33 @@ impl Conversation {
         }
     }
 
-    fn read(&mut self, kind: &str, mut line: Line, changes: &mut Vec<Change>) {
+    fn read(
+        &mut self,
+        kind: &str,
+        mut line: Line,
+        changes: &mut Vec<Change>,
+    ) -> serde_json::Result<()> {
         if line.sidechain || line.parent_tool_use_id.is_some() {
-            return;
+            return Ok(());
         }
         for id in line.retracted.iter().chain(&line.supersedes) {
             self.remove(id, changes);
         }
         self.says_that_it_pays(kind, &line, changes);
         match (kind, line.message.take()) {
-            ("user", Some(message)) => self.user(&line, message, changes),
-            ("assistant", Some(message)) => self.assistant(line, message, changes),
+            ("user", Some(message)) => self.user(&line, message.content()?, changes),
+            ("assistant", Some(message)) => self.assistant(line, &message, changes)?,
             ("stream_event", _) => self.piece(line, changes),
+            // Not with a command that the user typed, which goes back to them.
+            ("system", _) if line.prevents => {
+                let text = line.content.as_ref().map(Content::text).unwrap_or_default();
+                if let Some(why) = text.strip_prefix(HALTED)
+                    && self.asked
+                    && let Some(id) = line.uuid
+                {
+                    self.halted(id, line.timestamp, &[why.into()], changes);
+                }
+            }
             ("system", _) => {
                 let text = line.content.as_ref().map(Content::text).unwrap_or_default();
                 if line.submitted.is_some() {
@@ -641,7 +767,22 @@ impl Conversation {
                 }
             }
             ("attachment", _) => {
-                let Some(said) = line.attachment else { return };
+                let Some(said) = line.attachment else {
+                    return Ok(());
+                };
+                // What Claude had to say is there when it is one that runs at the end of it.
+                if said.r#type == "hook_stopped_continuation"
+                    && said.event.as_deref() != Some("Stop")
+                    && let (Some(id), Some(Text(why))) = (&line.uuid, &said.message)
+                {
+                    let new = || (id.clone(), line.timestamp.clone(), Vec::new());
+                    let (_, _, whys) = self.halts.get_or_insert_with(new);
+                    let why = why.trim().to_string();
+                    if !whys.contains(&why) {
+                        whys.push(why);
+                    }
+                    return Ok(());
+                }
                 if said.r#type == "queued_command"
                     && said.mode.as_deref() == Some("prompt")
                     && let Some(prompt) = said.prompt
@@ -651,20 +792,20 @@ impl Conversation {
                         if let Some(id) = id {
                             self.hear(&id, line.timestamp, &prompt.text(), changes);
                         }
-                        return;
+                        return Ok(());
                     } else if said.origin.is_none_or(|origin| origin.kind == "human") {
                         let images = self.images(line.uuid.as_ref(), &prompt);
                         let parts = parts(&prompt.text(), images);
                         What::Said { parts }
                     } else {
-                        return;
+                        return Ok(());
                     };
                     self.add(id, line.timestamp, what, changes);
                 }
             }
             ("queue-operation", _) => {
                 let Some(text) = line.content.map(|content| content.text()) else {
-                    return;
+                    return Ok(());
                 };
                 match line.operation.as_deref() {
                     Some("enqueue") => self.waited.push(text),
@@ -675,10 +816,11 @@ impl Conversation {
             }
             _ => {}
         }
+        Ok(())
     }
 
-    fn user(&mut self, line: &Line, message: Message, changes: &mut Vec<Change>) {
-        if let Content::Blocks(blocks) = &message.content {
+    fn user(&mut self, line: &Line, content: Content, changes: &mut Vec<Change>) {
+        if let Content::Blocks(blocks) = &content {
             let mut results = blocks
                 .iter()
                 .filter(|block| block.r#type == "tool_result")
@@ -690,22 +832,27 @@ impl Conversation {
                 return;
             }
         }
+        // Also what no person says, such as that a command is done that was left running.
+        if line.origin.is_some() {
+            self.halts(changes);
+        }
+        self.asked |= line.origin.is_some();
         // The next thing that Claude Code says to Claude has the images of a skill.
         if line.companion
             && let Some(skill) = self.skill.take()
         {
-            let images = self.images(line.uuid.as_ref(), &message.content);
+            let images = self.images(line.uuid.as_ref(), &content);
             self.fill(&skill, images, changes);
         }
         // Or it is the summary.
         if (line.meta || line.summary)
             && let Some(compaction) = self.compaction.take()
         {
-            self.compacted(line, &compaction, &message.content.text(), changes);
+            self.compacted(line, &compaction, &content.text(), changes);
             return;
         }
         if is_of_no_person(line.origin.as_ref()) {
-            self.told(line, &message.content.text(), changes);
+            self.told(line, &content.text(), changes);
             return;
         }
         // Whatever Claude Code says to Claude is a `user` too.
@@ -722,16 +869,20 @@ impl Conversation {
         // What the user says has an origin, and what Claude Code says as the user
         // has none.
         if line.origin.is_none() {
-            let text = message.content.text();
+            let text = content.text();
             if INTERRUPTED.contains(&text.as_str()) || text.starts_with("<local-command-std") {
                 return;
             }
         }
-        self.said(line, message.content, changes);
+        self.said(line, content, changes);
     }
 
     /// Texts that waited together are kept as one, as the ones of the user are.
     fn told(&mut self, line: &Line, text: &str, changes: &mut Vec<Change>) {
+        // It tells Claude so as well.
+        if text.starts_with(HALTED) {
+            return;
+        }
         let text = text.strip_prefix(NOT_OF_USER).unwrap_or(text);
         let texts = find(text, line.merged.len() + 1, &self.waited);
         let ids = line.merged.iter().chain(&line.uuid);
@@ -797,7 +948,7 @@ impl Conversation {
             self.add(line.uuid.clone(), None, What::Said { parts }, changes);
             return;
         }
-        let before = std::mem::take(&mut self.said);
+        let before = mem::take(&mut self.said);
         let texts = if line.merged.is_empty() {
             None
         } else {
@@ -857,9 +1008,14 @@ impl Conversation {
         }
     }
 
-    fn assistant(&mut self, line: Line, message: Message, changes: &mut Vec<Change>) {
+    fn assistant(
+        &mut self,
+        line: Line,
+        message: &Message,
+        changes: &mut Vec<Change>,
+    ) -> serde_json::Result<()> {
         if message.model.as_deref() == Some("<synthetic>") {
-            let text = message.content.text();
+            let text = message.content()?.text();
             if line.is_api_error_message {
                 self.give_up_writing(changes);
                 let why = line.error_params.and_then(|params| params.compaction_error);
@@ -877,15 +1033,21 @@ impl Conversation {
                 }
             }
             // Any other is there for Claude alone.
-            return;
+            return Ok(());
         }
-        let Content::Blocks(blocks) = message.content else {
-            return;
-        };
-        for block in blocks {
+        let parts = message.parts()?;
+        let count = parts.len();
+        for (at, part) in parts.into_iter().enumerate() {
+            let id = line.uuid.as_ref().map(|id| part_id(id, at, count));
             let at = line.timestamp.clone();
-            match block.r#type.as_str() {
-                "text" => {
+            let kind = serde_json::from_str(part.get()).map(|kind: Kind| kind.r#type);
+            let kind = kind.unwrap_or_default();
+            if hako_runner::is_known(&kind) && !["text", "tool_use"].contains(&kind.as_str()) {
+                continue;
+            }
+            let block: Option<Block> = serde_json::from_str(part.get()).ok();
+            match (kind.as_str(), block) {
+                ("text", Some(block)) if block.text.is_some() => {
                     self.give_up_writing(changes);
                     let text = block.text.unwrap_or_default().0;
                     // Claude Code keeps it, and does not say it.
@@ -896,9 +1058,10 @@ impl Conversation {
                         text,
                         cut: line.aborted,
                     };
-                    self.add(line.uuid.clone(), at, what, changes);
+                    self.note(&line, id.as_ref());
+                    self.add(id, at, what, changes);
                 }
-                "tool_use" => {
+                ("tool_use", Some(block)) if block.id.is_some() => {
                     self.give_up_writing(changes);
                     let name = block.name.as_deref().unwrap_or_default();
                     if let (Some(call), Some(id)) = (tool::of_hako(name, &block), &block.id) {
@@ -921,14 +1084,68 @@ impl Conversation {
                             end: None,
                         },
                     };
-                    if let (Some(line), Some(id)) = (&line.uuid, &block.id) {
-                        self.steps.insert(line.clone(), id.clone());
-                    }
+                    self.note(&line, block.id.as_ref());
                     self.add(block.id, at, what, changes);
                 }
-                _ => {}
+                _ => {
+                    self.note(&line, id.as_ref());
+                    self.unknown(id, at, &part, changes);
+                }
             }
         }
+        Ok(())
+    }
+
+    /// The item with this ID is of the line.
+    fn note(&mut self, line: &Line, id: Option<&String>) {
+        if let (Some(line), Some(id)) = (&line.uuid, id)
+            && line != id
+        {
+            self.of_line
+                .entry(line.clone())
+                .or_default()
+                .push(id.clone());
+        }
+    }
+
+    /// Claude said something, and no more than that is known.
+    fn unreadable(&mut self, line: Unreadable, changes: &mut Vec<Change>) {
+        if let Some(message) = line.message
+            && !line.sidechain
+            && line.parent_tool_use_id.is_none()
+        {
+            self.unknown(line.uuid, line.timestamp, &message, changes);
+        }
+    }
+
+    fn unknown(
+        &mut self,
+        id: Option<String>,
+        at: Option<String>,
+        raw: &RawValue,
+        changes: &mut Vec<Change>,
+    ) {
+        self.give_up_writing(changes);
+        let Some(id) = id.filter(|id| !self.ids.contains(id)) else {
+            return;
+        };
+        let text = unknown::shown(raw);
+        // Claude Code asks for an answer once more when there was nothing else in it, and
+        // what comes then is mostly the same again.
+        if let Some(Item {
+            id: last,
+            what: What::Unknown,
+            ..
+        }) = self.items.last()
+            && !self.asked
+            && let Some(Output::Text(before)) = self.outputs.get_mut(last)
+        {
+            *before = unknown::joined(before, &text);
+            self.ids.insert(id);
+            return;
+        }
+        self.outputs.insert(id.clone(), Output::Text(text));
+        self.add(Some(id), at, What::Unknown, changes);
     }
 
     /// Takes in a piece of the answer that is on its way.
@@ -1035,13 +1252,15 @@ impl Conversation {
         }
     }
 
-    /// Takes out the item of the line with this ID.
+    /// Takes out the items of the line with this ID.
     fn remove(&mut self, line: &str, changes: &mut Vec<Change>) {
-        let id = self.steps.remove(line).unwrap_or_else(|| line.into());
-        if let Some(at) = self.position(&id) {
-            self.items.remove(at);
-            self.outputs.remove(&id);
-            changes.push(Change::Remove(id));
+        let ids = self.of_line.remove(line);
+        for id in ids.unwrap_or_else(|| vec![line.into()]) {
+            if let Some(at) = self.position(&id) {
+                self.items.remove(at);
+                self.outputs.remove(&id);
+                changes.push(Change::Remove(id));
+            }
         }
     }
 
@@ -1164,6 +1383,9 @@ impl Conversation {
             self.signed_in(&item.what, changes);
         }
         if item.what.is_words() {
+            if mem::take(&mut self.asked) {
+                self.before = self.words;
+            }
             self.words += 1;
         }
         let position = before.as_deref().and_then(|id| self.position(id));
@@ -1212,6 +1434,16 @@ impl Conversation {
     }
 }
 
+/// The ID of a part of an answer, of which the line with the ID `line` has `count`. Claude
+/// Code keeps an answer in one line when it did not come in pieces, but says each part in a
+/// line of its own, with this ID.
+fn part_id(line: &str, at: usize, count: usize) -> String {
+    match line.get(..24) {
+        Some(start) if count > 1 => format!("{start}{at:012x}"),
+        _ => line.into(),
+    }
+}
+
 /// Whether Hako said it: for a Bot to its worker, or to a Bot of its workers. Nothing else
 /// that no person says has this origin.
 fn is_of_no_person(origin: Option<&Origin>) -> bool {
@@ -1240,6 +1472,9 @@ const INTERRUPTED: [&str; 2] = [
     "[Request interrupted by user]",
     "[Request interrupted by user for tool use]",
 ];
+
+/// What is before the reason when a hook has Claude not answer to what was said.
+const HALTED: &str = "Operation stopped by hook: ";
 
 /// What Claude Code puts before what no person said, in what it keeps.
 const NOT_OF_USER: &str = "[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]\n";
@@ -1273,7 +1508,7 @@ fn apart(content: &Content, count: usize, waited: &[String]) -> Option<Vec<Apart
             if last.text.ends_with('\n') {
                 last.text.pop();
             }
-            all.push(std::mem::take(&mut last));
+            all.push(mem::take(&mut last));
         }
         if is_image {
             last.images += 1;
@@ -1346,7 +1581,8 @@ fn images(parts: &[Part]) -> Vec<Image> {
 pub fn image_in(line: &[u8], before: usize) -> Option<String> {
     let line: Line = serde_json::from_slice(line).ok()?;
     let prompt = line.attachment.and_then(|said| said.prompt);
-    let content = line.message.map(|message| message.content).or(prompt)?;
+    let said = line.message.and_then(|message| message.content().ok());
+    let content = said.or(prompt)?;
     content.images().nth(before)
 }
 
@@ -1359,6 +1595,8 @@ fn between<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     mod bots;
+    mod hooks;
+    mod unknown;
     mod workers;
 
     use super::super::asked::Became;
@@ -1510,6 +1748,7 @@ mod tests {
                 What::Printed { text } => {
                     format!("printed {}", text.lines().next().unwrap_or_default())
                 }
+                What::Unknown => "?".into(),
                 What::Compacted { took } => format!("compacted {took:?}"),
                 What::Cleared => "---".into(),
                 What::Trouble(trouble) => {

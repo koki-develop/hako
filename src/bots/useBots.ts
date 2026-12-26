@@ -38,6 +38,7 @@ import type { Asked } from "./choosing";
 import type { Filled } from "./filling";
 import { type Draft, withoutLoading } from "./parts";
 import { type Talk, told, withEarlier } from "./talk";
+import { useLively } from "./useLively";
 
 // How long what Claude writes is gathered before it is drawn, in milliseconds: about as
 // long as a picture on the screen. It comes in many small pieces.
@@ -81,6 +82,7 @@ type Asks = { mark: number } | ({ bot: string } & Setup) | null;
 // The Bots as Rust tells of them, and what the user does with them.
 export function useBots() {
   const [now, setNow] = useState(NOTHING);
+  const lively = useLively(now.rows);
 
   // What the user asked for in the place of the conversation: to make a Bot, which gets the
   // mark when they choose no other, or to see what one is.
@@ -116,6 +118,7 @@ export function useBots() {
     tasks.current.set(id, task);
     setAsks((asks) => withSetup(asks, id, () => ({ task })));
   });
+  const answered = useEffectEvent((id: string) => lively.answered(id));
   const goTo = useEffectEvent((id: string) => {
     setNow((now) => ({ ...now, came: now.came + 1 }));
     void open(id);
@@ -140,6 +143,10 @@ export function useBots() {
         if (news.type === "goTo") {
           if (begun) goTo(news.bot);
           else goesTo = news.bot;
+          return;
+        }
+        if (news.type === "answered") {
+          if (begun) answered(news.bot);
           return;
         }
         if (news.type === "task") {
@@ -302,6 +309,7 @@ export function useBots() {
 
   return {
     ...now,
+    lively,
     nextMark,
     making,
     setup,

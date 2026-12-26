@@ -106,6 +106,7 @@ function tellOfTalk(bot: string) {
       compacting: null,
       state: { type: "idle" },
       queue: [],
+      held: null,
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
       asking: [],
       known: [],
