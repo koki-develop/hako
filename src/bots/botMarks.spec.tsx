@@ -2,7 +2,10 @@ import { render } from "@testing-library/react";
 import { expect, test } from "vitest";
 
 import icon from "../../public/bots.svg?raw";
+import { BOT_MARKS } from "./botMarks";
 import { BotMark } from "./marks";
+
+import css from "./marks.css?raw";
 
 const drawn = (mark: number, small = false) =>
   render(<BotMark mark={mark} small={small} />).container.querySelector("svg")!;
@@ -56,12 +59,41 @@ test("has other colours in the dark in three of them", () => {
 // The launcher shows the Bots with it, and nobody is to wonder who that is. The icon of their
 // app is the same too, in src-tauri/icons/HakoBots.icon, which no test compares.
 test("draws the first one as the icon of the Bots in the launcher", () => {
+  // In the window its shapes are in groups, by what moves, and one more hides who goes down.
   const shapes = (svg: Element) =>
-    [...svg.children].map((shape) => [
-      shape.tagName,
-      Object.fromEntries([...shape.attributes].map(({ name, value }) => [name, value])),
-    ]);
+    [...svg.querySelectorAll(":not(g, .front)")]
+      .map((shape) => {
+        const has = [...shape.attributes].map(({ name, value }) => `${name}=${value}`);
+        return [shape.tagName, ...has.sort()].join(" ");
+      })
+      .sort();
   const { documentElement } = new DOMParser().parseFromString(icon, "image/svg+xml");
   expect(documentElement.getAttribute("viewBox")).toBe(drawn(0).getAttribute("viewBox"));
   expect(shapes(documentElement)).toEqual(shapes(drawn(0)));
 });
+
+test.each(BOT_MARKS.map(({ kind }, mark) => [kind, mark] as const))(
+  "moves parts that the %s has, from where they are and back",
+  (kind, mark) => {
+    const svg = drawn(mark);
+    expect(svg.dataset.kind).toBe(kind);
+    const own = css.split(`[data-kind="${kind}"][data-play] {`)[1].split("\n  }")[0];
+    const moves = [...own.matchAll(/& (\.[a-z]+) \{\s+animation-name: ([a-z-]+);/g)];
+    expect(moves.length).toBeGreaterThan(1);
+    for (const [, part, name] of moves) {
+      expect(svg.querySelector(part), part).not.toBeNull();
+      const frames = css.split(`@keyframes ${name} {`)[1].split("\n  }")[0];
+      const at = (when: string) =>
+        [...frames.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+          .filter(([, times]) => times.split(",").some((time) => time.trim() === when))
+          .map(([, , is]) => is.replace(/\s*animation-timing-function: [^;]+;/, "").trim());
+      expect(at("0%"), name).toHaveLength(1);
+      expect(at("100%"), name).toEqual(at("0%"));
+    }
+    // Where the eyes look, and what shuts them, is there for each.
+    expect(css).toMatch(
+      new RegExp(`\\[data-kind="${kind}"\\] \\{\\s+--eyes: .+\\s+--a: .+\\s+--b: `),
+    );
+    expect(svg.querySelectorAll(".blink").length).toBeGreaterThan(0);
+  },
+);

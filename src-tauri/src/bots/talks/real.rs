@@ -331,7 +331,7 @@ impl Hako {
             Told::Changed(changes) => changes.into_iter().for_each(|change| self.take(change)),
             Told::Queue(queue) => self.queue = queue,
             Told::Runs(runs) => self.runs = runs,
-            Told::Commands | Told::GoTo | Told::Task(_) => {}
+            Told::Answered | Told::Commands | Told::GoTo | Told::Task(_) => {}
             Told::Returned(back) => self.returned.push(said::text(&back.parts)),
         }
     }

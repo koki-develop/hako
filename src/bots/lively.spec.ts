@@ -1,0 +1,312 @@
+import { beforeEach, expect, test, vi } from "vitest";
+
+import { makeLively } from "./lively";
+
+const SECOND = 1000;
+// How long a box moves here.
+const MOVES = 1500;
+
+type Did = { at: number; id: string; what: "blinks" | "looks" | "looksAhead" | "moves" | "stops" };
+let did: Did[];
+let begunAt: number;
+let cancelled: number;
+let lively: ReturnType<typeof makeLively>;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  did = [];
+  cancelled = 0;
+  begunAt = performance.now();
+  // The same numbers each time, spread as those of the browser are.
+  let seed = 7;
+  vi.spyOn(Math, "random").mockImplementation(() => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  });
+  lively = makeLively();
+  return () => {
+    lively.stop();
+    vi.useRealTimers();
+  };
+});
+
+const seconds = () => (performance.now() - begunAt) / SECOND;
+
+/** A mark that writes down what it is told to do, as jsdom moves nothing. */
+function mark(id: string) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const eyes = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  eyes.classList.add("blink");
+  svg.append(eyes);
+  const write = (what: Did["what"]) => did.push({ at: seconds(), id, what });
+  eyes.animate = ((_: unknown, options: number | { delay: number }) => {
+    if (typeof options === "number") write("blinks");
+    return {};
+  }) as unknown as Element["animate"];
+  const dataset = new Proxy(svg.dataset, {
+    set(all, name: string, value: string) {
+      all[name] = value;
+      write(name === "play" ? "moves" : "looks");
+      return true;
+    },
+    deleteProperty(all, name: string) {
+      if (name in all) write(name === "play" ? "stops" : "looksAhead");
+      return delete all[name];
+    },
+  });
+  Object.defineProperty(svg, "dataset", { value: dataset });
+  svg.getAnimations = () => {
+    const finished = new Promise((resolve) => setTimeout(resolve, MOVES));
+    return [{ finished, cancel: () => cancelled++ }] as unknown as Animation[];
+  };
+  return svg;
+}
+
+const row = (id: string, more = {}) => ({ id, mark: 0, unread: false, atWork: false, ...more });
+
+/** Bots with these IDs are in the list. */
+function list(...ids: string[]) {
+  const leave = ids.map((id) => lively.draws(id, mark(id)));
+  lively.follow(ids.map((id) => row(id)));
+  return leave;
+}
+
+const passes = (time: number) => vi.advanceTimersByTimeAsync(time * SECOND);
+const those = (what: Did["what"], id?: string) =>
+  did.filter((is) => is.what === what && (id === undefined || is.id === id));
+const moves = () => those("moves").map(({ id }) => id);
+
+function answers(...ids: string[]) {
+  const shown = [...new Set([...ids, "a", "b", "c"])];
+  lively.follow(shown.map((id) => row(id, { unread: ids.includes(id) })));
+  for (const id of ids) lively.answered(id);
+}
+
+test("has each Bot blink and look elsewhere in its own time, and no box move", async () => {
+  list("a", "b", "c");
+  lively.start();
+  await passes(3600);
+  for (const id of ["a", "b", "c"]) {
+    const blinks = those("blinks", id);
+    expect(blinks.length / 60).toBeGreaterThan(14);
+    expect(blinks.length / 60).toBeLessThan(17);
+    const gaps = blinks.slice(1).map(({ at }, before) => at - blinks[before].at);
+    // More than the average and its spread are only where two would blink at once.
+    expect(Math.max(...gaps)).toBeLessThan(8);
+    expect(Math.min(...gaps)).toBeGreaterThan(1.5);
+    expect(new Set(gaps.map((gap) => gap.toFixed(1))).size).toBeGreaterThan(20);
+    expect(those("looks", id).length / 60).toBeGreaterThan(4);
+    expect(those("looks", id).length / 60).toBeLessThan(8);
+  }
+  expect(moves()).toEqual([]);
+});
+
+test("does not have two blink at once", async () => {
+  list(...Array.from({ length: 24 }, (_, at) => `${at}`));
+  lively.start();
+  await passes(600);
+  const blinks = those("blinks");
+  const gaps = blinks.slice(1).map(({ at }, before) => at - blinks[before].at);
+  expect(Math.min(...gaps)).toBeGreaterThan(0.149);
+});
+
+test("looks ahead again after a moment", async () => {
+  list("a");
+  lively.start();
+  await passes(600);
+  const looks = did.filter(({ what }) => what.startsWith("looks"));
+  looks.forEach(({ what, at }, index) => {
+    const next = looks[index + 1];
+    if (what === "looks" && next) expect(next.at - at).toBeLessThanOrEqual(2.4 + 0.001);
+  });
+  expect(those("looksAhead").length).toBeGreaterThan(20);
+});
+
+test("moves the box once when the Bot is done with an answer", async () => {
+  list("a", "b", "c");
+  lively.start();
+  await passes(10);
+  answers("b");
+  await passes(0.39);
+  expect(moves()).toEqual([]);
+  await passes(0.02);
+  expect(moves()).toEqual(["b"]);
+  await passes(1.4);
+  expect(those("stops")).toEqual([]);
+  await passes(0.2);
+  expect(those("stops", "b")).toHaveLength(1);
+  // Its eyes were still, and go on.
+  await passes(60);
+  expect(moves()).toEqual(["b"]);
+  expect(those("blinks", "b").some(({ at }) => at > 12)).toBe(true);
+});
+
+test("has several move one after another", async () => {
+  list("a", "b", "c");
+  lively.start();
+  await passes(5);
+  answers("c", "a", "b");
+  await passes(20);
+  expect(moves()).toEqual(["c", "a", "b"]);
+  const [first, second, third] = those("moves").map(({ at }) => at);
+  // It moves, there is a pause, and the next one looks ahead first.
+  expect(second - first).toBeCloseTo(1.5 + 1 + 0.4, 1);
+  expect(third - second).toBeCloseTo(1.5 + 1 + 0.4, 1);
+});
+
+test("moves once for answers that come while the Bot moves or waits for its turn", async () => {
+  list("a", "b", "c");
+  lively.start();
+  answers("a", "b");
+  lively.answered("b");
+  await passes(1);
+  lively.answered("a");
+  await passes(20);
+  expect(moves()).toEqual(["a", "b"]);
+  lively.answered("a");
+  await passes(5);
+  expect(moves()).toEqual(["a", "b", "a"]);
+});
+
+const OVER = [
+  ["the user saw the answer", { unread: false }],
+  ["the Bot is at work again", { unread: true, atWork: true }],
+  ["the Bot has another mark", { unread: true, mark: 3 }],
+  ["the Bot is gone", null],
+] as const;
+test.each([
+  ...OVER.map(([what, is]) => [what, "while its eyes look ahead", is, ["a", "b"], 0.2] as const),
+  ...OVER.map(([what, is]) => [what, "while another moves", is, ["b", "a"], 1] as const),
+])("does not move when %s %s", async (_, _when, is, ids, after) => {
+  list("a", "b", "c");
+  lively.start();
+  answers(...ids);
+  await passes(after);
+  lively.follow([row("b", { unread: true }), row("c"), ...(is ? [row("a", is)] : [])]);
+  await passes(10);
+  expect(moves()).toEqual(["b"]);
+});
+
+test("ends what it began when the user sees the answer meanwhile", async () => {
+  list("a", "b", "c");
+  lively.start();
+  answers("a");
+  await passes(1);
+  lively.follow(["a", "b", "c"].map((id) => row(id)));
+  lively.hold();
+  await passes(0.8);
+  expect(those("stops")).toEqual([]);
+  await passes(0.2);
+  expect(those("stops")).toHaveLength(1);
+});
+
+test("goes on with the next one when the Bot that moves is gone or looks different", async () => {
+  list("a", "b", "c");
+  lively.start();
+  answers("a", "b", "c");
+  await passes(1);
+  lively.follow([row("b", { unread: true }), row("c", { unread: true })]);
+  expect(those("stops", "a")).toHaveLength(1);
+  await passes(1.5);
+  expect(moves()).toEqual(["a", "b"]);
+  lively.follow([row("b", { unread: true, mark: 4 }), row("c", { unread: true })]);
+  expect(those("stops", "b")).toHaveLength(1);
+  await passes(5);
+  expect(moves()).toEqual(["a", "b", "c"]);
+});
+
+test("keeps the turns and the beat of a Bot whose row is drawn anew", async () => {
+  const [leaveA, leaveB] = list("a", "b", "c");
+  lively.start();
+  answers("a", "b");
+  await passes(1);
+  // As when the user renames it, and as when all of the list is.
+  leaveB();
+  lively.draws("b", mark("b"));
+  await passes(6);
+  expect(moves()).toEqual(["a", "b"]);
+
+  did = [];
+  answers("a", "b");
+  lively.answered("c");
+  await passes(1);
+  expect(moves()).toEqual(["a"]);
+  // The one that moves cannot go on in another picture.
+  leaveA();
+  lively.draws("a", mark("a"));
+  await passes(1.5);
+  expect(moves()).toEqual(["a", "b"]);
+
+  const before = those("blinks", "a").length;
+  await passes(60);
+  expect(those("blinks", "a").length).toBeGreaterThan(before + 10);
+});
+
+test("only blinks while the user writes, and forgets what came meanwhile", async () => {
+  list("a", "b", "c");
+  lively.start();
+  await passes(30);
+  answers("a", "b");
+  await passes(1);
+  did = [];
+  for (let at = 0; at < 60; at++) {
+    lively.hold();
+    if (at === 30) answers("c");
+    await passes(1);
+  }
+  expect(moves()).toEqual([]);
+  expect(those("looks")).toEqual([]);
+  expect(those("blinks", "b").length).toBeGreaterThan(8);
+  await passes(2.1);
+  answers("c");
+  await passes(1);
+  expect(moves()).toEqual(["c"]);
+  await passes(60);
+  expect(those("looks").length).toBeGreaterThan(5);
+});
+
+test("is still at once when it stops, with no timer left, and begins again", async () => {
+  list("a", "b", "c");
+  lively.start();
+  await passes(10);
+  answers("a", "b");
+  await passes(1);
+  expect(moves()).toEqual(["a"]);
+  lively.stop();
+  expect(those("stops", "a")).toHaveLength(1);
+  expect(cancelled).toBe(3);
+  // The one of the picture here, which would have ended by itself.
+  await passes(MOVES / SECOND);
+  expect(vi.getTimerCount()).toBe(0);
+  did = [];
+  lively.answered("c");
+  await passes(60);
+  expect(did).toEqual([]);
+
+  lively.start();
+  await passes(60);
+  expect(moves()).toEqual([]);
+  expect(those("blinks").length).toBeGreaterThan(30);
+});
+
+test("does not move after it stopped while the eyes looked ahead first", async () => {
+  list("a", "b", "c");
+  lively.start();
+  answers("a");
+  await passes(0.1);
+  lively.stop();
+  lively.start();
+  await passes(5);
+  expect(moves()).toEqual([]);
+});
+
+test("needs no timer without a Bot, and has one that comes blink", async () => {
+  lively.start();
+  lively.follow([]);
+  expect(vi.getTimerCount()).toBe(0);
+  list("a");
+  await passes(60);
+  expect(those("blinks", "a").length).toBeGreaterThan(10);
+  lively.follow([]);
+  expect(vi.getTimerCount()).toBe(0);
+});

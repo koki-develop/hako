@@ -2,7 +2,7 @@
 
 Read this before you add or change what a window, a menu or a dialog shows. The values are in the CSS, and the words are in `AGENTS.md`.
 
-All of Hako has one look, its words and corners included, and the rules here hold for every window. What may differ is how things act, and a few points that suit only one of them: Hako itself does what someone expects of an app of the Mac, and the window of the Bots is nearly an app of its own. The two parts near the end name these.
+All of Hako has one look, its words and corners included, and the rules here hold for every window. What may differ is how things act: Hako itself does what someone expects of an app of the Mac, and the window of the Bots is nearly an app of its own.
 
 Older parts differ here and there: take a part, a size or a shade from your own window where that keeps to this file, and the rest from here. The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`) look as macOS has them: there, only what is asked and said counts.
 
@@ -59,7 +59,7 @@ Older parts differ here and there: take a part, a size or a shade from your own 
 - Say that something worked only where the result is out of sight: with a ✓ in what was pressed, or, once the window is gone, in a notice that takes neither keys nor clicks.
 - An empty list says so in one quiet line in its place, and not how to fill it.
 - Add no step to what is done often.
-- Movement is short and tells something. With Reduce Motion it is left out, and a spinner turns slowly.
+- Movement is short and tells something. With Reduce Motion it is left out, and a spinner turns slowly. Only the marks of the Bots in the list move at rest: their eyes do.
 
 ## Hako itself, without the Bots
 
