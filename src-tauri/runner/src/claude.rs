@@ -282,6 +282,9 @@ pub enum Answered {
     Done(String),
     /// Something went wrong that another answer may not run into.
     Failed(String),
+    /// The answer came to its end, and yet Claude Code finds none in it. This is what it
+    /// says of that.
+    Empty(String),
     /// Every answer runs into this for now: the plan of the user is used up,
     /// nobody is signed in, or something else is with the account.
     Refused(String),
@@ -326,6 +329,8 @@ struct Ending {
     errors: Vec<String>,
     #[serde(default)]
     terminal_reason: Option<String>,
+    #[serde(default)]
+    stop_reason: Option<String>,
     #[serde(default)]
     queued_turn_count: u64,
     #[serde(default)]
@@ -470,17 +475,26 @@ pub fn is_known(part: &str) -> bool {
     )
 }
 
-/// The words in what it wrote. None of them when it is not as expected.
+impl Part {
+    fn is_unknown(&self) -> bool {
+        !is_known(&self.r#type) || self.r#type == "text" && !self.text.is_string()
+    }
+}
+
+/// The words in what it wrote.
 fn wrote(line: &str) -> Wrote {
     let Some(Answering { message }) = read(&mend(line)) else {
-        return Wrote::default();
+        return Wrote {
+            unknown: true,
+            ..Wrote::default()
+        };
     };
     let parts = message.content.iter();
     let texts = parts.filter(|part| part.r#type == "text");
     let texts: Vec<_> = texts.filter_map(|part| part.text.as_str()).collect();
     Wrote {
         text: texts.join("\n\n"),
-        unknown: message.content.iter().any(|part| !is_known(&part.r#type)),
+        unknown: message.content.iter().any(Part::is_unknown),
         uses: message.content.iter().any(|part| part.r#type == "tool_use"),
         answer: message.id,
     }
@@ -511,6 +525,9 @@ impl Ending {
             )
         {
             Answered::Refused(text)
+        } else if self.api_error_status.is_none() && self.stop_reason.as_deref() == Some("end_turn")
+        {
+            Answered::Empty(text)
         } else {
             Answered::Failed(text)
         })

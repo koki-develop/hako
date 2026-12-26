@@ -414,7 +414,11 @@ fn hands_on_what_a_worker_wrote_before_what_hako_does_not_know() {
     };
     let text = |text: &str| format!(r#"{{"type":"text","text":"{text}"}}"#);
     let chart = r#"{"type":"chart","data":[1,2]}"#;
-    let ends = r#"result '"is_error":true,"subtype":"error_during_execution","errors":["[ede_diagnostic] result_type=assistant last_content_type=chart stop_reason=end_turn"]'"#;
+    let ends = |why: &str| {
+        format!(
+            r#"result '"is_error":true,"subtype":"error_during_execution","stop_reason":"{why}","errors":["[ede_diagnostic] stop_reason={why}"]'"#
+        )
+    };
     let api_error = r#"result '"is_error":true,"api_error_status":500,"result":"no"'"#;
     let note = "A part of its answer was in a form that Hako cannot read.";
     for (does, state, said) in [
@@ -424,14 +428,14 @@ fn hands_on_what_a_worker_wrote_before_what_hako_does_not_know() {
                 wrote("2", &text("one")),
                 wrote("2", &text("two")),
                 wrote("2", chart),
-                ends.into(),
+                ends("end_turn"),
             ],
             "done",
             format!("<note>{note}</note>\none\n\ntwo\n</worker>"),
         ),
         // It tries once more by itself.
         (
-            vec![wrote("1", chart), wrote("2", chart), ends.into()],
+            vec![wrote("1", chart), wrote("2", chart), ends("end_turn")],
             "done",
             format!("<note>{note}</note>\n\n</worker>"),
         ),
@@ -445,6 +449,21 @@ fn hands_on_what_a_worker_wrote_before_what_hako_does_not_know() {
             ],
             "done",
             format!("<note>{note}</note>\none\n</worker>"),
+        ),
+        // It has more to say, and Claude Code does not ask for that.
+        (
+            vec![wrote("1", chart), ends("pause_turn")],
+            "failed",
+            "\">\n[ede_diagnostic] stop_reason=pause_turn\n</worker>".into(),
+        ),
+        // There is nothing in it that Hako does not know.
+        (
+            vec![
+                wrote("1", r#"{"type":"thinking","thinking":"a"}"#),
+                ends("end_turn"),
+            ],
+            "failed",
+            "\">\n[ede_diagnostic] stop_reason=end_turn\n</worker>".into(),
         ),
         // It was in the middle of its work.
         (

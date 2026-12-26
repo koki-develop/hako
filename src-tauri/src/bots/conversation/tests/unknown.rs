@@ -219,33 +219,50 @@ fn calls_a_tool_of_an_mcp_server_as_its_server_does() {
 /// in a line of its own, but keeps them in one.
 #[test]
 fn shows_all_of_an_answer_that_is_kept_in_one_line() {
-    let line = |parts: &[Value]| {
+    let line = |id: &str, parts: &[Value]| {
         json!({
-            "type": "assistant", "uuid": "1", "timestamp": "2026-12-26T00:00:00Z",
+            "type": "assistant", "uuid": id, "timestamp": "2026-12-26T00:00:00Z",
             "message": {"id": "msg", "model": "claude", "content": parts},
         })
         .to_string()
     };
     let text = |text: &str| json!({"type": "text", "text": text});
-    let chart = json!({"type": "chart"});
-    let thinks = json!({"type": "thinking", "thinking": "a"});
-    for (parts, expected) in [
-        (vec![chart.clone(), text("後")], vec!["?", "後"]),
-        (
-            vec![thinks, text("前"), chart, text("後")],
-            vec!["前", "?", "後"],
-        ),
-    ] {
-        let line = line(&parts);
-        let (mut talk, page) = followed([line.as_str(), &line]);
-        assert_eq!(words(&page), expected);
-        assert_eq!(page[0].id, "1");
-        // All of it goes when Claude Code takes it back.
-        let over = json!({"type": "assistant", "uuid": "2", "supersedes": ["1"],
-            "message": {"content": [{"type": "text", "text": "次"}]}});
-        talk.take(&over.to_string());
-        assert_eq!(words(&talk.items), ["次"]);
+    let parts = [
+        json!({"type": "thinking", "thinking": "a"}),
+        text("前"),
+        json!({"type": "chart"}),
+        json!({"type": "tool_use", "id": "t1", "name": "a", "input": {}}),
+        text("後"),
+        json!({"type": "tool_use", "id": "t2", "name": "b", "input": {}}),
+    ];
+    // As the real ones are.
+    let kept = "9e295581-7f70-43c7-b062-08843f749106";
+    let said: Vec<_> = parts
+        .iter()
+        .enumerate()
+        .map(|(at, part)| {
+            line(
+                &format!("9e295581-7f70-43c7-b062-{at:012x}"),
+                std::slice::from_ref(part),
+            )
+        })
+        .collect();
+    let kept_line = line(kept, &parts);
+    let (mut talk, page) = followed([kept_line.as_str()]);
+    let step = |name: &str| format!("Other {{ name: {name:?} }} None");
+    assert_eq!(words(&page), ["前", "?", &step("a"), "後", &step("b")]);
+
+    // They come again when the conversation is opened in the middle of it.
+    for line in &said {
+        assert_eq!(talk.take(line), []);
     }
+    assert_eq!(talk.items, followed(said.iter().map(String::as_str)).1);
+
+    // All of it goes when Claude Code takes it back.
+    let next = json!({"type": "assistant", "uuid": "2", "supersedes": [kept],
+        "message": {"content": [text("次")]}});
+    talk.take(&next.to_string());
+    assert_eq!(words(&talk.items), ["次"]);
 }
 
 /// Also one that nobody asked for, as when a command is done that was left running.

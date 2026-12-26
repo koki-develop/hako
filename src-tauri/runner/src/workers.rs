@@ -929,12 +929,12 @@ impl Team {
             News::Says(Says::Answered(answered)) => {
                 let wrote = mem::take(&mut hand.wrote);
                 hand.answers.push(match answered {
-                    // Claude Code takes an answer that ends so for an error, or has nothing
-                    // to say of what was written before that.
-                    Answered::Failed(_) | Answered::Done(_) if wrote.unknown && !wrote.uses => {
+                    // Claude Code does not have all of what was written then.
+                    Answered::Empty(_) | Answered::Done(_) if wrote.unknown && !wrote.uses => {
                         hand.unknown = true;
                         Answered::Done(wrote.text)
                     }
+                    Answered::Empty(why) => Answered::Failed(why),
                     answered => answered,
                 });
             }
@@ -1222,6 +1222,7 @@ fn words(answers: &[Answered]) -> String {
         .filter_map(|answered| match answered {
             Answered::Done(text)
             | Answered::Failed(text)
+            | Answered::Empty(text)
             | Answered::Refused(text)
             | Answered::Not(text) => Some(text.trim()),
             Answered::Stopped => None,

@@ -216,8 +216,8 @@ pub struct Conversation {
     asked: bool,
     /// The IDs of the items.
     ids: HashSet<String>,
-    /// The ID of the item of a tool, by the one of its line.
-    steps: HashMap<String, String>,
+    /// The IDs of the items of a line, by its own, when they have others.
+    of_line: HashMap<String, Vec<String>>,
     /// What the Bot is about to have done with a worker or a Bot, by the ID of the tool.
     calls: HashMap<String, hako_runner::Tool>,
     /// What came out of each step, each summary, what was said to a worker and by it, and
@@ -888,12 +888,10 @@ impl Conversation {
             // Any other is there for Claude alone.
             return Ok(());
         }
-        // Claude Code keeps an answer in one line when it did not come in pieces.
-        let mut ids = (0..).map(|count| match (&line.uuid, count) {
-            (Some(id), 0) => Some(id.clone()),
-            (id, count) => id.as_ref().map(|id| format!("{id}/{count}")),
-        });
-        for part in message.parts()? {
+        let parts = message.parts()?;
+        let count = parts.len();
+        for (at, part) in parts.into_iter().enumerate() {
+            let id = line.uuid.as_ref().map(|id| part_id(id, at, count));
             let at = line.timestamp.clone();
             let kind = serde_json::from_str(part.get()).map(|kind: Kind| kind.r#type);
             let kind = kind.unwrap_or_default();
@@ -913,7 +911,8 @@ impl Conversation {
                         text,
                         cut: line.aborted,
                     };
-                    self.add(ids.next().flatten(), at, what, changes);
+                    self.note(&line, id.as_ref());
+                    self.add(id, at, what, changes);
                 }
                 ("tool_use", Some(block)) => {
                     self.give_up_writing(changes);
@@ -938,15 +937,28 @@ impl Conversation {
                             end: None,
                         },
                     };
-                    if let (Some(line), Some(id)) = (&line.uuid, &block.id) {
-                        self.steps.insert(line.clone(), id.clone());
-                    }
+                    self.note(&line, block.id.as_ref());
                     self.add(block.id, at, what, changes);
                 }
-                _ => self.unknown(ids.next().flatten(), at, &part, changes),
+                _ => {
+                    self.note(&line, id.as_ref());
+                    self.unknown(id, at, &part, changes);
+                }
             }
         }
         Ok(())
+    }
+
+    /// The item with this ID is of the line.
+    fn note(&mut self, line: &Line, id: Option<&String>) {
+        if let (Some(line), Some(id)) = (&line.uuid, id)
+            && line != id
+        {
+            self.of_line
+                .entry(line.clone())
+                .or_default()
+                .push(id.clone());
+        }
     }
 
     /// Claude said something, and no more than that is known.
@@ -1093,17 +1105,15 @@ impl Conversation {
         }
     }
 
-    /// Takes out the item of the line with this ID.
+    /// Takes out the items of the line with this ID.
     fn remove(&mut self, line: &str, changes: &mut Vec<Change>) {
-        let id = self.steps.remove(line).unwrap_or_else(|| line.into());
-        let is_of = |item: &Item| {
-            let rest = item.id.strip_prefix(&id);
-            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-        };
-        while let Some(at) = self.items.iter().rposition(is_of) {
-            let id = self.items.remove(at).id;
-            self.outputs.remove(&id);
-            changes.push(Change::Remove(id));
+        let ids = self.of_line.remove(line);
+        for id in ids.unwrap_or_else(|| vec![line.into()]) {
+            if let Some(at) = self.position(&id) {
+                self.items.remove(at);
+                self.outputs.remove(&id);
+                changes.push(Change::Remove(id));
+            }
         }
     }
 
@@ -1274,6 +1284,16 @@ impl Conversation {
     /// Where the item with this ID is. The ones asked for are near the end.
     fn position(&self, id: &str) -> Option<usize> {
         self.items.iter().rposition(|item| item.id == id)
+    }
+}
+
+/// The ID of a part of an answer, of which the line with the ID `line` has `count`. Claude
+/// Code keeps an answer in one line when it did not come in pieces, but says each part in a
+/// line of its own, with this ID.
+fn part_id(line: &str, at: usize, count: usize) -> String {
+    match line.get(..24) {
+        Some(start) if count > 1 => format!("{start}{at:012x}"),
+        _ => line.into(),
     }
 }
 
