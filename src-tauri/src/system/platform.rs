@@ -13,7 +13,7 @@ mod imp {
     };
     use objc2_foundation::{NSArray, NSProcessInfo, NSString, NSURL};
 
-    use crate::system::Version;
+    use crate::system::{Version, escaped};
 
     /// The version of macOS Hako runs on.
     pub fn version() -> Version {
@@ -30,7 +30,7 @@ mod imp {
         reason = "the address is of a page or of a place in System Settings, and not of an app"
     )]
     pub fn open_address(address: &str) -> Result<(), String> {
-        let url = NSURL::URLWithString(&NSString::from_str(address))
+        let url = NSURL::URLWithString(&NSString::from_str(&escaped(address)))
             .ok_or_else(|| format!("{address} is not an address"))?;
         if NSWorkspace::sharedWorkspace().openURL(&url) {
             Ok(())
@@ -158,24 +158,21 @@ pub use imp::open_file;
 pub use imp::{Described, described, frame, listed, number};
 pub use imp::{open_address, show_in_finder, version};
 
-#[cfg(all(test, target_os = "macos", feature = "bots"))]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use objc2_foundation::{NSString, NSURL};
 
-    // The user is shown the address of a page before it is opened.
+    use crate::system::escaped;
+
     #[test]
-    fn opens_the_address_it_was_given() {
+    fn macos_leaves_an_address_as_it_was_escaped() {
         for address in [
-            "https://a.com/b?to=https%3A%2F%2Fc.com&d=%E3%81%82",
-            "https://a.com/b?scope=c|d&to=https%3A%2F%2Fc.com&e[]=%5B",
+            "https://a.com/b?scope=c|d&to=https%3A%2F%2Fc.com&e[]=%5B#f#g",
+            "http://[::1]:80/%zz/あ b?\"<>\\^`{|}'",
         ] {
-            let url = NSURL::URLWithString(&NSString::from_str(address)).unwrap();
-            let opened = url.absoluteString().unwrap().to_string();
-            let read = |url: &str| {
-                let url = url::Url::parse(url).unwrap();
-                url.query_pairs().into_owned().collect::<Vec<_>>()
-            };
-            assert_eq!(read(&opened), read(address), "{opened}");
+            let address = escaped(address);
+            let url = NSURL::URLWithString(&NSString::from_str(&address)).unwrap();
+            assert_eq!(url.absoluteString().unwrap().to_string(), address);
         }
     }
 }

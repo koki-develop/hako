@@ -75,10 +75,63 @@ impl Version {
     }
 }
 
+/// The address with only characters that one can have. macOS makes one of any other text by
+/// itself, and then escapes what was escaped before it as well: a `|` in an address to sign
+/// in with had its `%3A` go to the browser as `%253A`.
+#[cfg(any(test, target_os = "macos"))]
+fn escaped(address: &str) -> String {
+    use std::fmt::Write;
+
+    // Those of an IPv6 address stay.
+    let start = address.find("://").map_or(0, |at| at + 3);
+    let host = address[start..]
+        .find(['/', '?', '#'])
+        .map_or(address.len(), |at| start + at);
+    let mut escaped = String::with_capacity(address.len());
+    let mut has_fragment = false;
+    for (at, byte) in address.bytes().enumerate() {
+        let is_fine = match byte {
+            b'%' => (address.as_bytes().get(at + 1..at + 3))
+                .is_some_and(|code| code.iter().all(u8::is_ascii_hexdigit)),
+            b'#' => !std::mem::replace(&mut has_fragment, true),
+            b'[' | b']' => at < host,
+            _ => byte.is_ascii_graphic() && !br#""<>\^`{|}"#.contains(&byte),
+        };
+        if is_fine {
+            escaped.push(char::from(byte));
+        } else {
+            let _ = write!(escaped, "%{byte:02X}");
+        }
+    }
+    escaped
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn escapes_what_an_address_cannot_have_and_nothing_twice() {
+        for (address, expected) in [
+            (
+                "https://a.com/b?scope=c|d&to=https%3A%2F%2Fc.com#e",
+                "https://a.com/b?scope=c%7Cd&to=https%3A%2F%2Fc.com#e",
+            ),
+            (
+                "http://[::1]:80/a[0]?b[]=1",
+                "http://[::1]:80/a%5B0%5D?b%5B%5D=1",
+            ),
+            ("https://a.com/%zz%4#a#b", "https://a.com/%25zz%254#a%23b"),
+            ("https://a.com/あ b", "https://a.com/%E3%81%82%20b"),
+            (
+                "x-apple.systempreferences:com.apple.a?Privacy_B",
+                "x-apple.systempreferences:com.apple.a?Privacy_B",
+            ),
+        ] {
+            assert_eq!(escaped(address), expected);
+        }
+    }
 
     // A Mac with an M1 once said a fortieth of it.
     #[test]
