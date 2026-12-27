@@ -44,7 +44,7 @@ The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`)
 ## Lists and menus
 
 - What can be set is there from the start: nobody adds a row first to set it.
-- A row has what it is chosen by, and an icon only where the icons differ. In its menu, what deletes is last, below a line. What asks something before it acts ends in 「…」.
+- A row has what it is chosen by, and an icon only where the icons differ. In its menu, what deletes is last, below a line, with 「…」 when a question follows.
 - A row without a menu that can be taken away has a × at its end, not a bin. A pencil means editing in place.
 - Write nothing the next feature makes untrue, such as a count or a list of features.
 

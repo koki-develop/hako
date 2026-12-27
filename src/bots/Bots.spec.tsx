@@ -1626,6 +1626,7 @@ test("goes there with the keyboard alone, and keeps what is written when asked a
   expect(document.activeElement).toBe(nameField());
   expect(makeButton().getAttribute("aria-expanded")).toBe("false");
   fireEvent.change(nameField(), { target: { value: "調べ" } });
+  makeButton().focus();
   await asksToMake();
   expect(document.activeElement).toBe(nameField());
   expect(nameField().value).toBe("調べ");

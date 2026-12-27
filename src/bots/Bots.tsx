@@ -63,7 +63,11 @@ export function Bots() {
           box.current?.focus();
         }}
         onExpand={bots.onExpand}
-        onMake={bots.onAskMake}
+        onMake={() => {
+          bots.onAskMake();
+          // The place to make one can be there already, and the menu was opened from beside it.
+          box.current?.focus();
+        }}
         onRename={bots.onRename}
         onSetup={(id) => {
           void bots.onAskSetup(id);

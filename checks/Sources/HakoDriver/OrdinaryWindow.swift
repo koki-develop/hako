@@ -103,9 +103,9 @@ extension OrdinaryWindow {
     }
 
     /// Where the button with the name is, in points from the top left of the
-    /// screens. One that stays down (`aria-pressed`) is a checkbox to macOS.
+    /// screens.
     public static func buttonFrame(_ name: String, in hako: Hako) throws -> CGRect {
-        try frame(["AXButton", "AXCheckBox"], saying: name, in: hako)
+        try frame(["AXButton"], saying: name, in: hako)
     }
 
     /// Clicks the button with the name.
