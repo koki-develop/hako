@@ -99,9 +99,8 @@ button:disabled {
 
 /* What is paler than the text in one of these gets as dark as it. */
 #root
-  :is(.new, .close, .add, .marks > button, .choice > button):is(
+  :is(.new > button, .close, .add, .marks > button, .choice > button):is(
     :hover,
-    [aria-pressed="true"],
     [aria-expanded="true"]
   ),
 #root :is(.fold button, .queue li button, button.line, .worker-of button):hover {
@@ -150,7 +149,7 @@ pre {
   .bot:is([aria-current="true"], [data-current="true"]),
   .worker[aria-current="true"],
   .option:is([aria-checked="true"], [data-checked="true"]),
-  .new[aria-pressed="true"],
+  .new > button[aria-expanded="true"],
   .marks > button[aria-expanded="true"],
   .choice > button[aria-expanded="true"]
 ) {
@@ -189,6 +188,10 @@ aside {
   position: absolute;
   top: 12px;
   right: 16px;
+}
+
+.new > button,
+.close {
   display: grid;
   place-items: center;
   width: var(--control-icon);
@@ -201,6 +204,14 @@ aside {
 .close svg {
   width: 16px;
   height: 16px;
+}
+
+/* Below its button, and ends where that does, so that it stays over the Bots. */
+.new > .menu {
+  top: calc(100% + 6px);
+  right: 0;
+  bottom: auto;
+  left: auto;
 }
 
 .bot {

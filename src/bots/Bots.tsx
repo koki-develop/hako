@@ -57,7 +57,6 @@ export function Bots() {
         rows={rows}
         lively={bots.lively}
         open={setup ? setup.row.id : boxed}
-        making={making}
         onOpen={(id) => {
           void bots.onOpen(id);
           // Who is open already has the same box, which the press took the keyboard from.

@@ -3,9 +3,9 @@ import { type MouseEvent, useCallback, useEffect, useEffectEvent, useRef, useSta
 import { isComposing } from "../keys";
 import { Question } from "../Question";
 import { botOf, type Row } from "./backend";
-import { keepKeyboard } from "./keyboard";
 import type { Lively } from "./lively";
-import { BotMark, PlusMark, Spinner } from "./marks";
+import { MakeMenu } from "./MakeMenu";
+import { BotMark, Spinner } from "./marks";
 import { Menu } from "./Menu";
 import { NameField } from "./NameField";
 import { Fold, Runs, Workers } from "./Workers";
@@ -18,8 +18,6 @@ type SidebarProps = {
   lively: Lively;
   // The ID of a Bot or of a worker.
   open: string | null;
-  // Whether the user makes a Bot just now.
-  making: boolean;
   onOpen: (id: string) => void;
   onExpand: (id: string, expanded: boolean) => void;
   onMake: () => void;
@@ -31,7 +29,7 @@ type SidebarProps = {
 };
 
 export function Sidebar(props: SidebarProps) {
-  const { rows, lively, open, making, onOpen, onExpand, onMake } = props;
+  const { rows, lively, open, onOpen, onExpand, onMake } = props;
   const { onRename, onSetup, onDelete, onLeave } = props;
   const [menu, setMenu] = useState<{
     id: string;
@@ -54,16 +52,7 @@ export function Sidebar(props: SidebarProps) {
 
   return (
     <aside data-tauri-drag-region>
-      <button
-        type="button"
-        className="new"
-        aria-label="Bot を作成"
-        aria-pressed={making}
-        onMouseDown={keepKeyboard}
-        onClick={onMake}
-      >
-        <PlusMark />
-      </button>
+      <MakeMenu onMake={onMake} onLeave={onLeave} />
       <ul className="bots" aria-label="Bot">
         {rows.map((row) => (
           <li key={row.id}>

@@ -525,8 +525,7 @@ test("a press on empty space leaves the keyboard where the user writes", async (
     expect(fireEvent.mouseDown(document.querySelector(place)!)).toBe(true);
   }
 
-  fireEvent.click(screen.getByRole("button", { name: "Bot を作成" }));
-  await settle();
+  await asksToMake();
   expect(fireEvent.mouseDown(screen.getByRole("main"))).toBe(false);
   expect(fireEvent.mouseDown(nameField())).toBe(true);
 });
@@ -1586,10 +1585,51 @@ function question(question: string) {
 }
 
 const nameField = () => screen.getByRole<HTMLInputElement>("textbox", { name: "名前" });
+const makeButton = () => screen.getByRole("button", { name: "作成" });
 async function asksToMake() {
-  fireEvent.click(screen.getByRole("button", { name: "Bot を作成", pressed: false }));
+  fireEvent.click(makeButton(), { detail: 1 });
+  fireEvent.click(screen.getByRole("menuitem", { name: "Bot を作成…" }));
   await settle();
 }
+
+test("says what is made before it goes there, and closes without it", async () => {
+  await start();
+  const isOpen = () => makeButton().getAttribute("aria-expanded") === "true";
+  const closes = [
+    () => fireEvent.click(makeButton(), { detail: 1 }),
+    () => fireEvent.keyDown(document.activeElement!, { key: "Escape" }),
+    () => fireEvent.mouseDown(document.body),
+  ];
+  for (const close of closes) {
+    fireEvent.click(makeButton(), { detail: 1 });
+    await settle();
+    expect(isOpen()).toBe(true);
+    expect(screen.getByRole("menu", { name: "作成" }).textContent).toBe("Bot を作成…");
+    expect(screen.queryByRole("textbox", { name: "名前" })).toBeNull();
+    close();
+    await settle();
+    expect(isOpen()).toBe(false);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(box());
+  }
+  // The press outside ends in a click, which is not for what is there.
+  fireEvent.click(document.body);
+});
+
+test("goes there with the keyboard alone, and keeps what is written when asked again", async () => {
+  await start();
+  makeButton().focus();
+  // As Return on the button does.
+  fireEvent.click(makeButton(), { detail: 0 });
+  fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+  await settle();
+  expect(document.activeElement).toBe(nameField());
+  expect(makeButton().getAttribute("aria-expanded")).toBe("false");
+  fireEvent.change(nameField(), { target: { value: "調べ" } });
+  await asksToMake();
+  expect(document.activeElement).toBe(nameField());
+  expect(nameField().value).toBe("調べ");
+});
 
 test("makes a Bot, and goes to it", async () => {
   await start();
