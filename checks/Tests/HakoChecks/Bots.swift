@@ -335,15 +335,6 @@ private func talksToWorker(_ hako: Hako) async throws {
 private func makesAnother(_ hako: Hako) async throws {
     try await click(try BotsWindow.buttonFrame(starting: "作成", in: hako))
     try await waitFocused("Bot を作成…", hako)
-    try await Task.sleep(for: .seconds(1))
-    let shot = FileManager.default.temporaryDirectory.appending(path: "shot.png")
-    let window = BotsWindow.windows(of: hako)[0]
-    let shooter = Process()
-    shooter.executableURL = URL(filePath: "/usr/sbin/screencapture")
-    shooter.arguments = ["-x", "-o", "-l", "\(window.id)", shot.path]
-    try shooter.run()
-    shooter.waitUntilExit()
-    print("SHOT " + (try Data(contentsOf: shot)).base64EncodedString() + " END")
     // The first key lights the row that has the keyboard.
     try await Keyboard.press(.down)
     try await Keyboard.press(.enter)
