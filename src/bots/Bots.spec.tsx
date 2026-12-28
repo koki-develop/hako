@@ -337,6 +337,70 @@ test("goes to the Bot of a notice, and to the end of what it said", async () => 
   expect(view.scrollTop).toBe(900);
 });
 
+// The way back to the end, which stays in the page as it fades.
+const toEnd = () => document.querySelector<HTMLButtonElement>(".to-end")!;
+const offersEnd = () => toEnd().dataset.below !== undefined;
+
+// Has the conversation be higher than the window, which jsdom has no way to tell.
+async function goUp() {
+  const view = document.querySelector(".conversation")!;
+  Object.defineProperties(view, {
+    scrollHeight: { value: 1000, configurable: true },
+    clientHeight: { value: 400, configurable: true },
+  });
+  view.scrollTop = 600;
+  fireEvent.scroll(view);
+  view.scrollTop = 100;
+  fireEvent.scroll(view);
+  await settle();
+  return view;
+}
+
+test("a button goes back to the end, and leaves the keyboard in the box", async () => {
+  kept.a = [answer("0", "前の返答")];
+  await start();
+  await write("書きかけ");
+  box().focus();
+  expect(offersEnd()).toBe(false);
+  const view = await goUp();
+  expect(offersEnd()).toBe(true);
+  expect(toEnd().getAttribute("aria-label")).toBe("一番下に移動");
+  await changes({ type: "add", value: { item: answer("1", "はい"), before: null } });
+  expect(toEnd().getAttribute("aria-label")).toBe("一番下に移動、未読あり");
+  // As the pointer is over it, and for Tab.
+  fireEvent.wheel(toEnd(), { deltaY: 50 });
+  expect(view.scrollTop).toBe(150);
+  const { DOCUMENT_POSITION_FOLLOWING } = Node;
+  expect(view.compareDocumentPosition(toEnd())).toBe(DOCUMENT_POSITION_FOLLOWING);
+  expect(toEnd().compareDocumentPosition(box())).toBe(DOCUMENT_POSITION_FOLLOWING);
+  // A press that is not prevented would take the keyboard.
+  expect(fireEvent.mouseDown(toEnd())).toBe(false);
+  fireEvent.click(toEnd());
+  await settle();
+  expect(view.scrollTop).toBeGreaterThan(100);
+  expect(offersEnd()).toBe(false);
+  expect(document.activeElement).toBe(box());
+  expect(box().textContent).toBe("書きかけ");
+});
+
+test("the button to the end gives the keyboard to the box as it goes", async () => {
+  await start();
+  await goUp();
+  toEnd().focus();
+  fireEvent.click(toEnd());
+  await settle();
+  expect(document.activeElement).toBe(box());
+});
+
+test("the button to the end is of the conversation that shows", async () => {
+  await start();
+  await goUp();
+  expect(offersEnd()).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "ghasec" }));
+  await settle();
+  expect(offersEnd()).toBe(false);
+});
+
 test("a notice closes what was open in the list, and the place to make a Bot", async () => {
   await start();
   const goTo = async (bot: string) => {
@@ -2919,6 +2983,13 @@ test("a worker that its Bot is done with can only be read", async () => {
   fireEvent.keyDown(written, { key: "Backspace" });
   await settle();
   expect(writesToWorker()).toBeNull();
+
+  // With no box, the button to the end gives the keyboard to the conversation.
+  const view = await goUp();
+  toEnd().focus();
+  fireEvent.click(toEnd());
+  await settle();
+  expect(document.activeElement).toBe(view);
 
   states["a/w1"] = { type: "stopped" };
   fireEvent.click(screen.getByRole("button", { current: true }));

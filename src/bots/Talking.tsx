@@ -1,14 +1,16 @@
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { type Part, pastedFiles, type Returned } from "./backend";
 import { type Box, Composer } from "./Composer";
-import { Conversation } from "./Conversation";
+import { Conversation, type End } from "./Conversation";
 import { enter } from "./frames";
 import type { Draft } from "./parts";
 import { Perched } from "./Perched";
 import type { Talk } from "./talk";
+import { ToEnd } from "./ToEnd";
 import type { useAttaching } from "./useAttaching";
 import type { BotsNow, useBots } from "./useBots";
+import type { Below } from "./useFollowing";
 import type { useQuestion } from "./useQuestion";
 import type { Who } from "./who";
 import { WorkerOf } from "./WorkerOf";
@@ -40,6 +42,14 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
   const [sent, setSent] = useState(0);
   const [height, setHeight] = useState(0);
   const frames = useRef<HTMLDivElement>(null);
+  const [below, setBelow] = useState<Below>(null);
+  const end = useRef<End>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  // The keyboard would be on nothing once the button faded.
+  useLayoutEffect(() => {
+    if (below !== null || document.activeElement !== button.current) return;
+    (box.current ?? end.current!).focus();
+  }, [below, box]);
 
   // Who is not there any more gets nothing, but what is written is still the user's.
   const closed = talk.state.type === "stopped";
@@ -56,6 +66,14 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
     void bots.onSay(who.id, parts, answers);
   };
 
+  const toEnd = (
+    <ToEnd
+      ref={button}
+      below={below}
+      onPress={() => end.current!.show()}
+      onScroll={(pixels) => end.current!.scrollBy(pixels)}
+    />
+  );
   return (
     <>
       {talk.title !== null && (
@@ -63,6 +81,7 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
       )}
       <Conversation
         key={who.id}
+        ref={end}
         talk={talk}
         bots={bots.rows}
         bot={who.bot}
@@ -72,6 +91,7 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
         covered={writes ? height + AROUND : BELOW}
         isAlone={!writes}
         onNearTop={() => void bots.onMore(talk)}
+        onBelow={setBelow}
         question={question}
         frames={frames}
         onAnswer={(of, question, answer) => void bots.onAnswer(of, question, answer)}
@@ -95,13 +115,16 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
         onGoOn={() => void bots.onGoOn(who.id)}
         onBack={() => box.current?.focus()}
       />
-      {writes && (
+      {writes ? (
         <Composer
           key={`${who.id}-to`}
           ref={box}
           name={who.name}
-          perched={
-            talk.title === null && <Perched bot={who.bot} isUp={isNew} lively={bots.lively} />
+          above={
+            <>
+              {talk.title === null && <Perched bot={who.bot} isUp={isNew} lively={bots.lively} />}
+              {toEnd}
+            </>
           }
           hint={isRevised ? "修正内容を入力" : null}
           draft={drafts[who.id] ?? NOTHING}
@@ -134,6 +157,8 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
           onHeight={setHeight}
           onAbove={() => enter(frames.current?.lastElementChild)}
         />
+      ) : (
+        toEnd
       )}
     </>
   );

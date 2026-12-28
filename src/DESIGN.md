@@ -30,7 +30,7 @@ The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`)
 - Bold is 700: a heading, a name with rows of its own below it, the button that ends a group, what Return does. Options and settings are not. What is lost or allowed is never quiet.
 - Red (`--danger`) is for the name or button of what deletes or forces, before anyone presses it, for what failed or deceives, and for lines a change removed. A sentence is all red or not at all. The × of a row stays grey. The logo has a red of its own. Colour never says a thing alone.
 - At most one button of a group is filled and strong. The others are faint.
-- Only what floats in a page has a shadow: `--shadow-menu`, `--shadow-dialog`, and `--shadow-rest` for the box to write in.
+- Only what floats in a page has a shadow: `--shadow-menu`, `--shadow-dialog`, and `--shadow-rest` for what always floats on a conversation.
 - With Increase Contrast (`prefers-contrast: more`), what stands out by a faint surface or line alone gets an edge, as in `settings/style.css`.
 
 ## Pointer and keys

@@ -5,6 +5,7 @@ import {
   useEffectEvent,
   useLayoutEffect,
   useRef,
+  useState,
 } from "react";
 
 import type { Question } from "./backend";
@@ -16,11 +17,15 @@ import { useStill } from "./useStill";
 const NEAR = 4;
 // How close to the top the user gets before the page asks for what is above it.
 const ABOVE = 600;
-// How long it takes to go down by most of what an answer grew, in milliseconds. A line of it
-// is over before the next one comes.
+// How long it takes to go down by most of what an answer grew, or back to the end, in
+// milliseconds. A line of an answer is over before the next one comes.
 const GLIDES = 110;
 // How much shows above a question that is taller than the window, in pixels.
 const OVER = 64;
+
+// What there is below where the user reads, once they went up: only what they had come past, or
+// something that was said since. None while they are at the end, or not far from it.
+export type Below = "read" | "new" | null;
 
 type FollowingProps = {
   talk: Talk;
@@ -30,10 +35,25 @@ type FollowingProps = {
   // Has a frame for each thing that waits for an answer: of the Bot, and then of its workers.
   frames: RefObject<HTMLDivElement | null>;
   onNearTop: () => void;
+  // How much of the bottom the box to write in covers.
+  covered: number;
+  // What was said so far (`saidIn`).
+  said: Set<string>;
+  onBelow: (below: Below) => void;
 };
 
 // Has the conversation go down with what comes, until the user goes up in it.
-export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop }: FollowingProps) {
+export function useFollowing({
+  talk,
+  coming,
+  toEnd,
+  question,
+  frames,
+  onNearTop,
+  covered,
+  said,
+  onBelow,
+}: FollowingProps) {
   const isStill = useStill();
   const view = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
@@ -46,6 +66,11 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
   // How much of what the answer grew by it still has to go down, so that its lines glide up.
   // All else that is below moves it at once.
   const behind = useRef(0);
+  // Whether it goes back to the end by itself, as the user pressed the button for that.
+  const [returns, setReturns] = useState(false);
+  const below = useRef<Below>(null);
+  // What was said the last time it was drawn.
+  const heard = useRef(said);
 
   const own = question?.id;
   const workers = talk.asking.map(({ question }) => question.id);
@@ -86,6 +111,18 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
     seen.current.top = topOf();
   }, [restOf, topOf]);
 
+  // With half of what shows gone out of sight, the end is. A little further up, the user sees the
+  // way back. It stays until they are at the end, and does not come and go halfway. Closing what
+  // was opened can have the end in sight again, while it does not follow yet.
+  const tell = useCallback(() => {
+    const rest = restOf();
+    if (follows.current || rest <= NEAR) below.current = null;
+    else if (below.current === null && rest > (view.current!.clientHeight - covered) / 2) {
+      below.current = "read";
+    }
+    onBelow(below.current);
+  }, [restOf, covered, onBelow]);
+
   useLayoutEffect(() => {
     follows.current = true;
     behind.current = 0;
@@ -108,7 +145,7 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
     grown.current = { answer: height === 0 ? null : answer, height };
     // The first line takes the place of the one that said what the Bot does. A button to
     // answer with stays where it is, as the user may be about to press it.
-    if (answer === null || isStill || isAsked) behind.current = 0;
+    if (isStill || (!returns && (answer === null || isAsked))) behind.current = 0;
     else if (before.answer === answer) behind.current += Math.max(0, height - before.height);
   });
   const glide = useEffectEvent((passed: number) => {
@@ -116,10 +153,15 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
     // the user: WebKit can take what is new for empty at first, and goes up for that.
     if (wentUp()) follows.current = false;
     behind.current = follows.current ? behind.current * Math.exp(-passed / GLIDES) : 0;
+    if (returns && behind.current < 0.5) {
+      behind.current = 0;
+      setReturns(false);
+    }
     if (follows.current) goDown();
   });
+  const isGliding = answer !== null || returns;
   useEffect(() => {
-    if (answer === null || isStill) return;
+    if (!isGliding || isStill) return;
     let last = performance.now();
     const step = () => {
       const now = performance.now();
@@ -129,7 +171,7 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
     };
     let id = requestAnimationFrame(step);
     return () => cancelAnimationFrame(id);
-  }, [answer, isStill]);
+  }, [answer, isGliding, isStill]);
 
   // What was there stays where it is when something comes above it.
   const first = talk.items[0]?.id ?? "";
@@ -139,6 +181,12 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
     else if (first !== seen.current.first) {
       box.scrollTop += box.scrollHeight - seen.current.height;
     }
+    // What comes above was said before.
+    if (first === seen.current.first && [...said].some((one) => !heard.current.has(one))) {
+      below.current = "new";
+    }
+    heard.current = said;
+    tell();
     seen.current = { first, height: box.scrollHeight, top: topOf(), rest: restOf() };
     // Also when there is too little to scroll, as not everything is shown.
     if (box.scrollTop < ABOVE) onNearTop();
@@ -154,11 +202,12 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
       Object.assign(seen.current, { height: box.scrollHeight, rest: restOf() });
       // An answer is higher in a narrower window, too, which is not that it grew.
       grown.current.height = arriving?.current?.offsetHeight ?? 0;
+      tell();
     });
     observer.observe(box);
     observer.observe(column.current!);
     return () => observer.disconnect();
-  }, [goDown, restOf, arriving]);
+  }, [goDown, restOf, tell, arriving]);
 
   const onScroll = () => {
     const { scrollTop } = view.current!;
@@ -169,6 +218,7 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
       isOpened.current = false;
     } else if (rest <= (scrollTop > seen.current.top ? NEAR : 0)) follows.current = true;
     Object.assign(seen.current, { top: topOf(), rest });
+    tell();
     if (scrollTop < ABOVE) onNearTop();
   };
 
@@ -178,7 +228,16 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
     isOpened.current = true;
   }, []);
 
-  return { view, column, onScroll, onOpened };
+  // From far up, only the last window of it is gone through: more would be a blur.
+  const onToEnd = useCallback(() => {
+    follows.current = true;
+    behind.current = isStill ? 0 : Math.min(restOf(), view.current!.clientHeight);
+    setReturns(!isStill);
+    goDown();
+    tell();
+  }, [isStill, restOf, goDown, tell]);
+
+  return { view, column, onScroll, onOpened, onToEnd };
 }
 
 function bottomOf({ offsetTop, offsetHeight }: HTMLElement): number {

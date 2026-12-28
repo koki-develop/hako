@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 
 import type { Change, Did, Item, News, Runs } from "./backend";
-import { lastItem, type Talk, told, withEarlier } from "./talk";
+import { lastItem, saidIn, type Talk, told, withEarlier } from "./talk";
 
 const item = (id: string, text = id): Item => ({
   id,
@@ -133,6 +133,33 @@ test("puts what came earlier above, unless something else is open by then", () =
   expect(withEarlier(more, "a", "0", [])?.whole).toBe(true);
   expect(withEarlier(talk, "b", "1", [item("0")])).toBe(talk);
   expect(withEarlier(more, "a", "1", [item("0")])).toBe(more);
+});
+
+test("what was said is what the user may have to know, and not what goes on", () => {
+  const of = (what: Item["what"]): Item => ({ id: what.type, at: null, what });
+  const items = [
+    item("answer"),
+    { ...item("cut"), what: { type: "answer", text: "途中", cut: true } } as Item,
+    of({ type: "said", parts: [] }),
+    of({ type: "printed", text: "" }),
+    of({ type: "unknown" }),
+    of({ type: "cleared" }),
+    of({ type: "trouble", says: "", why: null, files: [], goesOn: null }),
+  ];
+  const asking = [{ question: { id: "w" } }] as Talk["asking"];
+  expect([...saidIn({ ...talk, items, asking }, null, "q")]).toEqual([
+    "answer",
+    "printed",
+    "unknown",
+    "trouble",
+    "asks-w",
+    "asks-q",
+  ]);
+  // One that came in sight has the name it had then.
+  expect([...saidIn({ ...talk, items: [item("1")], came: { 1: 1 } }, 2, null)]).toEqual([
+    "answer-1",
+    "answer-2",
+  ]);
 });
 
 test("only what came from a worker does not count as the last thing", () => {

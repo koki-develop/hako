@@ -2354,8 +2354,61 @@ button:not(:hover) > .tip {
   visibility: visible;
 }
 
+/* Goes back to the end of the conversation. It is round, as it floats on what is read and is no part
+   of the box below it, and goes up along with that. */
+.to-end {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  border-radius: var(--radius-pill);
+  --over: color-mix(in srgb, var(--ink) 9%, var(--box));
+  --down: color-mix(in srgb, var(--ink) 15%, var(--box));
+  background: var(--box);
+  box-shadow: var(--shadow-rest);
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+  opacity: 0;
+  transform: translateX(-50%);
+  visibility: hidden;
+  transition:
+    opacity 0.15s,
+    visibility 0.15s;
+}
+
+.to-end[data-below] {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* Where there is no box to write in, as far from the bottom as that is. */
+main > .to-end {
+  bottom: 16px;
+}
+
+.to-end svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* On its edge, which is cut out around the dot. */
+.to-end .dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  box-shadow: 0 0 0 2px var(--paper);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.to-end[data-below="new"] .dot {
+  opacity: 1;
+}
+
 /* The commands are in the same place. */
-.composer:has(.offers) .perched {
+.composer:has(.offers) :is(.perched, .to-end) {
   visibility: hidden;
   transition: none;
 }
@@ -2368,7 +2421,7 @@ button:not(:hover) > .tip {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .perched {
+  :is(.perched, .to-end, .to-end .dot) {
     transition: none;
   }
 }
