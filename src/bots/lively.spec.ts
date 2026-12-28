@@ -126,6 +126,31 @@ test("has each Bot blink and look elsewhere in its own time, and no box move", a
   expect(moves()).toEqual([]);
 });
 
+test("has the mark on the box blink along with the one in the list, and only blink", async () => {
+  list("a", "b");
+  const leave = lively.perches("a", mark("a on the box"));
+  lively.start();
+  await passes(600);
+  const when = (id: string) => pictures.filter((is) => is.id === id && !is.of.startsWith("--"));
+  expect(when("a on the box").length).toBeGreaterThan(100);
+  expect(when("a on the box").map(({ at, of }) => [at, of])).toEqual(
+    when("a").map(({ at, of }) => [at, of]),
+  );
+  expect(those("looks", "a").length).toBeGreaterThan(20);
+  expect(those("looks", "a on the box")).toEqual([]);
+
+  // It goes down in the middle of a blink.
+  const last = (id: string) => when(id).pop()!.of;
+  while (last("a") === "") await passes(0.05);
+  const far = last("a");
+  leave();
+  expect(last("a on the box")).toBe("");
+  expect(last("a")).toBe(far);
+  const before = when("a on the box").length;
+  await passes(60);
+  expect(when("a on the box")).toHaveLength(before);
+});
+
 test("does not have two blink at once, and has all of many blink as often", async () => {
   const ids = Array.from({ length: 24 }, (_, at) => `${at}`);
   list(...ids);

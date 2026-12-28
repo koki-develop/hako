@@ -5,6 +5,7 @@ import { type Box, Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { enter } from "./frames";
 import type { Draft } from "./parts";
+import { Perched } from "./Perched";
 import type { Talk } from "./talk";
 import type { useAttaching } from "./useAttaching";
 import type { BotsNow, useBots } from "./useBots";
@@ -43,6 +44,12 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
   // Who is not there any more gets nothing, but what is written is still the user's.
   const closed = talk.state.type === "stopped";
   const writes = !closed || hasDraft(bots, who.id);
+
+  // Nothing was said, and nothing shows above the box.
+  const isNew =
+    talk.items.length === 0 &&
+    talk.queue.length === 0 &&
+    ["idle", "preparing"].includes(talk.state.type);
 
   const send = (parts: Part[], answers: boolean) => {
     setSent((sent) => sent + 1);
@@ -93,6 +100,9 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
           key={`${who.id}-to`}
           ref={box}
           name={who.name}
+          perched={
+            talk.title === null && <Perched bot={who.bot} isUp={isNew} lively={bots.lively} />
+          }
           hint={isRevised ? "修正内容を入力" : null}
           draft={drafts[who.id] ?? NOTHING}
           onDraft={(draft, took) => {

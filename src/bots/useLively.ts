@@ -7,7 +7,7 @@ import { useStill } from "./useStill";
 // Alone, they write nothing.
 const MODIFIERS = ["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn"];
 
-// The marks in the list move only while the window is in front, as most of what they are
+// The marks move only while the window is in front, as most of what they are
 // for is to be seen then, and not with Reduce Motion.
 export function useLively(rows: Row[]): Lively {
   const [lively] = useState(makeLively);

@@ -60,7 +60,7 @@ The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`)
 - Say that something worked only where the result is out of sight: with a ✓ in what was pressed, or, once the window is gone, in a notice that takes neither keys nor clicks.
 - An empty list says so in one quiet line in its place, and not how to fill it.
 - Add no step to what is done often.
-- Movement is short and tells something. With Reduce Motion it is left out, and a spinner turns slowly. At rest only the eyes of the Bots in the list move.
+- Movement is short and tells something. With Reduce Motion it is left out, and a spinner turns slowly. At rest only the eyes of the Bots move.
 
 ## Hako itself, without the Bots
 

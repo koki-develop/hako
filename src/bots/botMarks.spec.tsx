@@ -94,9 +94,9 @@ test.each(BOT_MARKS.map(({ kind }, mark) => [kind, mark] as const))(
       expect(at("0%"), name).toHaveLength(1);
       expect(at("100%"), name).toEqual(at("0%"));
     }
-    // Where the eyes look, and what shuts them, is there for each.
+    // Where the eyes look, what shuts them and where it stands is there for each.
     const places = css.split(`[data-kind="${kind}"] {`)[1].split("}")[0];
-    for (const name of ["--eyes", "--ax", "--ay", "--bx", "--by"]) {
+    for (const name of ["--eyes", "--ax", "--ay", "--bx", "--by", "--dx", "--dy", "--floor"]) {
       expect(places).toMatch(new RegExp(`${name}: -?[\\d.]+px;`));
     }
     expect(svg.querySelectorAll(".blink").length).toBeGreaterThan(0);

@@ -2304,14 +2304,44 @@ button:not(:hover) > .tip {
   display: none;
 }
 
-/* Until something was said, the box is in the middle. */
-main[data-empty="true"] .composer {
-  bottom: 50%;
-  transform: translate(-50%, calc(50% - 35px));
+/* Who is written to, on the box until something was said. It goes down behind the box then, and is
+   part of it, so that it goes up as the box gets higher. */
+.perched {
+  position: absolute;
+  z-index: -1;
+  bottom: 100%;
+  left: 50%;
+  pointer-events: none;
+  transform: translate(-50%, 100%);
+  visibility: hidden;
+  /* Faster and faster, as it does not stop in sight. */
+  transition:
+    transform 0.2s cubic-bezier(0.4, 0, 1, 1),
+    visibility 0.2s;
 }
 
-main[data-empty="true"] .composer::before {
-  content: none;
+.perched[data-up="true"] {
+  transform: translate(-50%, 0);
+  visibility: visible;
+}
+
+/* The commands are in the same place. */
+.composer:has(.offers) .perched {
+  visibility: hidden;
+  transition: none;
+}
+
+.perched .bot-mark {
+  width: 96px;
+  height: 96px;
+  /* What is below its shapes, so that they stand on the box. */
+  margin-bottom: calc(var(--floor) - 96px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .perched {
+    transition: none;
+  }
 }
 
 /* What the user gives a Bot. */

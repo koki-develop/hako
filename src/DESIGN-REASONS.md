@@ -139,7 +139,8 @@ The box to write to a Bot in, the form of a Bot and the search of the launcher h
 
 - The eyes alone move at rest, and stay where they are. What goes from one place to another draws the eye from the text, and a small change in place does so far less.
 - They blink about as often as people do at rest. With long pauses between, each blink was a surprise.
-- The whole mark moves only when an answer is over that nobody has seen, so that it tells something, and one after another, so that it is seen whose answer it was.
+- A Bot that nothing was said to yet stands on the box to write in, large, and looks at where the text begins. That shows where to write without a word, and its name is in the list and in the box already. It only blinks there, along with its mark in the list, as the two are one Bot. Once something is said it goes down behind the box: what comes next is in the conversation.
+- In the list the whole mark moves only when an answer is over that nobody has seen, so that it tells something, and one after another, so that it is seen whose answer it was.
 
 ## Shadow
 

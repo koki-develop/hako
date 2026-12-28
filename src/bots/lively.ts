@@ -1,5 +1,6 @@
-// When the marks of the Bots in the list move, without React, as a list that is drawn again
-// for each blink would cost far more than the blink. How they move is in `marks.css`.
+// When the marks of the Bots move, in the list and on the box to write in, without React, as
+// a list that is drawn again for each blink would cost far more than the blink. How they move
+// is in `marks.css`.
 //
 // A blink and a look elsewhere are a few pictures, as in a drawn film. Those of all Bots change
 // at the same moments, `PICTURE` apart: each time costs about the same, however many change.
@@ -36,6 +37,8 @@ const BLINK = [0.5, 0.16, 0.35, 0.75, 1];
 type Bot = {
   // None while its row is drawn anew, as when the user renames it.
   svg: SVGElement | null;
+  // Its large mark on the box to write in, which shuts its eyes along with the other one.
+  perched: SVGElement | null;
   mark: number | null;
   blinksAt: number;
   looksAt: number;
@@ -74,10 +77,34 @@ export function makeLively() {
     bot.looksAt = now() + between(0, LOOKS);
   }
 
-  function open(bot: Bot, far: number) {
-    for (const eyes of bot.svg?.querySelectorAll<SVGElement>(".blink") ?? []) {
+  function botOf(id: string): Bot {
+    const known = bots.get(id);
+    if (known) return known;
+    const bot: Bot = {
+      svg: null,
+      perched: null,
+      mark: null,
+      blinksAt: 0,
+      looksAt: 0,
+      looks: null,
+      turned: { a: 0, b: 0 },
+      blink: [],
+      turn: [],
+    };
+    begin(bot);
+    bots.set(id, bot);
+    return bot;
+  }
+
+  function open(svg: SVGElement | null, far: number) {
+    for (const eyes of svg?.querySelectorAll<SVGElement>(".blink") ?? []) {
       eyes.style.transform = far === 1 ? "" : `scaleY(${far})`;
     }
+  }
+
+  function openBoth(bot: Bot, far: number) {
+    open(bot.svg, far);
+    open(bot.perched, far);
   }
 
   function turn(bot: Bot, to: Bot["turned"]) {
@@ -95,7 +122,7 @@ export function makeLively() {
     bot.blink = [];
     bot.turn = [];
     bot.looks = null;
-    open(bot, 1);
+    openBoth(bot, 1);
     turn(bot, { a: 0, b: 0 });
   }
 
@@ -113,7 +140,7 @@ export function makeLively() {
   // The next picture of what is under way.
   function draw(bot: Bot) {
     const far = bot.blink.shift();
-    if (far !== undefined) open(bot, far);
+    if (far !== undefined) openBoth(bot, far);
     const to = bot.turn.shift();
     if (to) turn(bot, to);
   }
@@ -209,22 +236,8 @@ export function makeLively() {
   return {
     // The mark of a Bot is in the page, until what this gives back is called.
     draws(id: string, svg: SVGElement) {
-      const known = bots.get(id);
-      const bot = known ?? {
-        svg,
-        mark: null,
-        blinksAt: 0,
-        looksAt: 0,
-        looks: null,
-        turned: { a: 0, b: 0 },
-        blink: [],
-        turn: [],
-      };
+      const bot = botOf(id);
       bot.svg = svg;
-      if (!known) {
-        begin(bot);
-        bots.set(id, bot);
-      }
       plan();
       return () => {
         if (bot.svg === svg) {
@@ -232,6 +245,17 @@ export function makeLively() {
           bot.svg = null;
         }
         if (moving?.svg === svg) done();
+      };
+    },
+    // The Bot stands on the box to write in, until what this gives back is called.
+    perches(id: string, svg: SVGElement) {
+      const bot = botOf(id);
+      bot.perched = svg;
+      plan();
+      return () => {
+        // It goes down with its eyes open, and the one in the list goes on with its blink.
+        open(svg, 1);
+        if (bot.perched === svg) bot.perched = null;
       };
     },
     // What the list shows now.

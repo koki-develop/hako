@@ -49,6 +49,8 @@ const TWICE = 500;
 type ComposerProps = {
   ref: Ref<Box>;
   name: string;
+  // Who stands on it.
+  perched: ReactNode;
   // What the empty box says in the place of whom it is to.
   hint: string | null;
   // What is written.
@@ -95,6 +97,7 @@ type ComposerProps = {
 export function Composer({
   ref,
   name,
+  perched,
   hint,
   draft,
   onDraft,
@@ -302,6 +305,7 @@ export function Composer({
       onMouseDown={onPress}
       onFocus={({ target }) => (focused.current = target)}
     >
+      {perched}
       {queue.length > 0 && (
         <Queue
           queue={queue}
