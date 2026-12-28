@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.0](https://github.com/koki-develop/hako/compare/v0.31.0...v0.32.0) (2026-12-28)
+
+
+### 新機能
+
+* 返事を待っているワーカーと Bot を一覧で分かるようにする ([#369](https://github.com/koki-develop/hako/issues/369)) ([d6b2c4c](https://github.com/koki-develop/hako/commit/d6b2c4c26a006e04f7ac1317fd8e5e5d5f1726c8))
+
 ## [0.31.0](https://github.com/koki-develop/hako/compare/v0.30.0...v0.31.0) (2026-12-28)
 
 
