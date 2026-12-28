@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.0](https://github.com/koki-develop/hako/compare/v0.30.0...v0.31.0) (2026-12-28)
+
+
+### 新機能
+
+* Bots のメッセージが0件のときも入力欄を下に表示する ([#367](https://github.com/koki-develop/hako/issues/367)) ([4faf7a2](https://github.com/koki-develop/hako/commit/4faf7a23d53128662e8fc97622a2f677c6c89195))
+
 ## [0.30.0](https://github.com/koki-develop/hako/compare/v0.29.0...v0.30.0) (2026-12-28)
 
 
