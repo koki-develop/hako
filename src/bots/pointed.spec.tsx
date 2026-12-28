@@ -183,7 +183,6 @@ function before(element: Element): string {
 const CHOSEN = [
   '[aria-current="true"]',
   '[aria-checked="true"]',
-  '[aria-pressed="true"]',
   '[aria-haspopup][aria-expanded="true"]',
   '[data-checked="true"]',
 ].join();
@@ -246,10 +245,13 @@ test.each<{
   {
     has: "Bot を作成",
     act: async () => {
-      await press("Bot を作成");
+      await press("作成");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Bot を作成…" }));
+      await settle();
       await press(/^アイコン/);
     },
   },
+  { has: "作成", act: () => press("作成") },
 ])("what can be pressed changes under the pointer, beside 「$has」", async (scene) => {
   state = scene.state ?? state;
   queue = scene.queue ?? queue;

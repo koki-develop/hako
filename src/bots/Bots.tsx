@@ -57,14 +57,17 @@ export function Bots() {
         rows={rows}
         lively={bots.lively}
         open={setup ? setup.row.id : boxed}
-        making={making}
         onOpen={(id) => {
           void bots.onOpen(id);
           // Who is open already has the same box, which the press took the keyboard from.
           box.current?.focus();
         }}
         onExpand={bots.onExpand}
-        onMake={bots.onAskMake}
+        onMake={() => {
+          bots.onAskMake();
+          // The place to make one can be there already, and the menu was opened from beside it.
+          box.current?.focus();
+        }}
         onRename={bots.onRename}
         onSetup={(id) => {
           void bots.onAskSetup(id);
