@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/koki-develop/hako/compare/v0.32.0...v0.33.0) (2026-12-28)
+
+
+### 新機能
+
+* Bots の会話の一番下に戻るボタンを追加 ([#371](https://github.com/koki-develop/hako/issues/371)) ([67d24fa](https://github.com/koki-develop/hako/commit/67d24fab62877d82583ce67df726f3ca4ededf19))
+
 ## [0.32.0](https://github.com/koki-develop/hako/compare/v0.31.0...v0.32.0) (2026-12-28)
 
 
