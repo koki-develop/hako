@@ -346,9 +346,14 @@ private func showsThatAWorkerAsks(_ hako: Hako) async throws {
         try BotsWindow.buttonFrame(starting: "ログイン返事待ち", in: hako) == worker,
         "the sign of the worker goes once the question was seen")
 
+    try await shot("open", hako)
     let bot = "HakoFine,thanks."
     try await click(try BotsWindow.buttonFrame(starting: "Hakoのワーカーを表示", in: hako))
     try await waitButton(bot + "返事待ち", hako)
+    try await shot("fold", hako)
+    try await Appearance.setMode(.dark)
+    try await shot("dark", hako)
+    try await Appearance.setMode(.light)
     // It takes no press right after it came.
     try await Task.sleep(for: .seconds(1))
     try await BotsWindow.press("許可", in: hako)
@@ -514,4 +519,14 @@ func waitText(
 private func click(_ frame: CGRect) async throws {
     try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
     try await Pointer.park()
+}
+
+private func shot(_ name: String, _ hako: Hako) async throws {
+    try await Task.sleep(for: .seconds(1))
+    let url = FileManager.default.temporaryDirectory.appending(path: "\(name).png")
+    try Screen.shoot(window: try #require(BotsWindow.windows(of: hako).first).id, to: url)
+    let text = Array(try Data(contentsOf: url).base64EncodedString())
+    for at in stride(from: 0, to: text.count, by: 4000) {
+        print("SHOT \(name) \(String(text[at..<min(at + 4000, text.count)]))")
+    }
 }
