@@ -1,5 +1,6 @@
 //! What there is new to see of a Bot, which is what its dot in the list and the notices
-//! say. No Tauri types.
+//! say. Only the notices say it of what waits for an answer: in the list that has a sign of
+//! its own, until the answer. No Tauri types.
 
 use serde::{Deserialize, Serialize};
 
@@ -119,12 +120,14 @@ impl News {
         }
     }
 
-    /// Whether there is something that the user did not see, as of the last look.
-    pub fn is_any(&self) -> bool {
-        self.is_kept() || self.held().next().is_some()
+    /// Whether there is something that the user did not see, as of the last look. What waits
+    /// for an answer does so whether they saw it or not, and the list says that apart.
+    pub fn is_any_but_asks(&self) -> bool {
+        self.unread || self.held().next().is_some()
     }
 
-    /// The same without what is gone once Hako ends.
+    /// Whether there is something new for the next Hako to say: not what is gone once this one
+    /// ends, but what waited for an answer, which nobody can give any more.
     pub fn is_kept(&self) -> bool {
         self.unread || self.asks().next().is_some()
     }

@@ -552,7 +552,7 @@ fn a_worker_that_was_stopped_can_only_be_read() {
 }
 
 #[test]
-fn what_a_worker_asks_is_new_until_the_user_saw_it_in_either_conversation() {
+fn what_a_worker_asks_is_kept_until_the_user_saw_it_in_either_conversation() {
     type Step = fn(&Outside, &Hear);
     let asks: Step = |hako, hear| hako.says(hear, 1, &asks_to_run("q", "ls"));
     let bot_asks: Step = |hako, hear| hako.line(hear, &asks_to_run("b", "ls"));
@@ -622,8 +622,74 @@ fn what_a_worker_asks_is_new_until_the_user_saw_it_in_either_conversation() {
         for step in *steps {
             step(&hako, &hear);
         }
-        assert_eq!(hako.the_row().unread, *expected, "{what}");
         assert_eq!(hako.of_file().unread, *expected, "{what}");
+        // The dot is for something else: what waits has a sign of its own.
+        let broke_off = *what == "Hako Bots ended";
+        assert_eq!(hako.the_row().unread, broke_off, "{what}");
+    }
+}
+
+/// The list says that something waits for an answer only where the conversation of the Bot
+/// has the question, so that whoever goes there finds it.
+#[test]
+fn the_conversation_has_what_the_list_says_waits_for_an_answer() {
+    type Step = fn(&Outside, &Hear);
+    let asks: Step = |hako, hear| hako.says(hear, 1, &asks_to_run("q", "ls"));
+    let asks_again: Step = |hako, hear| hako.says(hear, 2, &asks_to_run("r", "ls"));
+    let takes_back: Step = |hako, hear| {
+        let line = r#"{"type":"control_cancel_request","request_id":"q"}"#;
+        hako.says(hear, 3, line);
+    };
+    let bot_asks: Step = |hako, hear| hako.line(hear, &asks_to_run("b", "ls"));
+    let seen: Step = |hako, _| {
+        hako.talks.in_front(true);
+        hako.open_worker();
+        hako.open();
+        hako.talks.close();
+    };
+    let yes: Step = |hako, _| hako.talks.answer(&hako.worker(), "q", &Answer::Yes);
+    let no: Step = |hako, _| hako.talks.answer(&hako.worker(), "q", &Answer::No);
+    let bot_yes: Step = |hako, _| hako.talks.answer(&hako.bot.id, "b", &Answer::Yes);
+    let over: Step = |_, hear| hear(OVER);
+    // Whether the Bot waits, and its worker.
+    let cases: &[(&str, (bool, bool), &[Step])] = &[
+        ("nothing", (false, false), &[]),
+        ("the worker", (false, true), &[asks]),
+        ("the worker, seen", (false, true), &[asks, seen]),
+        ("allowed", (false, false), &[asks, yes]),
+        ("refused", (false, false), &[asks, no]),
+        ("taken back", (false, false), &[asks, takes_back]),
+        (
+            "one of two answered",
+            (false, true),
+            &[asks, asks_again, yes],
+        ),
+        ("the Bot", (true, false), &[bot_asks]),
+        ("the Bot, seen", (true, false), &[bot_asks, seen]),
+        ("both", (true, true), &[bot_asks, asks]),
+        (
+            "both, the Bot answered",
+            (false, true),
+            &[bot_asks, asks, bot_yes],
+        ),
+        ("Hako Bots ended", (false, false), &[bot_asks, asks, over]),
+    ];
+    for (what, expected, steps) in cases {
+        let (hako, hear) = running();
+        for step in *steps {
+            step(&hako, &hear);
+        }
+        let row = hako.the_row();
+        let waits = row.workers.iter().any(|worker| worker.asks);
+        assert_eq!((row.asks, waits), *expected, "{what}");
+        while hako.told.try_recv().is_ok() {}
+        hako.open();
+        let (own, of_worker) = loop {
+            if let Told::Opened { state, asking, .. } = hako.told() {
+                break (matches!(state, State::Asks(_)), !asking.is_empty());
+            }
+        };
+        assert_eq!((own, of_worker), *expected, "{what}");
     }
 }
 

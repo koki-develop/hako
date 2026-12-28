@@ -20,6 +20,7 @@ const row = (id: string, name: string): Row => ({
   name,
   mark: 0,
   says: "",
+  asks: false,
   unread: false,
   atWork: false,
   workers: [],

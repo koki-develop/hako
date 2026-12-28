@@ -75,6 +75,7 @@ test.each(cases)("the text of a button can be read, $page $scheme", ({ scheme, o
     ...grey.map((fill) => ["var(--ink, CanvasText)", `${on[0]} / ${fill}`]),
     ...strong.map((fill) => ["var(--on-strong)", fill]),
     ...red.map((fill) => ["#fff", fill]),
+    ["var(--on-strong)", "var(--asks)"],
   ];
   expect(tooFaint(pairs, 4.5, names, scheme)).toEqual([]);
 });

@@ -211,7 +211,10 @@ pub struct Row {
     /// What it asks, or what keeps it from going on, or else the last thing it said, in
     /// one line. Empty when it said nothing yet.
     pub says: String,
-    /// Whether there is something that the user has not seen.
+    /// Whether it waits for an answer itself. A worker of it has that on its own row.
+    #[serde(default)]
+    pub asks: bool,
+    /// Whether there is something else that the user has not seen.
     pub unread: bool,
     /// Not while it waits for an answer.
     pub at_work: bool,
@@ -1652,6 +1655,8 @@ impl Talks {
             (None, Some(short)) => short.to_string(),
             (None, None) => conversation.map_or(String::new(), Conversation::last_words),
         };
+        // As its conversation has it, so that the question is there wherever the list says so.
+        listed.row.asks = matches!(now, State::Asks(_));
         listed.row.at_work = talk.is_at_work() && talk.asks.is_empty();
         listed.row.workers = workers::rows(&workers);
         let sees = |id: &str| view.in_front && view.shows(id);
@@ -1687,7 +1692,7 @@ impl Talks {
             (None, Some(short)) => short.into(),
             (None, None) => conversation.map_or(String::new(), Conversation::last_words),
         };
-        listed.row.unread = listed.news.is_any();
+        listed.row.unread = listed.news.is_any_but_asks();
         // What keeps it from going on comes as words too.
         let answered = came.said > 0 && !came.broke_off && trouble.is_none();
         for told in listed.notices(&came, talk) {
@@ -2792,6 +2797,7 @@ fn row(bot: &Bot) -> Row {
         name: bot.name.clone(),
         mark: bot.mark,
         says: String::new(),
+        asks: false,
         unread: bot.unread,
         at_work: false,
         workers: workers::rows_before(&bot.id, &bot.workers),
@@ -3667,7 +3673,9 @@ mod tests {
         asks(1, "q1", "Bash", r#"{"command":"ls"}"#);
         assert_eq!(asking(), ["一つ目 q1"]);
         // The Bot itself goes on.
-        assert!(hako.row().unread && hako.say("やあ"));
+        let row = hako.row();
+        assert!(row.workers[0].asks && !row.asks && !row.unread);
+        assert!(hako.say("やあ"));
         assert_eq!(hako.sent().1, "やあ");
         asks(2, "q2", "Edit", r#"{"file_path":"/a"}"#);
         while !matches!(hako.told(), Told::Changed(_)) {}
@@ -4893,7 +4901,7 @@ mod tests {
         assert!(asked("1"));
         asks("2");
         assert_eq!((row().at_work, row().says.as_str()), (false, RUN));
-        assert!(row().unread && !hako.talks.is_any_busy());
+        assert!(row().asks && !row().unread && !hako.talks.is_any_busy());
         hako.talks.answer(&hako.bot.id, "1", &Answer::Yes);
         assert!(asked("2"));
         assert!(answered().contains("allow"));
@@ -4909,9 +4917,9 @@ mod tests {
         // Seen, it is not forgotten.
         asks("2");
         hako.talks.in_front(true);
-        assert!(!row().unread);
+        assert!(row().asks);
         hako.talks.close();
-        assert!(row().unread);
+        assert!(row().asks);
         hako.open();
         hako.talks.answer(&hako.bot.id, "2", &Answer::No);
         assert!(answered().contains("interrupt"));
@@ -5551,8 +5559,10 @@ mod tests {
                 }
             }
             assert_eq!(answered, usize::from(is_answer), "{what}");
-            let is_new = hako.talks.rows().unwrap()[0].unread;
-            assert_eq!(is_new, expected.is_some(), "{what}");
+            let row = hako.talks.rows().unwrap().remove(0);
+            // What waits for an answer has a sign of its own.
+            let has_dot = expected.is_some() && !row.asks;
+            assert_eq!(row.unread, has_dot, "{what}");
             let said = expected.filter(|text| !text.is_empty());
             assert_eq!(hako.notices(), Vec::from_iter(said), "{what}");
         }
@@ -5657,7 +5667,7 @@ mod tests {
 
         // It still waits for an answer when they go, which is not news.
         hako.talks.close();
-        assert!(hako.talks.rows().unwrap()[0].unread);
+        assert!(hako.talks.rows().unwrap()[0].workers[0].asks);
         assert!(hako.notified.try_recv().is_err());
         assert!(hako.notified.try_recv().is_err());
     }

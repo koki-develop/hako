@@ -13,6 +13,9 @@ export type Row = {
   mark: number;
   // What it asks, or else the last thing it said, in one line. Empty when there is nothing.
   says: string;
+  // Whether it waits for an answer itself, which a worker of it does apart.
+  asks: boolean;
+  // Whether there is something else that the user has not seen.
   unread: boolean;
   atWork: boolean;
   // The ones that it is not done with, the oldest first.

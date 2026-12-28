@@ -76,6 +76,7 @@ extension Checks {
                 try await asksFirst(hako, asked)
 
                 try await talksToWorker(hako)
+                try await showsThatAWorkerAsks(hako)
 
                 try BotsWindow.close(hako)
                 try await BotsWindow.waitClosed(hako, "the window closes")
@@ -328,6 +329,35 @@ private func talksToWorker(_ hako: Hako) async throws {
     // It is above the conversation, also while what was said goes on behind it.
     try await click(try await waitButton("Hakoに戻る", hako))
     try await waitText("ask a worker", hako, "the Bot is there again")
+}
+
+/// On the row of the worker, or on that of its Bot while the workers are folded, until the
+/// question is answered, which the conversation of the Bot has too.
+private func showsThatAWorkerAsks(_ hako: Hako) async throws {
+    try await click(try BotsWindow.buttonFrame(starting: "ログイン", in: hako))
+    try await waitButton("Hakoに戻る", hako)
+    try await Keyboard.type("make a file")
+    try await Keyboard.press(.enter)
+    let worker = try await waitButton("ログイン返事待ち", hako)
+    try await click(try BotsWindow.buttonFrame(starting: "Hakoに戻る", in: hako))
+    try await waitText("Make a file", hako, "the conversation of the Bot has the question")
+    // It was seen in both, which is no answer.
+    try check(
+        try BotsWindow.buttonFrame(starting: "ログイン返事待ち", in: hako) == worker,
+        "the sign of the worker goes once the question was seen")
+
+    let bot = "HakoFine,thanks."
+    try await click(try BotsWindow.buttonFrame(starting: "Hakoのワーカーを表示", in: hako))
+    try await waitButton(bot + "返事待ち", hako)
+    // It takes no press right after it came.
+    try await Task.sleep(for: .seconds(1))
+    try await BotsWindow.press("許可", in: hako)
+    try await wait(for: "the sign goes with the answer", in: hako) {
+        (try? BotsWindow.buttonFrame(starting: bot + "返事待ち", in: hako)) == nil
+            && (try? BotsWindow.buttonFrame(starting: bot, in: hako)) != nil
+    }
+    try await click(try BotsWindow.buttonFrame(starting: "Hakoのワーカーを表示", in: hako))
+    try await waitButton("ログイン", hako)
 }
 
 /// With the keyboard once the place to make one is there, but for the press that shows

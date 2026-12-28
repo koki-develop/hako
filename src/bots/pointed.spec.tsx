@@ -25,6 +25,7 @@ const row = (id: string, name: string, more: Partial<Row> = {}): Row => ({
   name,
   mark: 0,
   says: "",
+  asks: false,
   unread: false,
   atWork: false,
   workers: [],
