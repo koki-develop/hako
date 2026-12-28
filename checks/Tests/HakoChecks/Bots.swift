@@ -190,6 +190,7 @@ extension Checks {
             var talked: TalkedBefore?
             defer { try? talked?.restore() }
             let start: () async throws -> Void = {
+                try AiFeatures.write(on: true)
                 talked = try TalkedBefore([long + "\n\n最後の行です。"], did: [], server: server)
             }
             let looks = [
