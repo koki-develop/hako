@@ -178,7 +178,78 @@ extension Checks {
                 try await wait(for: "the wheel goes there as well", in: hako, isAtEnd)
             }
         }
+
+        /// For one run: the button to the end of a conversation.
+        @Test func picturesForOnce() async throws {
+            let line =
+                "会話の文字は幅いっぱいの行になると入力欄の中央の上でボタンの下に入るので、そのときに読みにくくならないかをここで確かめるための長い段落を何行分か続けて書いています。"
+            let long = (1...14).map { "\($0). \(line)\(line)" }.joined(separator: "\n\n")
+            let server = try ModelServer(saying: "確認しました。\n\n" + long, after: 6)
+            try await server.start()
+            defer { server.stop() }
+            var talked: TalkedBefore?
+            defer { try? talked?.restore() }
+            let start: () async throws -> Void = {
+                talked = try TalkedBefore([long + "\n\n最後の行です。"], did: [], server: server)
+            }
+            let looks = [
+                ("light", MacLook(.light, .white)), ("dark", MacLook(.dark, .black)),
+                (
+                    "contrast",
+                    MacLook(.light, .white, reduceTransparency: true, increaseContrast: true)
+                ),
+            ]
+            try await withHako(japanese + ["--login"], look: looks[0].1, before: start) { hako in
+                try await Record.wait(
+                    for: "Hako listens for Option+Space", in: hako,
+                    lines: "registered the global hotkeys")
+                try await openBots(hako)
+                try await waitText("最後の行です。", hako, "it shows what was said before")
+                let box = try BotsWindow.boxFrame(in: hako)
+                let place = CGPoint(x: box.midX, y: box.minY - 150)
+                try await Pointer.wheel(at: place, pixels: 700)
+                try await waitButton("一番下に移動", hako)
+                for (name, look) in looks {
+                    try await Appearance.set(look)
+                    try await Pointer.park()
+                    try await Task.sleep(for: .seconds(2))
+                    try shoot("read-\(name)", hako)
+                }
+                try await Appearance.set(looks[0].1)
+                let button = try BotsWindow.buttonFrame(starting: "一番下に移動", in: hako)
+                say("FRAME \(button) box \(box) window \(try BotsWindow.frame(of: hako))")
+                try await Pointer.move(to: CGPoint(x: button.midX, y: button.midY))
+                try await Task.sleep(for: .seconds(1))
+                try shoot("hover", hako)
+                try await Pointer.park()
+                try await Keyboard.type("/")
+                try await Task.sleep(for: .seconds(2))
+                try shoot("offers", hako)
+                try await Keyboard.press(.escape)
+                try await empty(hako)
+                try await Keyboard.type("go")
+                try await Keyboard.press(.enter)
+                try await Task.sleep(for: .seconds(2))
+                try await Pointer.wheel(at: place, pixels: 700)
+                try await Pointer.park()
+                try await waitButton("一番下に移動、未読あり", hako)
+                for (name, look) in looks {
+                    try await Appearance.set(look)
+                    try await Task.sleep(for: .seconds(2))
+                    try shoot("new-\(name)", hako)
+                }
+            }
+        }
     }
+}
+
+/// For one run: prints a picture of the window to the log, with the pointer.
+private func shoot(_ name: String, _ hako: Hako) throws {
+    let frame = try BotsWindow.frame(of: hako)
+    let file = FileManager.default.temporaryDirectory.appending(path: "hako-once-\(name).png")
+    let region = "\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height))"
+    try run("/usr/sbin/screencapture", ["-x", "-C", "-R", region, file.path])
+    say("PICTURE \(name) \(try Data(contentsOf: file).base64EncodedString())")
 }
 
 /// An image in what was said shows large, and only while the page can read it, until Escape
