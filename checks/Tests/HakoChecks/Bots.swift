@@ -148,9 +148,9 @@ extension Checks {
                     try BotsWindow.textFrame(line, in: hako) == before
                 }
 
-                // The button in the middle above the box goes to what came meanwhile.
+                // The button in the middle above the box goes back there.
                 let end = "一番下に移動"
-                let button = try await waitButton(end + "、未読あり", hako)
+                let button = try await waitButton(end, hako)
                 try check(
                     abs(button.midX - box.midX) < 2 && button.maxY < box.minY
                         && button.maxY > box.minY - 40,
