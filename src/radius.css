@@ -11,8 +11,8 @@
   --radius-float: 12px;
   /* A window of glass, which gets the same corners from `src-tauri/tauri.conf.json`. */
   --radius-window: 16px;
-  /* A shape of its own, for a switch, a dot of a state or a radio button, and not for what is only
-     to look softer. */
+  /* A shape of its own, for a switch, a dot of a state, a radio button or the button that floats on a
+     conversation, and not for what is only to look softer. */
   --radius-pill: 999px;
   /* The share of its side that macOS rounds of the icon of an app. */
   --radius-icon: 23%;

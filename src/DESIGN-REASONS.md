@@ -31,6 +31,7 @@ The parts there are, and what each is for. Take one of these before you make ano
 | warn of what may deceive the user                 | `AlertMark` and a line in `--danger`, below the question (`bots/OfServer.tsx`)                                            |
 | say that a list is empty                          | one quiet line in its place                                                                                               |
 | let something float                               | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                                                                       |
+| go back to where a page goes on by itself         | the round ↓ above the box to write in (`bots/ToEnd.tsx`)                                                                  |
 | say what is not seen yet                          | the blue dot (`--unread`)                                                                                                 |
 | say that something goes on once the user answers  | the filled speech bubble with a ? (`AskMark` in `bots/marks.tsx`)                                                         |
 
@@ -78,6 +79,15 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - It has the blue of the dot, as both are there for the user. It is told from it by its shape and size, and is the only sign in the list that is filled and large, so that it is seen first. Yellow, as other apps have it, turned brown in light where it had 3:1.
 - A ? fits a permission, a question and a plan alike. An ! would say that something failed, and a clock that waiting is enough.
 - It is on the row of the one that asks, or on that of its Bot while the workers are folded. All signs are in one column at the right, so there is one place to look. The question itself is in the conversation of the Bot, where it is answered. Not chosen: its text in the list as well, which was cut off before it said what is to be allowed.
+
+## The button to the end of a conversation
+
+- It is round, as nothing in the box below it is: it floats on what is read, and is no part of what is written. It has the surface and the shadow of that box, as both are always in front with the conversation passing below.
+- An arrow with a shaft goes somewhere. The ∨ without one opens a menu in Hako.
+- It is in the middle, away from the button that sends, so that one is not pressed for the other. A line as wide as the conversation has about two letters behind it there, and a small move shows them.
+- It comes once half of what shows of the conversation is out of sight below. With less, the last lines are still there and the user only looks back a little. It is a share and not a number of pixels, as a low window loses the end sooner. Once there it stays until the end, so that it does not come and go as the user reads around the half.
+- What is said meanwhile brings it however little the user went up, with the blue dot: that is out of sight in any case. An answer, a question, a failure and a worker that is done count. What a Bot does on the way does not, as there are dozens of it to one answer, and so there is no number either.
+- It goes the last window of the way in sight and the rest at once: a long conversation passing by is a blur, and with no move at all the user does not see that it went down.
 
 ## The ring of the keyboard
 

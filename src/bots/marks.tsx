@@ -70,6 +70,14 @@ export function SendMark() {
   );
 }
 
+export function DownMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 3v9.5M3.8 8.5 8 12.7l4.2-4.2" strokeWidth="2" />
+    </svg>
+  );
+}
+
 export function StopMark() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">

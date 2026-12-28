@@ -148,11 +148,34 @@ extension Checks {
                     try BotsWindow.textFrame(line, in: hako) == before
                 }
 
-                try await Pointer.wheel(at: place, pixels: -5000)
-                try await wait(for: "its end is above the box at \(box)", in: hako) {
+                // The button in the middle above the box goes to what came meanwhile.
+                let end = "一番下に移動"
+                let button = try await waitButton(end + "、未読あり", hako)
+                try check(
+                    abs(button.midX - box.midX) < 2 && button.maxY < box.minY
+                        && button.maxY > box.minY - 40,
+                    "the button is at \(button), and the box at \(box)")
+                try await click(button)
+                let isAtEnd = {
                     let last = try BotsWindow.textFrame(lines[59], in: hako)
                     return last.maxY < box.minY && last.maxY > box.minY - 120
                 }
+                try await wait(for: "its end is above the box at \(box)", in: hako, isAtEnd)
+                try await wait(for: "the button is gone", in: hako) {
+                    (try? BotsWindow.buttonFrame(starting: end, in: hako)) == nil
+                }
+                // The press left the keyboard in the box.
+                try await Keyboard.type("more")
+                try await wait(
+                    for: "what is typed is in the box", in: hako,
+                    seen: BotsWindow.written(in: hako) ?? "nothing"
+                ) { BotsWindow.written(in: hako) == "more" }
+                try await empty(hako)
+
+                try await Pointer.wheel(at: place, pixels: 1000)
+                try await waitButton(end, hako)
+                try await Pointer.wheel(at: place, pixels: -5000)
+                try await wait(for: "the wheel goes there as well", in: hako, isAtEnd)
             }
         }
     }

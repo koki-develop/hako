@@ -145,6 +145,31 @@ export function lastAnswer(items: Item[]): string {
   return "";
 }
 
+// Each thing that was said to the user, by a name that stays the same as it goes on: an answer,
+// what went wrong, that a worker is done, and what waits for an answer. Not what a Bot does or
+// the user said. `writes` is the answer that comes in sight, and `asked` the question of the Bot
+// that shows, if there are.
+export function saidIn(
+  { items, came, state, asking }: Pick<Talk, "items" | "came" | "state" | "asking">,
+  writes: number | null,
+  asked: string | null,
+): Set<string> {
+  const ofAnswer = (answer: number) => `answer-${answer}`;
+  const said = items.filter(isSaid).map(({ id }) => (id in came ? ofAnswer(came[id]) : id));
+  if (writes !== null) said.push(ofAnswer(writes));
+  if (state.type === "failed") said.push("failed");
+  const waits = asking.map(({ question }) => question.id);
+  if (asked !== null) waits.push(asked);
+  return new Set([...said, ...waits.map((id) => `asks-${id}`)]);
+}
+
+function isSaid({ what }: Item): boolean {
+  // The rest of one that was cut does not come.
+  if (what.type === "answer") return !what.cut;
+  if (what.type === "worker") return what.did === "finished";
+  return ["printed", "unknown", "trouble"].includes(what.type);
+}
+
 // The last one but for what came from the workers, which can be at any time.
 export function lastItem(items: Item[]): Item | undefined {
   let at = items.length - 1;

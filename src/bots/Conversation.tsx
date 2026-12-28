@@ -2,8 +2,10 @@ import {
   type CSSProperties,
   memo,
   type ReactNode,
+  type Ref,
   type RefObject,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useState,
 } from "react";
@@ -25,16 +27,24 @@ import { Outcome } from "./Outcome";
 import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";
 import { Bubble } from "./Said";
 import { Steps } from "./Steps";
-import { lastAnswer, lastItem, lastTrouble, type Talk } from "./talk";
+import { lastAnswer, lastItem, lastTrouble, saidIn, type Talk } from "./talk";
 import { Trouble } from "./Trouble";
 import { Unknown } from "./Unknown";
 import { type Coming, useComing } from "./useComing";
-import { useFollowing } from "./useFollowing";
+import { type Below, useFollowing } from "./useFollowing";
 import { workOf } from "./work";
 import { WorkerLine } from "./WorkerLine";
 import { HeldUp, Working } from "./Working";
 
+export type End = {
+  // Goes to the end of it, or to what waits for an answer there.
+  show: () => void;
+  // Gives it the keyboard, for the keys that scroll.
+  focus: () => void;
+};
+
 type ConversationProps = {
+  ref?: Ref<End>;
   talk: Talk;
   // The ones there are.
   bots: Row[];
@@ -50,6 +60,7 @@ type ConversationProps = {
   // Whether there is no box to write in, which has the keyboard otherwise.
   isAlone: boolean;
   onNearTop: () => void;
+  onBelow: (below: Below) => void;
   question: Question | null;
   // Has a frame for each thing that waits for an answer: of the Bot, and then of its workers.
   frames: RefObject<HTMLDivElement | null>;
@@ -74,6 +85,7 @@ type ConversationProps = {
 };
 
 export function Conversation({
+  ref,
   talk,
   bots,
   bot,
@@ -83,6 +95,7 @@ export function Conversation({
   covered,
   isAlone,
   onNearTop,
+  onBelow,
   question,
   frames,
   onAnswer,
@@ -100,11 +113,18 @@ export function Conversation({
 }: ConversationProps) {
   const coming = useComing(talk);
   const writes = coming !== null && coming.text.trim() !== "";
+  const { items, came, state } = talk;
+  const [answer, asked] = [writes ? coming.answer : null, question?.id ?? null];
+  const said = useMemo(
+    () => saidIn({ items, came, state, asking: talk.asking }, answer, asked),
+    [items, came, state, talk.asking, answer, asked],
+  );
   const {
     view,
     column,
     onScroll,
     onOpened: stay,
+    onToEnd,
   } = useFollowing({
     talk,
     coming,
@@ -112,7 +132,15 @@ export function Conversation({
     question,
     frames,
     onNearTop,
+    covered,
+    said,
+    onBelow,
   });
+  useImperativeHandle(
+    ref,
+    () => ({ show: onToEnd, focus: () => view.current!.focus({ preventScroll: true }) }),
+    [onToEnd, view],
+  );
 
   useEffect(() => {
     if (isAlone && document.activeElement === document.body) {

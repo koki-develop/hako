@@ -2,9 +2,10 @@ import { act, render } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Change, Item, Question } from "./backend";
-import { Conversation } from "./Conversation";
+import type { Change, Did, Item, Question } from "./backend";
+import { Conversation, type End } from "./Conversation";
 import { type Talk, told } from "./talk";
+import type { Below } from "./useFollowing";
 
 // How high the window is, and each line of an answer. jsdom lays nothing out.
 const WINDOW = 500;
@@ -12,6 +13,8 @@ const LINE = 27;
 // How high all but the answer that comes in sight is, below and above it.
 let others: number;
 let top: number;
+// Whether macOS has less motion.
+let isStill: boolean;
 
 const linesOf = (view: Element) => view.querySelectorAll(".arriving p").length;
 const heightOf = (view: Element) => others + LINE * linesOf(view);
@@ -20,9 +23,10 @@ let resized = () => {};
 beforeEach(() => {
   others = 1000;
   top = 0;
+  isStill = false;
   vi.useFakeTimers();
   vi.stubGlobal("matchMedia", () => ({
-    matches: false,
+    matches: isStill,
     addEventListener: () => {},
     removeEventListener: () => {},
   }));
@@ -80,6 +84,7 @@ const command: Item = {
 const question = { id: "q", item: null, sentence: "?", shown: { type: "command", command: "ls" } };
 
 const nothing = () => {};
+const COVERED = 100;
 function start() {
   let talk = told(null, "a", {
     bot: "a",
@@ -98,19 +103,23 @@ function start() {
     },
   })!;
   let asked: Question | null = null;
+  let below: Below = null;
+  const end = createRef<End>();
   const bot = { id: "a", name: "Hako", mark: 0 } as never;
   const frames = createRef<HTMLDivElement>();
   const drawn = (talk: Talk) => (
     <Conversation
+      ref={end}
       talk={talk}
       bots={[bot]}
       bot={bot}
       name="Hako"
       atWork
       toEnd={0}
-      covered={0}
+      covered={COVERED}
       isAlone={false}
       onNearTop={nothing}
+      onBelow={(now) => (below = now)}
       question={asked}
       frames={frames}
       onAnswer={nothing}
@@ -131,6 +140,9 @@ function start() {
   const view = container.querySelector<HTMLElement>(".conversation")!;
   return {
     view,
+    // What the button to go back to the end is told.
+    below: () => below,
+    toEnd: () => act(() => end.current!.show()),
     changes(...value: Change[]) {
       talk = told(talk, "a", { bot: "a", type: "changed", value })!;
       rerender(drawn(talk));
@@ -313,4 +325,119 @@ test("one that was stopped or given up does not go on", () => {
   expect(view.querySelector(".arriving")).not.toBeNull();
   changes({ type: "written" });
   expect(view.querySelector(".arriving")).toBeNull();
+});
+
+// Half of what shows: the window but for what the box covers.
+const HALF = (WINDOW - COVERED) / 2;
+
+test("offers the way back once the end is out of sight, until the user is there", () => {
+  const { below, scroll } = start();
+  expect(below()).toBeNull();
+  scroll(-HALF);
+  expect(below()).toBeNull();
+  scroll(-1);
+  expect(below()).toBe("read");
+  // It does not go halfway.
+  scroll(HALF - 10);
+  expect(below()).toBe("read");
+  scroll(100);
+  expect(below()).toBeNull();
+});
+
+const add = (item: Item, before: string | null = null): Change => ({
+  type: "add",
+  value: { item, before },
+});
+const item = (id: string, what: Item["what"]): Item => ({ id, at: null, what });
+const byWorker = (did: Did) => item(did, { type: "worker", worker: 1, did, output: false });
+const failed = { says: "失敗", why: null, files: [], goesOn: null };
+
+test.each<[string, Change]>([
+  ["an answer", add(answer("1", "はい"))],
+  ["what failed", add(item("t", { type: "trouble", ...failed } as Item["what"]))],
+  ["that a worker is done", add(byWorker("finished"))],
+])("says that %s is new, however little the user went up", (_, change) => {
+  const { below, changes, scroll } = start();
+  scroll(-20);
+  expect(below()).toBeNull();
+  changes(change);
+  expect(below()).toBe("new");
+  scroll(1000);
+  expect(below()).toBeNull();
+  // It was seen.
+  scroll(-300);
+  expect(below()).toBe("read");
+});
+
+test("says that a question is new", () => {
+  const { below, asks, scroll } = start();
+  scroll(-300);
+  asks();
+  expect(below()).toBe("new");
+});
+
+test("an answer is new from its first letter, and only once", () => {
+  const { below, changes, scroll } = start();
+  scroll(-300);
+  changes(writes(" "));
+  pass(100);
+  expect(below()).toBe("read");
+  changes(writes(LINES));
+  pass(100);
+  expect(below()).toBe("new");
+  scroll(10_000);
+  scroll(-300);
+  expect(below()).toBe("read");
+  changes(writes("続き"), { type: "written" }, add(answer("1", `${LINES}続き`)));
+  pass(5000);
+  expect(below()).toBe("read");
+});
+
+test.each<[string, Change]>([
+  ["what a Bot does", add(command)],
+  ["what a Bot does with a worker", add(byWorker("started"))],
+  ["what was said before", add(answer("before", "前の前"), "0")],
+])("does not say that %s is new", (_, change) => {
+  const { below, changes, scroll } = start();
+  scroll(-300);
+  changes(change);
+  expect(below()).toBe("read");
+});
+
+test("goes back to the end by a glide of the last window, and follows again", () => {
+  others = 5000;
+  const { view, below, changes, scroll, toEnd } = start();
+  scroll(-4000);
+  toEnd();
+  expect(below()).toBeNull();
+  expect(rest(view)).toBe(WINDOW);
+  pass(100);
+  expect(rest(view)).toBeGreaterThan(WINDOW / 10);
+  expect(rest(view)).toBeLessThan(WINDOW / 2);
+  pass(1000);
+  expect(rest(view)).toBeLessThan(1);
+  changes(writes(LINES));
+  pass(3000);
+  expect(rest(view)).toBeLessThan(1);
+  expect(below()).toBeNull();
+});
+
+test("the user can stop it on the way", () => {
+  others = 5000;
+  const { view, scroll, toEnd } = start();
+  scroll(-4000);
+  toEnd();
+  pass(50);
+  scroll(-30);
+  const { scrollTop } = view;
+  pass(1000);
+  expect(view.scrollTop).toBe(scrollTop);
+});
+
+test("is at the end at once with less motion", () => {
+  isStill = true;
+  const { view, scroll, toEnd } = start();
+  scroll(-500);
+  toEnd();
+  expect(rest(view)).toBe(0);
 });
