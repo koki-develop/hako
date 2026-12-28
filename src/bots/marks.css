@@ -5,8 +5,8 @@
 .bot-mark {
   overflow: visible;
 }
-/* A layer of its own, so that only the mark is drawn again, not the list. */
-.bot .bot-mark {
+/* A layer of its own, so that only the mark is drawn again, not what is around it. */
+:is(.bot, .perched[data-up="true"]) .bot-mark {
   will-change: transform;
 }
 .bot-mark :is(g, rect, path) {
@@ -1032,6 +1032,9 @@
   --ay: 0px;
   --bx: -4px;
   --by: -3px;
+  --dx: -6.2px;
+  --dy: 3.7px;
+  --floor: 90px;
 }
 [data-kind="post"] {
   --eyes: 49.5px;
@@ -1039,6 +1042,9 @@
   --ay: 3.5px;
   --bx: 3.5px;
   --by: 3.5px;
+  --dx: -1.8px;
+  --dy: 7.1px;
+  --floor: 92px;
 }
 [data-kind="chest"] {
   --eyes: 51px;
@@ -1046,6 +1052,9 @@
   --ay: 0px;
   --bx: 3.6px;
   --by: 2px;
+  --dx: 1.6px;
+  --dy: 3.1px;
+  --floor: 90px;
 }
 [data-kind="bird"] {
   --eyes: 54px;
@@ -1053,6 +1062,9 @@
   --ay: 0px;
   --bx: 6.6px;
   --by: -5.7px;
+  --dx: 0.9px;
+  --dy: 1.8px;
+  --floor: 91px;
 }
 [data-kind="jar"] {
   --eyes: 25px;
@@ -1060,6 +1072,9 @@
   --ay: 0px;
   --bx: -3px;
   --by: -3px;
+  --dx: -5.1px;
+  --dy: 4.1px;
+  --floor: 91px;
 }
 [data-kind="tent"] {
   --eyes: 71px;
@@ -1067,6 +1082,9 @@
   --ay: 4px;
   --bx: 4px;
   --by: 4px;
+  --dx: -2.8px;
+  --dy: 8.4px;
+  --floor: 90px;
 }
 [data-kind="gift"] {
   --eyes: 50px;
@@ -1074,6 +1092,9 @@
   --ay: 0px;
   --bx: 2.5px;
   --by: -4px;
+  --dx: 0px;
+  --dy: 0px;
+  --floor: 91px;
 }
 [data-kind="tv"] {
   --eyes: 48px;
@@ -1081,6 +1102,9 @@
   --ay: 2px;
   --bx: 5px;
   --by: 2px;
+  --dx: -5.8px;
+  --dy: 9.5px;
+  --floor: 87px;
 }
 [data-kind="tool"] {
   --eyes: 50px;
@@ -1088,6 +1112,9 @@
   --ay: 0px;
   --bx: 3.8px;
   --by: -4px;
+  --dx: 1.7px;
+  --dy: 3.3px;
+  --floor: 90px;
 }
 [data-kind="crate"] {
   --eyes: 47.5px;
@@ -1095,6 +1122,9 @@
   --ay: -4px;
   --bx: 6px;
   --by: -4px;
+  --dx: -1px;
+  --dy: 0.4px;
+  --floor: 91px;
 }
 [data-kind="pot"] {
   --eyes: 49px;
@@ -1102,6 +1132,9 @@
   --ay: 0px;
   --bx: -3px;
   --by: 5px;
+  --dx: -5.3px;
+  --dy: 6.8px;
+  --floor: 91px;
 }
 [data-kind="milk"] {
   --eyes: 54px;
@@ -1109,6 +1142,9 @@
   --ay: 0px;
   --bx: 0px;
   --by: -4.7px;
+  --dx: 0px;
+  --dy: 2.3px;
+  --floor: 91px;
 }
 
 /* `lively.ts` says how far they have turned to each. */
@@ -1117,6 +1153,11 @@
     calc(var(--a, 0) * var(--ax) + var(--b, 0) * var(--bx)),
     calc(var(--a, 0) * var(--ay) + var(--b, 0) * var(--by))
   );
+}
+
+/* On the box to write in it looks down at where the text begins. */
+.perched .look {
+  transform: translate(var(--dx), var(--dy));
 }
 
 /* The rules for the pictures of the window are not for the pane that the milk is behind. */

@@ -253,6 +253,52 @@ async function empty() {
 
 const send = () => screen.getByRole<HTMLButtonElement>("button", { name: "送信" });
 
+// Whether the Bot stands on the box to write in.
+function stands(): boolean {
+  return document.querySelector<HTMLElement>(".composer .perched")?.dataset.up === "true";
+}
+
+test("has the Bot stand on the box until something is said", async () => {
+  await start();
+  expect(stands()).toBe(true);
+  await write("やあ");
+  expect(stands()).toBe(true);
+  const said: Item = { id: "1", at: null, what: { type: "said", parts: plain("やあ") } };
+  await changes({ type: "add", value: { item: said, before: null } });
+  expect(stands()).toBe(false);
+  // It was held back, and is in the box again.
+  await changes({ type: "remove", value: "1" });
+  expect(stands()).toBe(true);
+  await queued("まだ");
+  expect(stands()).toBe(false);
+  await queued();
+  expect(stands()).toBe(true);
+});
+
+test("has the Bot that is open stand there, and none where something was said", async () => {
+  kept.b = [];
+  await start();
+  const shown = () => document.querySelector(".perched svg")!.getAttribute("data-kind");
+  expect(shown()).toBe("box");
+  fireEvent.click(screen.getByRole("button", { name: "ghasec" }));
+  await settle();
+  expect(shown()).toBe("post");
+  expect(stands()).toBe(true);
+  cleanup();
+  kept.b = [answer("b1", "はい")];
+  begin.open = "b";
+  await start();
+  expect(stands()).toBe(false);
+});
+
+test("has the Bot stand there while it gets ready, and not while something shows", async () => {
+  await start();
+  await now({ type: "preparing" }, false);
+  expect(stands()).toBe(true);
+  await now({ type: "working" }, true);
+  expect(stands()).toBe(false);
+});
+
 test("opens the Bot that was open last, and shows the window with it", async () => {
   begin.open = "b";
   await start();
@@ -2288,7 +2334,7 @@ test("says what went wrong, and goes on once the user wants that", async () => {
   const broke = trouble("異常終了しました。", { why: "signal: 9 (SIGKILL)", goesOn: "再開" });
   await now({ type: "failed", value: broke }, false);
   expect(notices()).toEqual(["異常終了しました。signal: 9 (SIGKILL)再開"]);
-  expect(document.querySelector("main")!.dataset.empty).toBe("false");
+  expect(stands()).toBe(false);
   expect(screen.getAllByRole("status").map((it) => it.textContent)).toContain("異常終了しました。");
   expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
   pressed("再開").focus();
@@ -2343,7 +2389,7 @@ test("says what the Bot waits for in the place of what it does", async () => {
   await now({ type: "heldUp", value: { says, soFar: "126 / 332 MB" } }, true);
   const working = () => [...document.querySelectorAll(".working")].map((it) => it.textContent);
   expect(working()).toEqual([`${says}126 / 332 MB`]);
-  expect(document.querySelector("main")!.dataset.empty).toBe("false");
+  expect(stands()).toBe(false);
   const read = () => screen.getAllByRole("status").map((it) => it.textContent);
   expect(read()).toContain(says);
   await write("次");

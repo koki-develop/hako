@@ -333,6 +333,7 @@ private func talksToWorker(_ hako: Hako) async throws {
 /// With the keyboard once the place to make one is there, but for the press that shows
 /// the marks.
 private func makesAnother(_ hako: Hako) async throws {
+    let box = try BotsWindow.boxFrame(in: hako)
     try await click(try BotsWindow.buttonFrame(starting: "作成", in: hako))
     try await waitFocused("Bot を作成…", hako)
     // The first key lights the row that has the keyboard.
@@ -353,6 +354,11 @@ private func makesAnother(_ hako: Hako) async throws {
     try await wait(for: "the new Bot is open", in: hako) {
         !BotsWindow.texts(in: hako).contains("thanks")
     }
+    // Nothing was said to it yet, and the box is where it stays once something is.
+    try await wait(
+        for: "the box is at \(box)", in: hako,
+        seen: "it is at \(String(describing: try? BotsWindow.boxFrame(in: hako)))"
+    ) { try BotsWindow.boxFrame(in: hako) == box }
 }
 
 /// The new Bot, from its menu. Escape goes back to the conversation.
