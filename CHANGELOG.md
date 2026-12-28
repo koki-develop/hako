@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.0](https://github.com/koki-develop/hako/compare/v0.29.0...v0.30.0) (2026-12-28)
+
+
+### 新機能
+
+* Bots の「+」を押すとメニューを表示する ([#365](https://github.com/koki-develop/hako/issues/365)) ([0f8be58](https://github.com/koki-develop/hako/commit/0f8be5876f790028a8908ca152a5a022ec4a9f44))
+
 ## [0.29.0](https://github.com/koki-develop/hako/compare/v0.28.0...v0.29.0) (2026-12-26)
 
 
