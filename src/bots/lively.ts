@@ -96,12 +96,15 @@ export function makeLively() {
     return bot;
   }
 
-  function open(bot: Bot, far: number) {
-    for (const svg of [bot.svg, bot.perched]) {
-      for (const eyes of svg?.querySelectorAll<SVGElement>(".blink") ?? []) {
-        eyes.style.transform = far === 1 ? "" : `scaleY(${far})`;
-      }
+  function open(svg: SVGElement | null, far: number) {
+    for (const eyes of svg?.querySelectorAll<SVGElement>(".blink") ?? []) {
+      eyes.style.transform = far === 1 ? "" : `scaleY(${far})`;
     }
+  }
+
+  function openBoth(bot: Bot, far: number) {
+    open(bot.svg, far);
+    open(bot.perched, far);
   }
 
   function turn(bot: Bot, to: Bot["turned"]) {
@@ -119,7 +122,7 @@ export function makeLively() {
     bot.blink = [];
     bot.turn = [];
     bot.looks = null;
-    open(bot, 1);
+    openBoth(bot, 1);
     turn(bot, { a: 0, b: 0 });
   }
 
@@ -137,7 +140,7 @@ export function makeLively() {
   // The next picture of what is under way.
   function draw(bot: Bot) {
     const far = bot.blink.shift();
-    if (far !== undefined) open(bot, far);
+    if (far !== undefined) openBoth(bot, far);
     const to = bot.turn.shift();
     if (to) turn(bot, to);
   }
@@ -250,8 +253,8 @@ export function makeLively() {
       bot.perched = svg;
       plan();
       return () => {
-        // It goes down with its eyes open.
-        open(bot, 1);
+        // It goes down with its eyes open, and the one in the list goes on with its blink.
+        open(svg, 1);
         if (bot.perched === svg) bot.perched = null;
       };
     },

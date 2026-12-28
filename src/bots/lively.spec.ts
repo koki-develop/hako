@@ -140,10 +140,12 @@ test("has the mark on the box blink along with the one in the list, and only bli
   expect(those("looks", "a on the box")).toEqual([]);
 
   // It goes down in the middle of a blink.
-  const last = () => when("a on the box").pop()!.of;
-  while (last() === "") await passes(0.05);
+  const last = (id: string) => when(id).pop()!.of;
+  while (last("a") === "") await passes(0.05);
+  const far = last("a");
   leave();
-  expect(last()).toBe("");
+  expect(last("a on the box")).toBe("");
+  expect(last("a")).toBe(far);
   const before = when("a on the box").length;
   await passes(60);
   expect(when("a on the box")).toHaveLength(before);

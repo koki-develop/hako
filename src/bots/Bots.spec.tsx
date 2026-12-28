@@ -2827,6 +2827,16 @@ test("the conversation with a worker is as the one with a Bot", async () => {
   expect(box()).toBeTruthy();
 });
 
+test("has nobody stand on the box to write to a worker", async () => {
+  kept["a/w1"] = [];
+  await start();
+  await has([LOGIN]);
+  expect(stands()).toBe(true);
+  await openWorker(LOGIN.title);
+  expect(document.querySelector(".composer")).toBeTruthy();
+  expect(document.querySelector(".perched")).toBeNull();
+});
+
 test("what is written to a worker is not what is written to its Bot", async () => {
   await start();
   await has([LOGIN]);

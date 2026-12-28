@@ -88,33 +88,6 @@ extension Checks {
             }
         }
 
-        @Test(arguments: [MacLook.Mode.light, .dark]) func pictures(mode: MacLook.Mode) async throws
-        {
-            let server = try ModelServer(saying: "Fine.")
-            try await server.start()
-            defer { server.stop() }
-            var talked: TalkedBefore?
-            defer { try? talked?.restore() }
-            let start: () async throws -> Void = {
-                try AiFeatures.write(on: true)
-                talked = try TalkedBefore(["thanks"], did: [], server: server)
-            }
-            let look = MacLook(mode, .white, reduceMotion: false)
-            try await withHako(japanese + ["--login"], look: look, before: start) { hako in
-                try await Record.wait(
-                    for: "Hako listens for Option+Space", in: hako,
-                    lines: "registered the global hotkeys")
-                try await openBots(hako)
-                try await waitText("thanks", hako, "it shows what was said before")
-                try await makesAnother(hako)
-                try await Task.sleep(for: .seconds(1))
-                try show("\(mode.rawValue)-new", hako)
-                try await Keyboard.type("hello")
-                try await Keyboard.press(.enter)
-                for at in 0..<4 { try show("\(mode.rawValue)-sent\(at)", hako) }
-            }
-        }
-
         /// An answer comes in sight as it arrives, and the window goes down with it until the
         /// user looks at what is above. Then nothing moves by itself.
         @Test func followsAnAnswer() async throws {
@@ -511,11 +484,4 @@ func waitText(
 private func click(_ frame: CGRect) async throws {
     try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
     try await Pointer.park()
-}
-
-private func show(_ name: String, _ hako: Hako) throws {
-    let file = FileManager.default.temporaryDirectory.appending(path: "\(name).png")
-    try Screen.shoot(window: BotsWindow.windows(of: hako)[0].id, to: file)
-    let data = try Data(contentsOf: file).base64EncodedString()
-    print("PICTURE \(name) \(data)")
 }
