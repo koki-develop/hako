@@ -37,7 +37,7 @@ type FollowingProps = {
   onNearTop: () => void;
   // How much of the bottom the box to write in covers.
   covered: number;
-  // What was said so far (`saidIn`), which is another set only when that changes.
+  // What was said so far (`saidIn`).
   said: Set<string>;
   onBelow: (below: Below) => void;
 };
@@ -69,7 +69,7 @@ export function useFollowing({
   // Whether it goes back to the end by itself, as the user pressed the button for that.
   const [returns, setReturns] = useState(false);
   const below = useRef<Below>(null);
-  // What was said by the time the user went up.
+  // What was said the last time it was drawn.
   const heard = useRef(said);
 
   const own = question?.id;
@@ -112,16 +112,16 @@ export function useFollowing({
   }, [restOf, topOf]);
 
   // With half of what shows gone out of sight, the end is. A little further up, the user sees the
-  // way back. It stays until they are at the end, and does not come and go halfway.
+  // way back. It stays until they are at the end, and does not come and go halfway. Closing what
+  // was opened can have the end in sight again, while it does not follow yet.
   const tell = useCallback(() => {
-    if (follows.current) {
-      below.current = null;
-      heard.current = said;
-    } else if (below.current === null && restOf() > (view.current!.clientHeight - covered) / 2) {
+    const rest = restOf();
+    if (follows.current || rest <= NEAR) below.current = null;
+    else if (below.current === null && rest > (view.current!.clientHeight - covered) / 2) {
       below.current = "read";
     }
     onBelow(below.current);
-  }, [restOf, covered, said, onBelow]);
+  }, [restOf, covered, onBelow]);
 
   useLayoutEffect(() => {
     follows.current = true;
@@ -182,10 +182,10 @@ export function useFollowing({
       box.scrollTop += box.scrollHeight - seen.current.height;
     }
     // What comes above was said before.
-    if (first !== seen.current.first) heard.current = said;
-    else if (!follows.current && [...said].some((one) => !heard.current.has(one))) {
+    if (first === seen.current.first && [...said].some((one) => !heard.current.has(one))) {
       below.current = "new";
     }
+    heard.current = said;
     tell();
     seen.current = { first, height: box.scrollHeight, top: topOf(), rest: restOf() };
     // Also when there is too little to scroll, as not everything is shown.

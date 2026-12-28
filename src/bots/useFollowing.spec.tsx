@@ -2,7 +2,7 @@ import { act, render } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Change, Did, Item, Question } from "./backend";
+import type { Change, Did, Item, Question, State } from "./backend";
 import { Conversation, type End } from "./Conversation";
 import { type Talk, told } from "./talk";
 import type { Below } from "./useFollowing";
@@ -149,6 +149,10 @@ function start() {
     },
     asks() {
       asked = question as never;
+      rerender(drawn(talk));
+    },
+    now(value: State) {
+      talk = told(talk, "a", { bot: "a", type: "now", value })!;
       rerender(drawn(talk));
     },
     // As the user does, and then the browser tells the page.
@@ -372,6 +376,8 @@ test.each<[string, Change]>([
 test("says that a question is new", () => {
   const { below, asks, scroll } = start();
   scroll(-300);
+  // Its place is by the end.
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockReturnValue(others);
   asks();
   expect(below()).toBe("new");
 });
@@ -402,6 +408,27 @@ test.each<[string, Change]>([
   scroll(-300);
   changes(change);
   expect(below()).toBe("read");
+});
+
+test("a failure is new each time", () => {
+  const { below, now, scroll } = start();
+  now({ type: "failed", value: failed });
+  scroll(-20);
+  now({ type: "working" });
+  expect(below()).toBeNull();
+  now({ type: "failed", value: failed });
+  expect(below()).toBe("new");
+});
+
+test("does not offer the way to an end that is in sight again", () => {
+  const { below, scroll } = start();
+  scroll(-20);
+  others += 300;
+  resized();
+  expect(below()).toBe("read");
+  others -= 320;
+  resized();
+  expect(below()).toBeNull();
 });
 
 test("goes back to the end by a glide of the last window, and follows again", () => {

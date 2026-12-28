@@ -84,7 +84,7 @@
       color-mix(in srgb, var(--ink, CanvasText) 12%, transparent),
       color-mix(in srgb, var(--ink, CanvasText) 16%, transparent)
     );
-  /* What is always there with the page passing below: the box to write in. */
+  /* What is always there with the page passing below, as the box to write in. */
   --shadow-rest: var(--edge-float), 0 4px 16px -4px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 40%));
   /* What opened by the part that was pressed: a menu, the preview of a file.
      A picture of such a thing has it too, as the launcher in a dialog. */

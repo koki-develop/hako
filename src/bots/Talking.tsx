@@ -66,7 +66,14 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
     void bots.onSay(who.id, parts, answers);
   };
 
-  const toEnd = <ToEnd ref={button} below={below} onPress={() => end.current!.show()} />;
+  const toEnd = (
+    <ToEnd
+      ref={button}
+      below={below}
+      onPress={() => end.current!.show()}
+      onScroll={(pixels) => end.current!.scrollBy(pixels)}
+    />
+  );
   return (
     <>
       {talk.title !== null && (

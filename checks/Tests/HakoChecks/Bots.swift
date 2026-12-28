@@ -160,7 +160,7 @@ extension Checks {
                     let last = try BotsWindow.textFrame(lines[59], in: hako)
                     return last.maxY < box.minY && last.maxY > box.minY - 120
                 }
-                try await wait(for: "its end is above the box at \(box)", in: hako, isAtEnd)
+                try await wait(for: "its end is above the box at \(box)", in: hako, until: isAtEnd)
                 try await wait(for: "the button is gone", in: hako) {
                     (try? BotsWindow.buttonFrame(starting: end, in: hako)) == nil
                 }
@@ -175,7 +175,7 @@ extension Checks {
                 try await Pointer.wheel(at: place, pixels: 1000)
                 try await waitButton(end, hako)
                 try await Pointer.wheel(at: place, pixels: -5000)
-                try await wait(for: "the wheel goes there as well", in: hako, isAtEnd)
+                try await wait(for: "the wheel goes there as well", in: hako, until: isAtEnd)
             }
         }
 

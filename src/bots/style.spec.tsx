@@ -11,6 +11,7 @@ import { Menu } from "./Menu";
 import { Offers } from "./Offers";
 import { Queue } from "./Queue";
 import { Bubble, Chip } from "./Said";
+import { ToEnd } from "./ToEnd";
 import { Working } from "./Working";
 
 import "../values.css";
@@ -119,6 +120,20 @@ test("the pointer turns into a hand over the commands above the box to write in"
     </div>,
   );
   expect(cursorOf(screen.getByRole("option"))).toBe("pointer");
+});
+
+test("the button to the end is out of the way of the commands, which are in its place", () => {
+  const drawn = (offers: boolean) => (
+    <div className="composer">
+      <ToEnd ref={null} below="new" onPress={() => {}} onScroll={() => {}} />
+      {offers && <ul className="offers" />}
+    </div>
+  );
+  const { rerender } = render(drawn(false));
+  const isSeen = () => getComputedStyle(document.querySelector(".to-end")!).visibility;
+  expect(isSeen()).toBe("visible");
+  rerender(drawn(true));
+  expect(isSeen()).toBe("hidden");
 });
 
 test("the pointer turns into a hand over a link in an answer", () => {

@@ -367,6 +367,12 @@ test("a button goes back to the end, and leaves the keyboard in the box", async 
   expect(toEnd().getAttribute("aria-label")).toBe("一番下に移動");
   await changes({ type: "add", value: { item: answer("1", "はい"), before: null } });
   expect(toEnd().getAttribute("aria-label")).toBe("一番下に移動、未読あり");
+  // As the pointer is over it, and for Tab.
+  fireEvent.wheel(toEnd(), { deltaY: 50 });
+  expect(view.scrollTop).toBe(150);
+  const { DOCUMENT_POSITION_FOLLOWING } = Node;
+  expect(view.compareDocumentPosition(toEnd())).toBe(DOCUMENT_POSITION_FOLLOWING);
+  expect(toEnd().compareDocumentPosition(box())).toBe(DOCUMENT_POSITION_FOLLOWING);
   // A press that is not prevented would take the keyboard.
   expect(fireEvent.mouseDown(toEnd())).toBe(false);
   fireEvent.click(toEnd());

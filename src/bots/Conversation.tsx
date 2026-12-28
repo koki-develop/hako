@@ -39,6 +39,7 @@ import { HeldUp, Working } from "./Working";
 export type End = {
   // Goes to the end of it, or to what waits for an answer there.
   show: () => void;
+  scrollBy: (pixels: number) => void;
   // Gives it the keyboard, for the keys that scroll.
   focus: () => void;
 };
@@ -138,7 +139,11 @@ export function Conversation({
   });
   useImperativeHandle(
     ref,
-    () => ({ show: onToEnd, focus: () => view.current!.focus({ preventScroll: true }) }),
+    () => ({
+      show: onToEnd,
+      scrollBy: (pixels) => (view.current!.scrollTop += pixels),
+      focus: () => view.current!.focus({ preventScroll: true }),
+    }),
     [onToEnd, view],
   );
 
