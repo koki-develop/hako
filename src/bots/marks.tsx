@@ -46,6 +46,22 @@ export function RestMark({ label }: { label: string }) {
   );
 }
 
+// Waits for an answer: someone speaks to the user, from the name on its left.
+export function AskMark({ label }: { label: string }) {
+  return (
+    <svg className="asks" viewBox="0 0 18 18" role="img" aria-label={label}>
+      <path
+        className="bubble"
+        d="M5.600 1h6.800A4.600 4.600 0 0 1 17 5.600v4.300a4.600 4.600 0 0 1-4.600 4.600H8.300L4.900 17.200a.7.7 0 0 1-1.150-.55V14.100A4.600 4.600 0 0 1 1 9.900V5.600A4.600 4.600 0 0 1 5.600 1z"
+      />
+      <path
+        d="M7.050 5.900A2 2 0 1 1 9.900 7.700c-.65.35-.9.700-.9 1.300M9 11.500v.1"
+        strokeWidth="1.8"
+      />
+    </svg>
+  );
+}
+
 export function SendMark() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">

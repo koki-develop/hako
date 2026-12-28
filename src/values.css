@@ -66,11 +66,14 @@
   /* The text of a button that cannot be pressed yet, which can still be read. */
   --cannot: color-mix(in srgb, var(--ink, CanvasText) 50%, transparent);
 
-  /* For the two below alone. */
+  /* For the three below alone. */
   --blue: light-dark(#0a6fe8, #3d9bff);
   /* The dot of what the user has not seen yet. Blue, as in Mail: a dark one would be like text and
      like what is chosen, and a red one like something that failed. */
   --unread: var(--blue);
+  /* The speech bubble of what waits for an answer. It is for the user as that dot is, so it has its
+     blue. Its shape and size say that seeing it is not enough. */
+  --asks: var(--blue);
   /* What has the keyboard. Blue, as a red line looks like an error and a dark one like a choice. Two
      pixels away from a button (`outline-offset`), and inside a field or a row that ends at an edge. */
   --focus-ring: 2px solid var(--blue);

@@ -8,7 +8,7 @@ import { MakeMenu } from "./MakeMenu";
 import { BotMark, Spinner } from "./marks";
 import { Menu } from "./Menu";
 import { NameField } from "./NameField";
-import { Fold, Runs, Workers } from "./Workers";
+import { Asks, Does, Fold, Workers } from "./Workers";
 
 // How much room a menu needs at the pointer.
 const MENU = { width: 158, height: 126 };
@@ -72,7 +72,7 @@ export function Sidebar(props: SidebarProps) {
               <button
                 type="button"
                 className="bot"
-                data-unread={row.unread}
+                data-new={row.unread || row.asks}
                 data-menu={row.id === (menu?.id ?? asked)}
                 aria-current={isIn(row, open)}
                 onClick={() => onOpen(row.id)}
@@ -152,12 +152,13 @@ function isIn({ id, workers, expanded }: Row, open: string | null): boolean {
   return !(expanded && workers.some((worker) => worker.id === open));
 }
 
-function Sign({ row: { unread, atWork, workers, expanded } }: { row: Row }) {
+function Sign({ row: { asks, unread, atWork, workers, expanded } }: { row: Row }) {
+  // The ones that do not show.
+  const hidden = expanded ? [] : workers;
+  if (asks || hidden.some((worker) => worker.asks)) return <Asks />;
   if (unread) return <i className="dot" role="img" aria-label="未読" />;
   if (atWork) return <Spinner label="実行中" />;
-  // Of the ones that do not show.
-  if (expanded || workers.length === 0) return null;
-  return <Runs runs={workers.some(({ runs }) => runs)} />;
+  return hidden.length > 0 && <Does workers={hidden} />;
 }
 
 type RenameProps = {

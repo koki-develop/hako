@@ -32,6 +32,7 @@ The parts there are, and what each is for. Take one of these before you make ano
 | say that a list is empty                          | one quiet line in its place                                                                                               |
 | let something float                               | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                                                                       |
 | say what is not seen yet                          | the blue dot (`--unread`)                                                                                                 |
+| say that something goes on once the user answers  | the filled speech bubble with a ? (`AskMark` in `bots/marks.tsx`)                                                         |
 
 Not decided, as nothing has needed it: a form or a field of several lines in the settings, and a dialog that is filled in. Whoever needs one shows it to the owner first, and adds it here.
 
@@ -71,9 +72,16 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - Not red: an answer that came is no failure. [Mail](https://support.apple.com/en-gb/guide/mail/mlhlp1010) on the Mac has a blue dot for the same.
 - The ring of the keyboard is the same blue. A dot and a line around something are told apart by their shape, and a second blue would only be one more to tell apart.
 
+## The bubble of what waits for an answer
+
+- A worker, or a Bot, that asks something does nothing more until the user answers. So the bubble stays until then, while the dot goes once the user looked. The two never show on one row: the bubble comes first, and the last words of a Bot stay dark for what is new.
+- It has the blue of the dot, as both are there for the user. It is told from it by its shape and size, and is the only sign in the list that is filled and large, so that it is seen first. Yellow, as other apps have it, turned brown in light where it had 3:1.
+- A ? fits a permission, a question and a plan alike. An ! would say that something failed, and a clock that waiting is enough.
+- It is on the row of the one that asks, or on that of its Bot while the workers are folded. All signs are in one column at the right, so there is one place to look. The question itself is in the conversation of the Bot, where it is answered. Not chosen: its text in the list as well, which was cut off before it said what is to be allowed.
+
 ## The ring of the keyboard
 
-- It is blue, as a red line looks like an error and a dark one like the picture that is chosen. As a line, blue has no other meaning in Hako; as a dot it is what is not seen yet. It has 3.9:1 or more on each plain surface, where [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks for 3:1.
+- It is blue, as a red line looks like an error and a dark one like the picture that is chosen. As a line, blue has no other meaning in Hako; as a dot or a bubble it is what is there for the user. It has 3.9:1 or more on each plain surface, where [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks for 3:1.
 - Two pixels of room around a button show that the ring is no edge of it, on a black button and on a blue switch alike. A field and a row that reach an edge have it inside, where it is not cut off.
 - A box that is the one place to type has none: the caret says it.
 

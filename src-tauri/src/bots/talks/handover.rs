@@ -370,7 +370,10 @@ mod tests {
     /// one stays, and what there is now goes in a new one.
     #[test]
     fn has_what_every_hako_before_gives() {
-        let samples = [include_str!("handover/1.json")];
+        let samples = [
+            include_str!("handover/1.json"),
+            include_str!("handover/2.json"),
+        ];
         for sample in samples {
             let got: Got = serde_json::from_str(sample).unwrap();
             assert!(!got.talks.is_empty() && !got.list.is_empty());

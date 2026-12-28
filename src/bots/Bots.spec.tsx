@@ -40,6 +40,7 @@ const row = (id: string, name: string, more: Partial<Row> = {}): Row => ({
   name,
   mark: 0,
   says: "",
+  asks: false,
   unread: false,
   atWork: false,
   workers: [],
@@ -1811,7 +1812,7 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   begin.open = "b";
   kept.d = [];
   await start();
-  await menuOf(/ghasec停止中/, "削除…");
+  await menuOf(/ghasec返事待ち/, "削除…");
   expect(dialog()!.textContent).toContain("「ghasec」を削除しますか？");
   expect(dialog()!.textContent).toContain(
     "会話とメモが削除されます。\nこの操作は取り消せません。\n実行中のワーカーも停止します。",
@@ -1824,7 +1825,7 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   expect(callsOf("stop_bot")).toEqual([]);
   expect(document.activeElement).toBe(box("ghasec"));
 
-  await menuOf(/ghasec停止中/, "削除…");
+  await menuOf(/ghasec返事待ち/, "削除…");
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
   await settle();
   expect(callsOf("delete_bot")).toEqual([{ id: "b" }]);
@@ -2746,6 +2747,49 @@ test("shows the workers of a Bot below it, or what they do in its place", async 
   expect(items.map(({ textContent }) => textContent)).toEqual([LOGIN.title, TESTS.title]);
   const signs = screen.getAllByRole("img").map((sign) => sign.getAttribute("aria-label"));
   expect(signs).toEqual(["未読", "停止中", "実行中"]);
+});
+
+const signs = () => screen.queryAllByRole("img").map(({ ariaLabel }) => ariaLabel);
+
+test("shows what waits for an answer, on the row of the one that asks if that shows", async () => {
+  await start();
+  const ASKS = worker(3, "公開する", { asks: true });
+  await has([LOGIN, TESTS, ASKS]);
+  expect(signs()).toEqual(["停止中", "実行中", "返事待ち"]);
+  // Below the Bot there are no rows for them then, and this comes before all else.
+  await has([LOGIN, TESTS, ASKS], { expanded: false });
+  expect(signs()).toEqual(["返事待ち"]);
+  await has([ASKS], { expanded: false, unread: true, atWork: true });
+  expect(signs()).toEqual(["返事待ち"]);
+  // What the Bot itself said is on its own row all the same.
+  await has([ASKS], { unread: true });
+  expect(signs()).toEqual(["未読", "返事待ち"]);
+  await has([ASKS], { asks: true, says: "色は？", unread: true });
+  expect(signs()).toEqual(["返事待ち", "返事待ち"]);
+
+  // One is answered, and another still waits.
+  await has([worker(1, "ログインを直す", { asks: true }), ASKS], { expanded: false });
+  await has([worker(1, "ログインを直す", { runs: true }), ASKS], { expanded: false });
+  expect(signs()).toEqual(["返事待ち"]);
+  await has([TESTS], { expanded: false });
+  expect(signs()).toEqual(["実行中"]);
+});
+
+test("has the question in the conversation of a Bot with the sign, and until the answer", async () => {
+  await start();
+  const ASKS = worker(1, "ログインを直す", { asks: true });
+  const question = { ...command, id: "w1" };
+  news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { workers: [ASKS] }) });
+  await settle();
+  expect(signs()).toEqual(["返事待ち"]);
+  fireEvent.click(screen.getByRole("button", { name: /^ghasec返事待ち/ }));
+  await settle();
+  const value = [{ worker: ASKS.id, title: ASKS.title, wish: "のワーカーが", question }];
+  news.onmessage({ bot: "b", type: "asking", value });
+  await settle();
+  expect(screen.getByRole("form", { name: /ログインを直す/ })).toBeTruthy();
+  // It was seen, which is no answer.
+  expect(signs()).toEqual(["返事待ち"]);
 });
 
 const NO_WORKERS = "ワーカーはありません";

@@ -363,7 +363,8 @@ aside {
   white-space: nowrap;
 }
 
-.bot[data-unread="true"] small {
+/* What is new, or waits for an answer. */
+.bot[data-new="true"] small {
   color: var(--ink);
 }
 
@@ -399,6 +400,34 @@ aside {
   height: 7px;
   border-radius: var(--radius-pill);
   background: var(--unread);
+}
+
+/* Larger than the others and the only one that is filled, as it alone needs the user. */
+.asks {
+  width: 18px;
+  height: 18px;
+  stroke: var(--on-strong);
+}
+
+.asks .bubble {
+  fill: var(--asks);
+  stroke: none;
+}
+
+/* Once, as it comes. */
+@media (prefers-reduced-motion: no-preference) {
+  .asks {
+    animation: comes 0.2s ease-out;
+  }
+}
+
+@keyframes comes {
+  from {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.12);
+  }
 }
 
 .spinner,

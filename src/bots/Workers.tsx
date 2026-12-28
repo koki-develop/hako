@@ -1,7 +1,7 @@
 import { named } from "./asks";
 import type { Row, WorkerRow } from "./backend";
 import { keepKeyboard } from "./keyboard";
-import { Chevron, RestMark, Spinner } from "./marks";
+import { AskMark, Chevron, RestMark, Spinner } from "./marks";
 
 type FoldProps = { row: Row; onExpand: (expanded: boolean) => void };
 
@@ -34,17 +34,17 @@ export function Workers({ name, workers, open, onOpen }: WorkersProps) {
   if (workers.length === 0) return <p className="no-workers">ワーカーはありません</p>;
   return (
     <ul className="workers" aria-label={`${named(name)}のワーカー`}>
-      {workers.map(({ id, title, runs }) => (
-        <li key={id}>
+      {workers.map((worker) => (
+        <li key={worker.id}>
           <button
             type="button"
             className="worker"
-            aria-current={id === open}
-            onClick={() => onOpen(id)}
+            aria-current={worker.id === open}
+            onClick={() => onOpen(worker.id)}
           >
-            <span className="title">{title}</span>
+            <span className="title">{worker.title}</span>
             <span className="sign">
-              <Runs runs={runs} />
+              <Does workers={[worker]} />
             </span>
           </button>
         </li>
@@ -53,7 +53,17 @@ export function Workers({ name, workers, open, onOpen }: WorkersProps) {
   );
 }
 
-// Whether something goes on, of a worker or of all that a Bot has.
-export function Runs({ runs }: { runs: boolean }) {
-  return runs ? <Spinner label="実行中" /> : <RestMark label="停止中" />;
+// What these do, a worker or all that a Bot has: first what the user has to do something about.
+export function Does({ workers }: { workers: WorkerRow[] }) {
+  if (workers.some(({ asks }) => asks)) return <Asks />;
+  return workers.some(({ runs }) => runs) ? (
+    <Spinner label="実行中" />
+  ) : (
+    <RestMark label="停止中" />
+  );
+}
+
+// A Bot or a worker that goes on only once the user answered.
+export function Asks() {
+  return <AskMark label="返事待ち" />;
 }
