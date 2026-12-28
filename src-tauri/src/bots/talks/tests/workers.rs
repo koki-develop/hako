@@ -649,6 +649,10 @@ fn the_conversation_has_what_the_list_says_waits_for_an_answer() {
     };
     let yes: Step = |hako, _| hako.talks.answer(&hako.worker(), "q", &Answer::Yes);
     let no: Step = |hako, _| hako.talks.answer(&hako.worker(), "q", &Answer::No);
+    let words: Step = |hako, _| {
+        let is_said = hako.talks.say(&hako.worker(), &["別の方法で".into()], true);
+        assert!(is_said.unwrap());
+    };
     let bot_yes: Step = |hako, _| hako.talks.answer(&hako.bot.id, "b", &Answer::Yes);
     let over: Step = |_, hear| hear(OVER);
     // Whether the Bot waits, and its worker.
@@ -658,6 +662,7 @@ fn the_conversation_has_what_the_list_says_waits_for_an_answer() {
         ("the worker, seen", (false, true), &[asks, seen]),
         ("allowed", (false, false), &[asks, yes]),
         ("refused", (false, false), &[asks, no]),
+        ("answered in words", (false, false), &[asks, words]),
         ("taken back", (false, false), &[asks, takes_back]),
         (
             "one of two answered",

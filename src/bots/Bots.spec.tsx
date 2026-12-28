@@ -2759,7 +2759,7 @@ test("shows what waits for an answer, on the row of the one that asks if that sh
   // Below the Bot there are no rows for them then, and this comes before all else.
   await has([LOGIN, TESTS, ASKS], { expanded: false });
   expect(signs()).toEqual(["返事待ち"]);
-  await has([ASKS], { expanded: false, unread: true });
+  await has([ASKS], { expanded: false, unread: true, atWork: true });
   expect(signs()).toEqual(["返事待ち"]);
   // What the Bot itself said is on its own row all the same.
   await has([ASKS], { unread: true });
