@@ -23,8 +23,9 @@ import { Decided } from "./Decided";
 import { Finished } from "./Finished";
 import { Markdown } from "./Markdown";
 import { plain } from "./markup";
+import { MessageLine } from "./MessageLine";
 import { Outcome } from "./Outcome";
-import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";
+import { NOTHING_OPEN, ofMessage, openedOne, type Opened, partsOf } from "./past";
 import { Bubble } from "./Said";
 import { Steps } from "./Steps";
 import { lastAnswer, lastItem, lastTrouble, saidIn, type Talk } from "./talk";
@@ -412,10 +413,12 @@ const Shown = memo(function Shown({
       return <Bubble parts={what.parts} />;
     case "told":
       return (
-        <div className="said told" role="group" aria-label={by}>
-          <BotMark mark={mark} small />
-          <span>{what.text}</span>
-        </div>
+        <MessageLine
+          picture={<BotMark mark={mark} small />}
+          words={ofMessage(by)}
+          text={what.text}
+          onOpened={onOpened}
+        />
       );
     case "answer":
       return (
