@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Checks when compare-load.sh takes a new Hako for one that takes more of the Mac than
+# an old one, and that measure-load.sh measures the two in turn. One that calls out for
+# chance is soon read by nobody, and one that says nothing lets Hako grow heavy.
+#
+# The tools of macOS are stand-ins here (swift-stand-ins.sh), so it runs anywhere.
+#
+# usage: check-load.sh
+set -euo pipefail
+
+scripts="$(cd "$(dirname "$0")" && pwd)"
+workdir="$(mktemp -d)"
+trap 'rm -rf "$workdir"' EXIT
+export WORKDIR="$workdir" TMPDIR="$workdir" RUNNER_TEMP="$workdir" PATH="$workdir/bin:$PATH"
+export GITHUB_STEP_SUMMARY="$workdir/summary"
+
+fail() {
+  echo "FAILED: $1" >&2
+  sed 's/^/  /' "$workdir/output" >&2
+  exit 1
+}
+
+# usage: numbers <what is measured> <pass> <those of the old one> <those of the new one>
+numbers() {
+  jq -nc --arg measure "$1" --argjson pass "$2" --arg base "$3" --arg new "$4" '
+    {$base, $new} | to_entries[] | .key as $version | .value | split(" ")[]
+    | {$pass, $version, scene: "rest", part: "hako", $measure, value: tonumber}'
+}
+# usage: expect <more or same> <what it is about> <the numbers>...
+expect() {
+  local expected="$1" what="$2" seen="same"
+  shift 2
+  printf '%s\n' "$@" >"$workdir/numbers"
+  "$scripts/compare-load.sh" "$workdir/numbers" >"$workdir/output" 2>&1 || fail "it fails with $what"
+  if grep -q '^more: ' "$workdir/output"; then seen="more"; fi
+  [[ "$seen" == "$expected" ]] || fail "with $what, the new one counts as $seen, not $expected"
+}
+few="1.5 1.6 1.7 1.6 1.4"
+expect same "the same numbers" "$(numbers cpu 1 "$few" "$few")"
+expect more "half as much again" "$(numbers cpu 1 "$few" "2.3 2.4 2.5 2.2 2.1")"
+expect same "half as much" "$(numbers cpu 1 "2.3 2.4 2.5 2.2 2.1" "$few")"
+expect same "a little more each time" "$(numbers cpu 1 "$few" "1.75 1.8 1.85 1.8 1.75")"
+expect more "one time that was no more" "$(numbers cpu 1 "$few" "2.3 2.4 1.65 2.2 2.1")"
+expect same "two pairs that were no more" "$(numbers cpu 1 "1.4 1.5 1.6 1.7 1.8" "2.3 2.4 1.65 2.2 2.1")"
+expect same "numbers that are all over the place" "$(numbers cpu 1 "1 4 1 3.5 2" "3 1 4.5 3 1.5")"
+expect same "twice next to nothing" "$(numbers cpu 1 "0.1 0.1 0.1 0.1 0.1" "0.2 0.2 0.2 0.2 0.2")"
+expect more "something where there was nothing" "$(numbers cpu 1 "0 0 0 0 0" "2 2 2 2 2")"
+expect more "more in both passes" "$(numbers cpu 1 "$few" "3 3 3 3 3")" "$(numbers cpu 2 "$few" "3 3 3 3 3")"
+expect same "more in the first pass alone" "$(numbers cpu 1 "$few" "3 3 3 3 3")" "$(numbers cpu 2 "$few" "$few")"
+expect more "an eighth more memory" "$(numbers memory 1 "80 81 80 82 80" "90 91 92 90 90")"
+expect same "an eighth more wakeups" "$(numbers wakeups 1 "80 81 80 82 80" "90 91 92 90 90")"
+expect same "an eighth more of little memory" "$(numbers memory 1 "8 8 8 8 8" "9 9 9 9 9")"
+expect same "a start that takes a tenth more" "$(numbers start 1 "2000 2000 2000 2000 2000" "2200 2200 2200 2200 2200")"
+expect same "a start that takes 90 ms more" "$(numbers start 1 "300 300 300 300 300" "390 390 390 390 390")"
+expect more "a start that takes a quarter more" "$(numbers start 1 "2000 2000 2000 2000 2000" "2500 2500 2500 2500 2500")"
+expect same "2 ms more each time" "$(numbers each 1 "5 5 5 5 5" "7 7 7 7 7")"
+expect more "4 ms more each time" "$(numbers each 1 "5 5 5 5 5" "9 9 9 9 9")"
+expect more "one thing that is more among others" "$(numbers cpu 1 "$few" "$few")" "$(numbers memory 1 "80 80 80 80 80" "99 99 99 99 99")"
+[[ "$(grep -c '^more: rest, hako, memory: 80 MB to 99 MB$' "$workdir/output")" == 1 && "$(grep -c '^more: ' "$workdir/output")" == 1 ]] ||
+  fail "it does not name the one thing that is more"
+grep -qxF '| rest | hako | processor | 1.6 % | 1.6 % |  |' "$workdir/output" || fail "the table lacks what is the same"
+for bad in "" "$(numbers cpu 1 "1 2 3" "1 2")" "$(numbers cpu 1 "1 2" "1 2" | grep base)" "$(numbers speed 1 1 1)" "{"; do
+  printf '%s' "$bad" >"$workdir/numbers"
+  if "$scripts/compare-load.sh" "$workdir/numbers" >"$workdir/output" 2>&1; then fail "it passes with: $bad"; fi
+done
+
+# shellcheck source=.github/scripts/swift-stand-ins.sh
+source "$scripts/swift-stand-ins.sh"
+cat >"$workdir/tests" <<'TESTS'
+HakoChecks.Checks/Hotkey/changes()
+HakoChecks.Checks/Load/launcher()
+HakoChecks.Checks/Load/bots()
+HakoChecks.Checks/Update/byItself()
+TESTS
+# A disk image has the Hako with its own name in it.
+cat >"$workdir/bin/diskutil" <<'DISKUTIL'
+#!/usr/bin/env bash
+if [[ "$1 $2" == "image attach" ]]; then
+  mkdir "$6/Hako.app"
+  echo "$7" >"$6/Hako.app/name"
+fi
+DISKUTIL
+cat >"$workdir/bin/ditto" <<'DITTO'
+#!/usr/bin/env bash
+cp -R "$1" "$2"
+DITTO
+# What each Hako takes is in $OLD or $NEW: a number for each time it is measured, the
+# last of which goes for those after it too.
+cat >"$workdir/bin/says" <<'SAYS'
+#!/usr/bin/env bash
+name="$(<"$HAKO_APP/name")"
+if [[ "$1" != "launcher()" ]]; then exit; fi
+echo "$name" >>"$WORKDIR/turns"
+read -ra takes <<<"$([[ "$name" == new.dmg ]] && echo "$NEW" || echo "$OLD")"
+time="$(grep -c "^$name$" "$WORKDIR/turns")"
+echo "load rest hako cpu ${takes[time <= ${#takes[@]} ? time - 1 : ${#takes[@]} - 1]}"
+echo "ok: Hako is at rest"
+SAYS
+chmod +x "$workdir"/bin/*
+
+measure() {
+  : >"$workdir/ran"
+  : >"$workdir/turns"
+  : >"$workdir/summary"
+  "$scripts/measure-load.sh" old.dmg new.dmg "$workdir/measured" >"$workdir/output" 2>&1
+}
+# usage: expect_turns <how many times both were measured>
+expect_turns() {
+  [[ "$(sort "$workdir/turns" | uniq -c | xargs)" == "$1 new.dmg $1 old.dmg" ]] || fail "the two are not measured $1 times each"
+}
+OLD=2 NEW=2 measure || fail "it fails when both take the same"
+expect_turns 6
+[[ "$(xargs <"$workdir/turns")" == "old.dmg new.dmg old.dmg new.dmg new.dmg old.dmg old.dmg new.dmg new.dmg old.dmg old.dmg new.dmg" ]] || fail "the same one goes first in each round"
+[[ "$(jq -s 'length' "$workdir/measured")" == 10 ]] || fail "the round that does not count is kept"
+grep -qxF '| rest | hako | processor | 2 % | 2 % |  |' "$workdir/summary" || fail "the summary lacks the table"
+if grep -q Hotkey "$workdir/ran" || grep -q Update "$workdir/ran"; then fail "it runs tests that measure nothing"; fi
+
+if OLD=2 NEW=4 measure; then fail "it passes when the new one takes more"; fi
+expect_turns 11
+grep -qxF 'more: rest, hako, processor: 2 % to 4 %' "$workdir/output" || fail "it does not say what is more"
+OLD=2 NEW="2 4 4 4 4 4 2" measure || fail "it fails for what is more in the first pass alone"
+expect_turns 11
+OLD=2 NEW="9 2" measure || fail "it fails for the round that does not count"
+
+# A test that fails once goes again, and not for ever.
+VERDICT="passed failed passed" OLD=2 NEW=2 measure || fail "it fails when a test failed once"
+[[ "$(jq -s 'length' "$workdir/measured")" == 10 ]] || fail "what a test that failed measured is kept"
+if VERDICT=failed OLD=2 NEW=2 measure; then fail "it passes when the tests fail"; fi
+grep -q '^FAILED: the base one could not be measured' "$workdir/output" || fail "it does not say which one could not be measured"
+
+[[ "$(grep -c '^try ' "$workdir/output")" == 2 ]] || fail "a test that always fails does not go twice"
+
+version="$(<"$scripts/../../checks/load-base.txt")"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "checks/load-base.txt is not a version: $version"
+echo "ok: a new Hako counts as heavier when it is, and not by chance"

@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # What the scripts that run the Swift tests in checks/ share. It is sourced,
 # not run: check-app.sh checks the app a run built, check-named.sh runs the tests
-# someone asked for, and check-update.sh updates an old Hako to a new one.
+# someone asked for, check-update.sh updates an old Hako to a new one, and
+# measure-load.sh measures what two versions take of the Mac.
 #
 # A check that fails leaves what the screen and Hako looked like in
 # $RUNNER_TEMP/check-evidence (or a temporary folder away from CI), which CI
@@ -73,9 +74,13 @@ list_update_tests() {
     grep -F "/Update/$name(" <<<"$tests" || fail "no check of the update is named $name"
   done
 }
+# Those that measure, which measure-load.sh runs.
+list_load_tests() {
+  list_tests | grep /Load/ || fail "swift test list lists no tests of the load"
+}
 # All the others.
 list_app_tests() {
-  list_tests | grep -v /Update/
+  list_tests | grep -vE '/(Update|Load)/'
 }
 
 # Has the tests start a copy of the Hako in a disk image, which macOS knows the

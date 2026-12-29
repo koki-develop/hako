@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks that check-app.sh, run once for each Mac, has every test of the app run
-# on one of them and on one alone, and leaves those of the suite Update to
-# check-update.sh. Each Mac works out the shares by itself and runs only its own,
+# on one of them and on one alone, and leaves those of the suites Update and Load
+# to check-update.sh and measure-load.sh. Each Mac works out the shares by itself and runs only its own,
 # so if these came out different, a test could run twice or not at all and no Mac
 # would notice.
 #
@@ -67,7 +67,7 @@ check_app() {
 # Runs the tests on 1, 2, 4 and 5 Macs, and checks that each runs once.
 expect_each_once() {
   local what="$1" expected ran count shard
-  expected="$(grep -v '/Update/' "$workdir/tests" | LC_ALL=C sort)"
+  expected="$(grep -vE '/(Update|Load)/' "$workdir/tests" | LC_ALL=C sort)"
   for count in 1 2 4 5; do
     : >"$workdir/ran"
     for ((shard = 1; shard <= count; shard++)); do
@@ -95,7 +95,7 @@ expect_first_of_two() {
 # were recorded and three that are new.
 cp "$root/checks/times.json" "$times"
 jq -r 'keys[]' "$times" >"$workdir/tests"
-echo 'HakoChecks.Checks/Update/byItself()' >>"$workdir/tests"
+printf 'HakoChecks.Checks/%s()\n' Update/byItself Load/launcher >>"$workdir/tests"
 expect_each_once "the times of Hako"
 sed '2d;5d' "$workdir/tests" >"$workdir/fewer"
 mv "$workdir/fewer" "$workdir/tests"

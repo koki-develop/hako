@@ -1,0 +1,50 @@
+# Throwaway: runs before load.yml is on main, from which alone it can be started by hand.
+# Delete it before the pull request is ready. OLD and NEW are the same for the first run.
+name: Try load
+permissions: {}
+defaults:
+  run:
+    shell: bash
+on:
+  push:
+    branches: [claude/project-thread-gcgn55]
+concurrency:
+  group: try-load
+  cancel-in-progress: true
+jobs:
+  measure:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      OLD: 0.34.1
+      NEW: 0.34.1
+      ROUNDS: 4
+    steps:
+      # The commit of v7.0.1 in actions.lock.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          gh release download "v$OLD" --pattern "Hako_${OLD}_*.dmg" --dir old
+          gh release download "v$NEW" --pattern "Hako_${NEW}_*.dmg" --dir new
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: echo "127.0.0.1 github.com" | sudo tee -a /etc/hosts
+      # One pass alone, of fewer rounds: this run has little time.
+      - run: |
+          sed -i '' -e "s/^rounds=5$/rounds=$ROUNDS/" -e "s/^if grep -q '^more: '.*/if false; then/" .github/scripts/measure-load.sh
+          grep -nE '^(rounds=|if false)' .github/scripts/measure-load.sh
+          .github/scripts/measure-load.sh old/*.dmg new/*.dmg measured.jsonl
+        timeout-minutes: 38
+      # The host of the artifacts is out of reach of an agent, and the log is not.
+      - if: ${{ !cancelled() }}
+        run: cat measured.jsonl
+      - if: ${{ !cancelled() }}
+        run: |
+          mkdir seen
+          diskutil image attach --readOnly --nobrowse --mountPoint "$PWD/seen" old/*.dmg
+          ditto seen/Hako.app Hako.app
+          swift try/responsible.swift "$PWD/Hako.app/Contents/MacOS/hako"

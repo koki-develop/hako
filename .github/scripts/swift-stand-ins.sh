@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # Stand-ins for the tools of macOS that the scripts which run the Swift tests
 # use, so that these scripts are checked on Linux. It is sourced, not run, by
-# check-shards.sh, check-named-checks.sh and check-update-names.sh, which have
-# WORKDIR set to a folder of theirs and $WORKDIR/bin first in PATH.
+# check-shards.sh, check-named-checks.sh, check-update-names.sh and check-load.sh,
+# which have WORKDIR set to a folder of theirs and $WORKDIR/bin first in PATH.
 #
 # The stand-in for swift lists the tests in $WORKDIR/tests, in another order
 # each time. It runs a test when a filter matches its identifier followed by
@@ -15,7 +15,8 @@
 #   failed   a test fails, and leaves a picture
 #   crashed  the tests pass, and then swift does not end well
 #   hangs    the first test never ends
-# MISSED is how many of the tests it says it did not run.
+# MISSED is how many of the tests it says it did not run. A test prints what
+# $WORKDIR/bin/says prints for its name, where there is one.
 
 mkdir "$WORKDIR/bin"
 cat >"$WORKDIR/bin/swift" <<'SWIFT'
@@ -43,6 +44,7 @@ run_tests() {
         name="${id##*/}"
         echo "Test $name started."
         if [[ "$verdict" == hangs ]]; then sleep 60; fi
+        if [[ -x "$WORKDIR/bin/says" ]]; then "$WORKDIR/bin/says" "$name"; fi
         echo "Test $name ended."
         echo "$id" >>"$WORKDIR/ran"
         echo "    <testcase classname=\"${suite//\//.}\" name=\"$name\" time=\"${TOOK:-1.25}\" />" >>"$results"
