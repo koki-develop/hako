@@ -36,13 +36,13 @@ public enum KeyRepeat {
     public static func restore() async throws {
         guard let saved = try? String(contentsOf: savedFile, encoding: .utf8) else { return }
         try write(saved.isEmpty ? nil : saved)
+        try FileManager.default.removeItem(at: savedFile)
         try await wait(
-            for: "macOS repeats a key as before the check",
+            for: "macOS repeats a key again",
             seen: "it waits \((try? delay()) ?? -1) seconds"
         ) {
             try delay() < 60
         }
-        try FileManager.default.removeItem(at: savedFile)
     }
 
     /// The seconds macOS waits, as an app that starts now is told: one that runs already,

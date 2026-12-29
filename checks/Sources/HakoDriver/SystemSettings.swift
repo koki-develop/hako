@@ -26,8 +26,8 @@ public enum SystemSettings {
                 + " to set dark mode to \(dark)")
     }
 
-    /// Has macOS go by the settings of the keyboard as `defaults` has written them, which
-    /// it does once the user logs in again otherwise.
+    /// Has macOS go by the settings of the keyboard that `defaults` has written. Without it,
+    /// an app that starts after that is told the ones from before.
     static func apply() throws {
         try run(
             "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings",
