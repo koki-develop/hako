@@ -225,26 +225,26 @@ impl Talks {
         }
         all.to_start = to_start;
         let ids = in_order(&all);
-        drop(all);
         log::info!("took over {} Bots and workers", ids.len());
-
-        let talks = self.clone();
-        thread::spawn(move || talks.catch_up(ids));
-    }
-
-    /// Reads the conversations of the Bots, and has Hako Bots go on after that.
-    fn catch_up(&self, ids: Vec<String>) {
-        // What the workers ask is part of what there is to know of their Bot.
+        // What the workers ask is part of what there is to know of their Bot. So it is asked
+        // for before the user can open the Bot, and Hako Bots answers in that order.
         let (bots, workers): (Vec<_>, Vec<_>) = ids.into_iter().partition(|id| bot_of(id) == id);
-        for id in workers {
-            let mut all = self.lock();
-            if all.hako_bots.is_some() {
+        if all.hako_bots.is_some() {
+            for id in workers {
                 self.change(&mut all, &id, |_, ask| {
                     ask(Ask::CatchUp { after: 0 });
                     Vec::new()
                 });
             }
         }
+        drop(all);
+
+        let talks = self.clone();
+        thread::spawn(move || talks.catch_up(bots));
+    }
+
+    /// Reads the conversations of the Bots, and has Hako Bots go on after that.
+    fn catch_up(&self, bots: Vec<String>) {
         for id in &bots {
             if let Err(error) = self.load(id) {
                 log::error!("failed to have the conversation of a Bot: {error}");
