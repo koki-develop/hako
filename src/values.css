@@ -34,6 +34,35 @@
   /* The least width of a button that answers: 「削除」 alone would be too small to hit. */
   --answer-width: 80px;
 
+  /* A black near that of the H in the logo, and hardly a hue in any grey, so that the pictures of the Bots are
+     what has colour. Light and dark are chosen apart, by eye and by `contrast.spec.ts`. */
+
+  /* Text, the strong button, a switch that is on, a ✓. */
+  --ink: light-dark(#181819, #eff0f1);
+  /* Text that only goes with other text, and a link outside a sentence. */
+  --quiet: light-dark(#5b5c5d, #9d9ea0);
+  /* The same where the one above is too faint: on a chosen row, in a menu, over what shows through.
+     A share gets lighter or darker with what it lies on. */
+  --quiet-over: color-mix(in srgb, var(--ink) 74%, transparent);
+  /* Parts one thing from another. */
+  --line: light-dark(#d1d2d5, #414243);
+
+  /* The surfaces, from the back to the front. In dark the nearer one is lighter, as a shadow hardly
+     shows there. Neither the first in light is white nor in dark black, so that what lies on it
+     stands out. */
+
+  /* What is read: a conversation. */
+  --paper: light-dark(#f7f7f8, #131314);
+  /* What goes around that, as a list at its side, and what the user said in it. */
+  --frame: light-dark(#ececee, #1f1f20);
+  /* What is in front: a box to write in, a dialog. */
+  --box: light-dark(#fff, #282829);
+  /* What opens over all else. */
+  --menu: light-dark(#fff, #38393b);
+  /* A window that is no conversation, as the settings or the first start: no white box to write in
+     lies on it in light, so it is white itself. */
+  --page: light-dark(var(--box), var(--frame));
+
   /* The name of what deletes or forces, the line that says what failed or may deceive, and what a
      change removed. Nothing else is red but the logo and the pictures of the Bots, which have reds of their own. */
   --danger: light-dark(#b8001c, #ff9a92);
@@ -46,28 +75,33 @@
   /* Shares of the colour of the text, so that a step is as large on any surface. The rows of the
      launcher have stronger ones, for the desktop behind the glass. */
   /* What has no surface of its own, under the pointer. */
-  --lit: color-mix(in srgb, var(--ink, CanvasText) 6%, transparent);
+  --lit: color-mix(in srgb, var(--ink) 6%, transparent);
   /* The chosen row. */
-  --chosen: color-mix(in srgb, var(--ink, CanvasText) 11%, transparent);
+  --chosen: color-mix(in srgb, var(--ink) 11%, transparent);
   /* A grey button, under the pointer, and pressed: it answers the press before the act is over.
      What has no surface takes `--fill-lit` when pressed. */
-  --fill: color-mix(in srgb, var(--ink, CanvasText) 9%, transparent);
-  --fill-lit: color-mix(in srgb, var(--ink, CanvasText) 15%, transparent);
-  --fill-pressed: color-mix(in srgb, var(--ink, CanvasText) 22%, transparent);
+  --fill: color-mix(in srgb, var(--ink) 9%, transparent);
+  --fill-lit: color-mix(in srgb, var(--ink) 15%, transparent);
+  --fill-pressed: color-mix(in srgb, var(--ink) 22%, transparent);
   /* The strong button, which ends a group: the colour of the text, with the text in that of the page.
      Under the pointer and pressed it gets nearer to the page, as nothing is darker than black. */
-  --strong: var(--ink, CanvasText);
-  --on-strong: light-dark(#fff, #17181a);
-  --strong-lit: color-mix(in srgb, var(--strong) 86%, var(--paper, Canvas));
-  --strong-pressed: color-mix(in srgb, var(--strong) 72%, var(--paper, Canvas));
+  --strong: var(--ink);
+  --on-strong: light-dark(var(--box), var(--paper));
+  --strong-lit: color-mix(in srgb, var(--strong) 86%, var(--paper));
+  --strong-pressed: color-mix(in srgb, var(--strong) 72%, var(--paper));
+  /* A switch that is off, and its knob. On, it has the colours of the strong button. In dark the knob
+     that is off is grey: white, it would be as light as a switch that is on. */
+  --switch-off: color-mix(in srgb, var(--ink) 18%, transparent);
+  --knob-off: light-dark(#fff, #9d9ea0);
   /* The edge of what is filled in or chosen from: a field, a menu of values, a hotkey. It alone says
      where to press, so it is 3:1 on every surface it is on. A line that only parts things is fainter. */
-  --field-edge: color-mix(in srgb, var(--ink, CanvasText) 52%, transparent);
+  --field-edge: color-mix(in srgb, var(--ink) 57%, transparent);
   /* The text of a button that cannot be pressed yet, which can still be read. */
-  --cannot: color-mix(in srgb, var(--ink, CanvasText) 50%, transparent);
+  --cannot: color-mix(in srgb, var(--ink) 50%, transparent);
 
-  /* For the three below alone. */
-  --blue: light-dark(#0a6fe8, #3d9bff);
+  /* What is the user's turn, by the three names below alone. It means nothing else, so a link, a
+     switch and a chosen row are not blue. */
+  --blue: light-dark(#0f6fe7, #53a0ff);
   /* The dot of what the user has not seen yet. Blue, as in Mail: a dark one would be like text and
      like what is chosen, and a red one like something that failed. */
   --unread: var(--blue);
@@ -81,8 +115,8 @@
   /* A shadow says only how near a thing is, and its line where it ends. */
   --edge-float: 0 0 0 1px
     light-dark(
-      color-mix(in srgb, var(--ink, CanvasText) 12%, transparent),
-      color-mix(in srgb, var(--ink, CanvasText) 16%, transparent)
+      color-mix(in srgb, var(--ink) 12%, transparent),
+      color-mix(in srgb, var(--ink) 16%, transparent)
     );
   /* What is always there with the page passing below, as the box to write in. */
   --shadow-rest: var(--edge-float), 0 4px 16px -4px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 40%));
@@ -97,7 +131,7 @@
 /* With Increase Contrast the line stands out at 3:1, as what floats may be as light as the page. */
 @media (prefers-contrast: more) {
   :root {
-    --edge-float: 0 0 0 1px color-mix(in srgb, var(--ink, CanvasText) 55%, transparent);
-    --field-edge: color-mix(in srgb, var(--ink, CanvasText) 75%, transparent);
+    --edge-float: 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+    --field-edge: color-mix(in srgb, var(--ink) 75%, transparent);
   }
 }

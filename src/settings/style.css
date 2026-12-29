@@ -3,17 +3,10 @@
   font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   font-size: var(--text-control);
 
-  /* The blue of macOS. WebKit gives a page this one whatever accent colour the Mac has. */
-  --selected: -apple-system-selected-content-background;
-  --on: AccentColor;
-  --quiet: color-mix(in srgb, CanvasText 74%, transparent);
-  --page: light-dark(#fff, #1e1e1e);
-  /* The rows on it. */
-  --group: light-dark(#f6f6f6, #282828);
-  --dialog: light-dark(#fff, #2c2c2e);
+  /* The rows on the page. */
+  --group: light-dark(var(--paper), var(--box));
   /* A field, which is of the shade of the page and has an edge, and no grey surface as a button. */
   --field: var(--page);
-  --link: light-dark(#0058c4, #8ac4ff);
 }
 
 /* The window itself draws what is behind the sidebar, so the page stays see-through. */
@@ -24,7 +17,7 @@ body,
   margin: 0;
   overflow: hidden;
   background: transparent;
-  color: CanvasText;
+  color: var(--ink);
   cursor: default;
   -webkit-user-select: none;
   user-select: none;
@@ -59,10 +52,11 @@ select:focus-visible {
   flex: none;
   flex-direction: column;
   width: 200px;
+  --quiet: var(--quiet-over);
 
   /* Tinted, so that the small text reads whatever the desktop shows through:
      over white in dark mode and over black in light mode, too. */
-  background: color-mix(in srgb, Canvas 40%, transparent);
+  background: color-mix(in srgb, var(--page) 40%, transparent);
 }
 
 /* Under the buttons macOS draws, and as wide as the sidebar to drag the window by. */
@@ -99,14 +93,7 @@ select:focus-visible {
 }
 
 .category[aria-current] {
-  background: var(--selected);
-  color: #fff;
-  font-weight: 400;
-}
-
-[data-in-front="false"] .category[aria-current] {
-  background: -apple-system-unemphasized-selected-content-background;
-  color: inherit;
+  background: var(--chosen);
 }
 
 .category-icon,
@@ -141,7 +128,7 @@ select:focus-visible {
   align-items: center;
   gap: 3px;
   border-radius: var(--radius-small);
-  color: var(--link);
+  color: var(--quiet);
   cursor: pointer;
 }
 
@@ -220,7 +207,7 @@ select:focus-visible {
 }
 
 .row + .row {
-  border-top: 1px solid color-mix(in srgb, CanvasText 10%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
 }
 
 .hotkey-name {
@@ -233,7 +220,7 @@ select:focus-visible {
   flex: none;
   width: 17px;
   height: 17px;
-  color: color-mix(in srgb, CanvasText 78%, transparent);
+  color: color-mix(in srgb, var(--ink) 78%, transparent);
   fill: currentColor;
 }
 
@@ -241,7 +228,7 @@ select:focus-visible {
   flex: none;
   width: 17px;
   height: 17px;
-  color: color-mix(in srgb, CanvasText 78%, transparent);
+  color: color-mix(in srgb, var(--ink) 78%, transparent);
   fill: none;
   stroke: currentColor;
   stroke-width: 1.25;
@@ -286,14 +273,14 @@ select:focus-visible {
 /* Under the pointer, what can be pressed looks like it. */
 .hotkey-field:hover .hotkey:enabled:not([data-choosing="true"]),
 .app:not([data-gone]):hover .hotkey:not([data-choosing="true"]) {
-  background: color-mix(in srgb, CanvasText 6%, var(--field));
+  background: color-mix(in srgb, var(--ink) 6%, var(--field));
   box-shadow: inset 0 0 0 1px var(--field-edge);
-  color: CanvasText;
+  color: var(--ink);
 }
 
 .hotkey-field .hotkey:enabled:active:not([data-choosing="true"]),
 .app:not([data-gone]) .app-line:active .hotkey:not([data-choosing="true"]) {
-  background: color-mix(in srgb, CanvasText 15%, var(--field));
+  background: color-mix(in srgb, var(--ink) 15%, var(--field));
 }
 
 /* The button in it that removes the hotkey is always there for the Tab key and assistive
@@ -336,7 +323,7 @@ select:focus-visible {
 }
 
 .select select:hover {
-  background: color-mix(in srgb, CanvasText 6%, var(--field));
+  background: color-mix(in srgb, var(--ink) 6%, var(--field));
 }
 
 .select svg {
@@ -385,7 +372,7 @@ select:focus-visible {
   padding: 0 12px;
   border-radius: var(--radius-control);
   background: var(--fill);
-  color: CanvasText;
+  color: var(--ink);
 }
 
 :is(.push, .replace):hover {
@@ -419,6 +406,8 @@ select:focus-visible {
 }
 
 .app[data-selected="true"] {
+  --quiet: var(--quiet-over);
+
   background: var(--chosen);
 }
 
@@ -482,7 +471,7 @@ button.app-line:focus-visible {
 
 .app[data-gone] .hotkey {
   box-shadow: none;
-  background: color-mix(in srgb, CanvasText 4%, transparent);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
 }
 
 .app[data-gone] .app-name {
@@ -499,14 +488,14 @@ button.app-line:focus-visible {
 svg.app-icon {
   opacity: 0.25;
   fill: none;
-  stroke: Canvas;
+  stroke: var(--group);
   stroke-width: 1.2;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 svg.app-icon rect {
-  fill: CanvasText;
+  fill: var(--ink);
   stroke: none;
 }
 
@@ -522,11 +511,11 @@ svg.app-icon rect {
   height: 16px;
   padding: 1.5px;
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, CanvasText 18%, transparent);
+  background: var(--switch-off);
 }
 
 .switch[aria-checked="true"] {
-  background: var(--on);
+  background: var(--strong);
 }
 
 .switch:disabled {
@@ -538,12 +527,13 @@ svg.app-icon rect {
   width: 21px;
   height: 13px;
   border-radius: var(--radius-pill);
-  background: #fff;
+  background: var(--knob-off);
   box-shadow: 0 0.5px 2px rgb(0 0 0 / 25%);
   transition: transform 0.15s;
 }
 
 .switch[aria-checked="true"] .knob {
+  background: var(--on-strong);
   transform: translateX(12px);
 }
 
@@ -556,9 +546,11 @@ svg.app-icon rect {
 /* What is told apart by a faint shade gets an edge, as macOS gives its own. */
 @media (prefers-contrast: more) {
   :root {
-    --quiet: CanvasText;
+    --quiet: var(--ink);
+    --quiet-over: var(--ink);
   }
 
+  .category[aria-current],
   .group,
   .hotkey,
   .app[data-gone] .hotkey,
@@ -567,10 +559,10 @@ svg.app-icon rect {
   .push,
   .replace,
   .switch {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 60%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 60%, transparent);
   }
 
   .page {
-    border-left: 1px solid color-mix(in srgb, CanvasText 60%, transparent);
+    border-left: 1px solid color-mix(in srgb, var(--ink) 60%, transparent);
   }
 }

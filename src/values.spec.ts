@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 
+import radius from "./radius.css?raw";
 import values from "./values.css?raw";
 
 const sheets = import.meta.glob<string>(["./**/*.css", "!./values.css"], {
@@ -24,7 +25,26 @@ const all = Object.entries(sheets).flatMap(([file, sheet]) =>
 
 // Else a page could give a shared name another value.
 test("only values.css says what its names stand for", () => {
-  expect(all.filter(({ property }) => named.has(property))).toEqual([]);
+  const others = all
+    .filter(({ property }) => named.has(property))
+    .map(({ file, property, value }) => `${file} ${property}: ${value}`);
+
+  expect(others.sort()).toEqual([
+    // On what is chosen.
+    "./bots/style.css --quiet: var(--quiet-over)",
+    // On glass, where a share of black or white reads over any desktop and a shade does not.
+    "./launcher/style.css --line: color-mix(in srgb, CanvasText 12%, transparent)",
+    "./launcher/style.css --line: color-mix(in srgb, CanvasText 55%, transparent)",
+    "./launcher/style.css --quiet: color-mix(in srgb, CanvasText 74%, transparent)",
+    // With Increase Contrast.
+    "./screen.css --line: var(--ink)",
+    "./screen.css --quiet: var(--ink)",
+    "./settings/style.css --quiet-over: var(--ink)",
+    "./settings/style.css --quiet: var(--ink)",
+    // Over the material of the sidebar, and on a chosen row.
+    "./settings/style.css --quiet: var(--quiet-over)",
+    "./settings/style.css --quiet: var(--quiet-over)",
+  ]);
 });
 
 /** What a text may be set to: the sizes of `values.css` and two weights. */
@@ -81,7 +101,7 @@ test("a shadow that blurs is one that values.css names", () => {
 // So that the next test can read every colour there is.
 test("a colour is written as hex or rgb()", () => {
   const strays = all.filter(({ value }) =>
-    /\b(rgba|hsla?|hwb|lab|lch|oklab|oklch|color)\(|(?<![\w-])((dark|indian|orange)?red|crimson|firebrick|maroon|tomato|salmon)(?![\w-])/.test(
+    /\b(rgba|hsla?|hwb|lab|lch|oklab|oklch|color)\(|(?<![\w-])[a-z]*(white|black|gr[ae]y|silver|red|blue|green|yellow|orange|gold|pink|purple|violet|brown|cyan|aqua|teal|navy|salmon|coral|crimson|firebrick|maroon|tomato|magenta|fuchsia|indigo|olive|lime)(?![\w-])/.test(
       value,
     ),
   );
@@ -89,22 +109,85 @@ test("a colour is written as hex or rgb()", () => {
   expect(strays).toEqual([]);
 });
 
-test("a red is one that values.css names", () => {
+// Whatever else has a colour takes it, or a share of it, from `values.css`. So a colour in here is
+// a picture, or glass, and says why.
+test("a colour is one that values.css names", () => {
   const strays = all.flatMap(({ file, property, value }) =>
     [...value.matchAll(/#[\da-f]{3,8}\b|rgb\([^)]*\)/gi)]
-      .filter(([color]) => isRed(color))
+      // A mask has no colour, and a shadow is black. How far it blurs is for the test above.
+      .filter(
+        ([color]) =>
+          property !== "mask-image" &&
+          (!/shadow|filter/.test(property) || !/^rgb\((0 0 0|255 255 255) /.test(color)),
+      )
       .map(([color]) => `${file} ${property}: ${color}`),
   );
 
   expect([...new Set(strays)].sort()).toEqual([
-    // The surface of the lines a change removed, which is no text and no button.
+    // The line of a terminal, in its picture.
+    "./ai/style.css stroke: #fff",
+    // The lines a change added and removed, the only green there is and a red that is no text.
+    "./bots/style.css --added-text: #1c7339",
+    "./bots/style.css --added-text: #6cc581",
+    "./bots/style.css --added: rgb(46 184 92 / 17%)",
+    "./bots/style.css --added: rgb(63 185 80 / 15%)",
     "./bots/style.css --removed: rgb(240 72 72 / 11%)",
     "./bots/style.css --removed: rgb(248 81 73 / 16%)",
-    // The logo.
+    // Behind a picture that is seen large.
+    "./bots/style.css background: rgb(0 0 0 / 74%)",
+    // White on the red of a button.
+    "./launcher/actions.css color: #fff",
+    // Glass, and yellow for what a search found.
+    "./launcher/clipboard/style.css --edge: rgb(0 0 0 / 25%)",
+    "./launcher/clipboard/style.css --edge: rgb(255 255 255 / 28%)",
+    "./launcher/clipboard/style.css --found: rgb(255 204 0 / 38%)",
+    "./launcher/clipboard/style.css --found: rgb(255 204 0 / 50%)",
+    "./launcher/clipboard/style.css --panel: rgb(255 255 255 / 50%)",
+    "./launcher/clipboard/style.css --panel: rgb(255 255 255 / 7%)",
+    "./launcher/clipboard/style.css background: rgb(255 255 255 / 7%)",
+    "./launcher/style.css background: rgb(0 0 0 / 80%)",
+    "./launcher/uninstall/uninstall.css color: #fff",
+    // The page behind a question.
+    "./question.css background: rgb(0 0 0 / 24%)",
+    "./question.css background: rgb(0 0 0 / 50%)",
+    "./question.css color: #fff",
+    // The logo, and the ✓ on it.
     "./screen.css --square: #ff3b1f",
     "./screen.css --square: #ff4a2e",
+    "./screen.css stroke: #fff",
+    // The pictures of what macOS shows, and of the icon of Hako.
+    "./steps/style.css --on: #08f",
+    "./steps/style.css --on: #0a84ff",
+    "./steps/style.css --press-ink: #1d1d1f",
+    "./steps/style.css --press-ink: #fff",
+    "./steps/style.css --press: #3f3f42",
+    "./steps/style.css --press: #e3e3e7",
+    "./steps/style.css background: #fff",
+    "./steps/style.css fill: #17181a",
     "./steps/style.css fill: #ff3b1f",
+    "./steps/style.css fill: #fff",
+    // Glass.
+    "./switcher/style.css background: rgb(0 0 0 / 16%)",
+    "./switcher/style.css background: rgb(255 255 255 / 20%)",
+    "./toast/style.css background: rgb(227 227 227 / 65%)",
+    "./toast/style.css background: rgb(41 41 41 / 65%)",
   ]);
+});
+
+// The colours of macOS are other ones: its black is no ink, and its blue is none of Hako's.
+test("a page takes no colour of macOS, but for the shares on glass", () => {
+  const strays = all
+    .filter(({ value }) => /AccentColor|-apple-system-|\bCanvas/.test(value))
+    .filter(
+      ({ file, value }) =>
+        !/^\.\/(launcher|switcher)\//.test(file) ||
+        /AccentColor|-apple-|\bCanvas/.test(value.replace(/color-mix\(in srgb, CanvasText /g, "")),
+    )
+    .map(({ file, property, value }) => `${file} ${property}: ${value}`);
+
+  // Its glass lets so much through that only black and white read on it.
+  expect(strays).toEqual(["./toast/style.css color: CanvasText"]);
+  expect(values).not.toMatch(/AccentColor|Canvas/);
 });
 
 // One that does not react to a press seems not to have heard it.
@@ -134,7 +217,7 @@ test("what changes its shade under the pointer has one for a press too", () => {
     "./bots/style.css .queue li:is(:hover, :focus-within)",
     // The launcher is gone, or shows something else, as soon as a row is clicked.
     './launcher/style.css .launcher[data-pointer]:not([data-actions]) .hit:not([aria-selected="true"]):hover',
-    // A switch of macOS does not change its shade.
+    // A switch does not change its shade, as one of macOS does not.
     "./screen.css .switch, .switch:hover, .switch:active",
     // A rule for each of the two.
     './settings/style.css .hotkey-field:hover .hotkey:enabled:not([data-choosing="true"]), .app:not([data-gone]):hover .hotkey:not([data-choosing="true"])',
@@ -153,21 +236,26 @@ test("each name of values.css is used, and there is no other of its kind", () =>
   expect([...used].filter((name) => kinds.test(name) && !named.has(name))).toEqual([]);
 });
 
+// A name with a slip in it leaves the part without its colour, and nothing says so.
+test("each name a sheet uses is there", () => {
+  // A page has the sheets of its folder and those they share, which are in none.
+  const folder = (file: string) => file.split("/").slice(1, -1)[0];
+  const strays = all.flatMap(({ file, value }) => {
+    const near = Object.entries({ ...sheets, ...scripts })
+      .filter(([other]) => [undefined, folder(file)].includes(folder(other)))
+      .map(([, text]) => text);
+    const text = [values, radius, ...near].join("\n");
+    const there = new Set([...text.matchAll(/(--[\w-]+)"?\]?:/g)].map(([, name]) => name));
+    return [...value.matchAll(/var\((--[\w-]+)\)/g)]
+      .filter(([, name]) => !there.has(name))
+      .map(([, name]) => `${file} ${name}`);
+  });
+
+  expect([...new Set(strays)]).toEqual([]);
+});
+
 /** Whether a layer has a third length, its blur, other than 0. */
 function blurs(shadow: string) {
   const lengths = /(?:^|,)\s*(?:inset )?[\d.-]\S* [\d.-]\S* ([\d.]+)/g;
   return [...shadow.matchAll(lengths)].some(([, blur]) => Number(blur) > 0);
-}
-
-/** Clearly red to the eye: far more red than green, and no more blue than green by much. */
-function isRed(color: string) {
-  const [r, g, b] = color.startsWith("#")
-    ? (color.length < 6
-        ? Array.from(color.slice(1, 4), (c) => c + c)
-        : color.slice(1).match(/../g)!
-      )
-        .slice(0, 3)
-        .map((part) => parseInt(part, 16))
-    : color.match(/[\d.]+/g)!.map(Number);
-  return r > 120 && r - g >= 70 && Math.abs(g - b) < 60;
 }

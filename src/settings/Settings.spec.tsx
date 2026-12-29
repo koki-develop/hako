@@ -1,7 +1,7 @@
 import type { Channel } from "@tauri-apps/api/core";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 
 import type { Hotkeys, How, InUse, Values } from "../backend";
 import { firstHotkeys, seen } from "../testing";
@@ -320,18 +320,6 @@ test("the pointer turns into a hand over a link that leaves Hako, and over nothi
     (button) => getComputedStyle(button).cursor === "pointer",
   );
   expect(withHand.map((button) => button.textContent)).toEqual(["GitHub"]);
-});
-
-test("tells the window in front from one behind another", async () => {
-  // As while the window is out of sight.
-  vi.spyOn(document, "hasFocus").mockReturnValue(false);
-  await start();
-  const page = document.querySelector<HTMLElement>("[data-in-front]");
-  expect(page?.dataset.inFront).toBe("true");
-  fireEvent.blur(window);
-  expect(page?.dataset.inFront).toBe("false");
-  fireEvent.focus(window);
-  expect(page?.dataset.inFront).toBe("true");
 });
 
 function hotkey(): HTMLButtonElement {

@@ -34,7 +34,7 @@ body,
   box-sizing: border-box;
   padding: 10px 10px 0;
   border-radius: var(--radius-frame);
-  color: CanvasText;
+  color: var(--ink);
   cursor: default;
 }
 

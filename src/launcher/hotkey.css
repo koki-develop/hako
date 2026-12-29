@@ -54,7 +54,7 @@
   width: 16px;
   height: 16px;
   fill: none;
-  stroke: light-dark(#0a7a3c, #5fd58a);
+  stroke: currentColor;
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
