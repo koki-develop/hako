@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.1](https://github.com/koki-develop/hako/compare/v0.34.0...v0.34.1) (2026-12-29)
+
+
+### 修正
+
+* Bots の通知を「〜を求めています」にそろえる ([#377](https://github.com/koki-develop/hako/issues/377)) ([c7874a8](https://github.com/koki-develop/hako/commit/c7874a8f963abac29709d5b8ef5997ccd676fa09))
+
 ## [0.34.0](https://github.com/koki-develop/hako/compare/v0.33.0...v0.34.0) (2026-12-29)
 
 
