@@ -31,8 +31,32 @@ public enum Evidence {
             if (try? FileManager.default.copyItem(at: hako.standardError, to: copy)) != nil {
                 files.append(copy)
             }
+            if let sample = sample(hako, in: folder) {
+                files.append(sample)
+            }
         }
         return files
+    }
+
+    /// What Hako does in two seconds, by thread. What its main thread does is printed too:
+    /// an agent's session can read the log, and not the files.
+    private static func sample(_ hako: Hako, in folder: URL) -> URL? {
+        guard hako.isRunning else { return nil }
+        let file = folder.appending(path: "hako-sample.txt")
+        do {
+            try run(
+                "/usr/bin/sudo", ["/usr/bin/sample", "\(hako.pid)", "2", "-file", file.path])
+            let text = try String(contentsOf: file, encoding: .utf8)
+            // Each thread begins with how often it was seen and "Thread_" and its number.
+            let threads = text.split(separator: "\n").split { $0.contains(" Thread_") }
+            say("--- the main thread of Hako:")
+            say(threads.dropFirst().first?.joined(separator: "\n") ?? "(none)")
+            say("---")
+            return file
+        } catch {
+            say("could not see what Hako does: \(error)")
+            return nil
+        }
     }
 
     /// The windows on the screen, front to back: layer, app, title and frame.

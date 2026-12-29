@@ -26,27 +26,61 @@ public enum MenuBar {
     }
 
     /// Clicks the icon, and returns the items of the menu once it is open.
+    ///
+    /// Now and then the menu does not stay open, a few seconds after Hako started. That
+    /// fails the check, which says whether the menu opens when the icon is clicked again.
     public static func open(_ hako: Hako) async throws -> [Item] {
         let frame = try await settledIconFrame(of: hako)
-        try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
+        let icon = CGPoint(x: frame.midX, y: frame.midY)
+        try await Pointer.click(at: icon)
+        do {
+            return try await openItems(of: hako)
+        } catch {
+            say("\(error)\n\(Evidence.onScreenWindows())")
+            if !isOpen(hako) {
+                try await Pointer.click(at: icon)
+                let again = try? await openItems(of: hako, timeout: .seconds(5))
+                say("clicked again, the menu of Hako \(again == nil ? "does not open" : "opens")")
+                if again != nil { try await Keyboard.press(.escape) }
+            }
+            throw error
+        }
+    }
+
+    /// The items once the menu is open and they stay in place.
+    private static func openItems(of hako: Hako, timeout: Duration = patience) async throws
+        -> [Item]
+    {
         try await wait(
-            for: "the menu of Hako opens", in: hako, seen: Evidence.onScreenWindows()
+            for: "the menu of Hako opens", in: hako, timeout: timeout,
+            seen: Evidence.onScreenWindows()
         ) { isOpen(hako) }
+        let clock = ContinuousClock()
+        let opened = clock.now
+        var reads: [String] = []
         return try await still("the menu of Hako", in: hako) {
             let items = items(of: hako)
+            let first = items.first.map { "\($0.frame)" } ?? "none"
+            reads.append("\(first) after \(opened.duration(to: clock.now))")
+            // macOS still tells of the items of a menu that closed, in a corner of the
+            // screen, where a click would go to the desktop.
+            try check(
+                isOpen(hako),
+                "the menu of Hako closed by itself; its first item was at "
+                    + reads.joined(separator: ", then "))
             return items.isEmpty ? nil : items
         }
     }
 
     /// Waits until what is read is there and the same twice in a row.
     private static func still<Read: Equatable>(
-        _ what: String, in hako: Hako, _ read: () -> Read?
+        _ what: String, in hako: Hako, _ read: () throws -> Read?
     ) async throws -> Read {
         var last: Read?
         try await wait(
             for: "\(what) is there and stays in place", in: hako, every: .milliseconds(500)
         ) {
-            let now = read()
+            let now = try read()
             defer { last = now }
             return now != nil && now == last
         }
