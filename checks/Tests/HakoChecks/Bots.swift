@@ -56,8 +56,8 @@ extension Checks {
                 try await opensWhatWasDone(hako)
 
                 // The press on the Bot that is open leaves the keyboard in the box.
-                try await click(box)
-                try await click(try BotsWindow.buttonFrame(starting: "Hako", in: hako))
+                try await clickIn(box)
+                try await clickIn(try BotsWindow.buttonFrame(starting: "Hako", in: hako))
                 try await Keyboard.type("how are you")
                 try await Keyboard.press(.enter)
                 try await waitText("how are you", hako, "what is said shows at once")
@@ -155,7 +155,7 @@ extension Checks {
                     abs(button.midX - box.midX) < 2 && button.maxY < box.minY
                         && button.maxY > box.minY - 40,
                     "the button is at \(button), and the box at \(box)")
-                try await click(button)
+                try await clickIn(button)
                 let isAtEnd = {
                     let last = try BotsWindow.textFrame(lines[59], in: hako)
                     return last.maxY < box.minY && last.maxY > box.minY - 120
@@ -197,11 +197,11 @@ private func showsAnImage(_ hako: Hako) async throws {
 
 /// The line of what was done opens to a list, and each row to what came out, which shows
 /// above the box to write in.
-private func opensWhatWasDone(_ hako: Hako) async throws {
+func opensWhatWasDone(_ hako: Hako) async throws {
     let all = "notes.txtを編集し、1件のコマンドを実行しました"
-    try await click(try BotsWindow.buttonFrame(starting: all, in: hako))
+    try await clickIn(try BotsWindow.buttonFrame(starting: all, in: hako))
     let command = try await waitButton("seq200", hako)
-    try await click(command)
+    try await clickIn(command)
     try await waitButton("出力をコピー", hako)
     // The box to write in is over the end of the conversation.
     let box = try BotsWindow.boxFrame(in: hako)
@@ -213,9 +213,9 @@ private func opensWhatWasDone(_ hako: Hako) async throws {
     try await wait(for: "the output is copied", in: hako) {
         NSPasteboard.general.string(forType: .string)?.hasSuffix("\n200") == true
     }
-    try await click(open)
+    try await clickIn(open)
 
-    try await click(try await waitButton("notes.txtを編集しました", hako))
+    try await clickIn(try await waitButton("notes.txtを編集しました", hako))
     try await waitText("three", hako, "it shows what changed")
     let first = try BotsWindow.textFrame("one", in: hako)
     let last = try BotsWindow.textFrame("three", in: hako)
@@ -327,16 +327,16 @@ private func asksFirst(_ hako: Hako, _ file: URL) async throws {
 
 /// A worker is below its Bot in the list, once there is one, and is talked to in the same way.
 private func talksToWorker(_ hako: Hako) async throws {
-    try await click(try await waitButton("Hakoのワーカーを表示", hako))
+    try await clickIn(try await waitButton("Hakoのワーカーを表示", hako))
     try await waitText("ワーカーはありません", hako, "it says that there are no workers")
     // The press left the keyboard in the box, and so does one on what is no button.
-    try await click(try BotsWindow.textFrame("ワーカーはありません", in: hako))
+    try await clickIn(try BotsWindow.textFrame("ワーカーはありません", in: hako))
     try await Keyboard.type("ask a worker")
     try await Keyboard.press(.enter)
     let bot = try BotsWindow.buttonFrame(starting: "Hako", in: hako)
     let worker = try await waitButton("ログイン", hako)
     try check(worker.minY >= bot.maxY, "the worker is at \(worker), and the Bot at \(bot)")
-    try await click(worker)
+    try await clickIn(worker)
     try await waitText("Look at it.", hako, "it shows what the Bot said to the worker")
     try await waitText("thanks", hako, "the worker answers")
     try await Keyboard.type("go on")
@@ -350,19 +350,19 @@ private func talksToWorker(_ hako: Hako) async throws {
         return texts[said...].contains("thanks")
     }
     // It is above the conversation, also while what was said goes on behind it.
-    try await click(try await waitButton("Hakoに戻る", hako))
+    try await clickIn(try await waitButton("Hakoに戻る", hako))
     try await waitText("ask a worker", hako, "the Bot is there again")
 }
 
 /// On the row of the worker, or on that of its Bot while the workers are folded, until the
 /// question is answered, which the conversation of the Bot has too.
 private func showsThatAWorkerAsks(_ hako: Hako) async throws {
-    try await click(try BotsWindow.buttonFrame(starting: "ログイン", in: hako))
+    try await clickIn(try BotsWindow.buttonFrame(starting: "ログイン", in: hako))
     try await waitButton("Hakoに戻る", hako)
     try await Keyboard.type("make a file")
     try await Keyboard.press(.enter)
     let worker = try await waitButton("ログイン返事待ち", hako)
-    try await click(try BotsWindow.buttonFrame(starting: "Hakoに戻る", in: hako))
+    try await clickIn(try BotsWindow.buttonFrame(starting: "Hakoに戻る", in: hako))
     try await waitText("Make a file", hako, "the conversation of the Bot has the question")
     // It was seen in both, which is no answer.
     try check(
@@ -370,7 +370,7 @@ private func showsThatAWorkerAsks(_ hako: Hako) async throws {
         "the sign of the worker goes once the question was seen")
 
     let bot = "HakoFine,thanks."
-    try await click(try BotsWindow.buttonFrame(starting: "Hakoのワーカーを表示", in: hako))
+    try await clickIn(try BotsWindow.buttonFrame(starting: "Hakoのワーカーを表示", in: hako))
     try await waitButton(bot + "返事待ち", hako)
     // It takes no press right after it came.
     try await Task.sleep(for: .seconds(1))
@@ -379,7 +379,7 @@ private func showsThatAWorkerAsks(_ hako: Hako) async throws {
         (try? BotsWindow.buttonFrame(starting: bot + "返事待ち", in: hako)) == nil
             && (try? BotsWindow.buttonFrame(starting: bot, in: hako)) != nil
     }
-    try await click(try BotsWindow.buttonFrame(starting: "Hakoのワーカーを表示", in: hako))
+    try await clickIn(try BotsWindow.buttonFrame(starting: "Hakoのワーカーを表示", in: hako))
     try await waitButton("ログイン", hako)
 }
 
@@ -387,14 +387,14 @@ private func showsThatAWorkerAsks(_ hako: Hako) async throws {
 /// the marks.
 private func makesAnother(_ hako: Hako) async throws {
     let box = try BotsWindow.boxFrame(in: hako)
-    try await click(try BotsWindow.buttonFrame(starting: "作成", in: hako))
+    try await clickIn(try BotsWindow.buttonFrame(starting: "作成", in: hako))
     try await waitFocused("Bot を作成…", hako)
     // The first key lights the row that has the keyboard.
     try await Keyboard.press(.down)
     try await Keyboard.press(.enter)
     try await waitFocused("名前", hako)
     // The mark is the first that no Bot has, and the keyboard chooses another.
-    try await click(try BotsWindow.buttonFrame(starting: "アイコン郵便ポスト", in: hako))
+    try await clickIn(try BotsWindow.buttonFrame(starting: "アイコン郵便ポスト", in: hako))
     try await waitFocused("郵便ポスト", hako)
     try await Keyboard.press(.right)
     try await waitFocused("宝箱", hako)
@@ -471,7 +471,7 @@ func waitButton(_ words: String, _ hako: Hako) async throws -> CGRect {
     return try BotsWindow.buttonFrame(starting: words, in: hako)
 }
 
-private var didBefore: [TalkedBefore.Did] {
+var didBefore: [TalkedBefore.Did] {
     let printed = (1...200).map(String.init).joined(separator: "\n")
     return [
         TalkedBefore.Did(
@@ -493,7 +493,7 @@ private var didBefore: [TalkedBefore.Did] {
 }
 
 /// Longer than the window, with one of each thing that there is in Markdown.
-private let answersBefore =
+let answersBefore =
     (1...12).map { "Answer \($0) is short." } + [
         """
         ## 直した所
@@ -534,7 +534,7 @@ func waitText(
     }
 }
 
-private func click(_ frame: CGRect) async throws {
+func clickIn(_ frame: CGRect) async throws {
     try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
     try await Pointer.park()
 }
