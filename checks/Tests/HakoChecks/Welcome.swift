@@ -245,7 +245,7 @@ extension Checks {
 
 /// Opens Hako for the first time, as from the Finder, over a document of TextEdit
 /// that holds "1", and waits until its window is there.
-func withFirstStart(
+private func withFirstStart(
     look: MacLook? = nil, _ body: (Hako) async throws -> Void
 ) async throws {
     let before = { try await TextEdit.typeInEmptyDocument("1") }
@@ -275,7 +275,7 @@ private func checkOver() async throws {
     }
 }
 
-func waitStep(_ step: WelcomeWindow.Step, _ hako: Hako) async throws {
+private func waitStep(_ step: WelcomeWindow.Step, _ hako: Hako) async throws {
     try await wait(
         for: "the window says \"\(step.heading)\"", in: hako,
         seen: "\(WelcomeWindow.step(of: hako) as Any)"
