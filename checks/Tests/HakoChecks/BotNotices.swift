@@ -81,7 +81,7 @@ extension Checks {
 
                         try await say("make a file", hako)
                         try Desktop.activateFinder()
-                        let question = "このコマンドの実行を許可しますか？"
+                        let question = "コマンドの実行の許可を求めています"
                         try await waitNotice(question, hako)
                         try await NoticeCenter.toggleList()
                         try await waitNotice(question, hako)
