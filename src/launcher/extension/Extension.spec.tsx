@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { heard } from "../../testing";
+import { heard } from "../../shared/page/testing";
 import type { Came, ExtensionAction, ExtensionRow } from "../backend";
 import { Screens } from "../Screens";
 

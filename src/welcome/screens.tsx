@@ -4,16 +4,16 @@
 
 import { type ComponentType, useRef } from "react";
 
-import { pressInWords } from "../actions";
-import { keysOf } from "../hotkey";
-import { Button, Buttons, Words } from "../parts";
-import { Permissions } from "../Permissions";
-import { Spoken } from "../Spoken";
-import { type Choosing, useChoosing } from "../useChoosing";
-import { UsedBy } from "../UsedBy";
-import { useHeld } from "../useHeld";
-import type { PermissionsNow } from "../usePermissions";
-import type { Settings } from "../useSettings";
+import { pressInWords } from "../shared/keys/actions";
+import { keysOf } from "../shared/keys/hotkey";
+import { Spoken } from "../shared/keys/Spoken";
+import { type Choosing, useChoosing } from "../shared/keys/useChoosing";
+import { UsedBy } from "../shared/keys/UsedBy";
+import { useHeld } from "../shared/keys/useHeld";
+import type { PermissionsNow } from "../shared/page/usePermissions";
+import type { Settings } from "../shared/page/useSettings";
+import { Button, Buttons, Words } from "../shared/ui/parts";
+import { Permissions } from "../shared/ui/Permissions";
 import { Caps, EmptyCaps } from "./Caps";
 
 type ScreenProps = Pick<Settings, "values" | "change" | "hotkeysChosen"> & {

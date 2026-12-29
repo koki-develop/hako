@@ -17,7 +17,7 @@ import type {
 } from "./backend";
 import { Bots } from "./Bots";
 
-import values from "../values.css?raw";
+import values from "../shared/style/values.css?raw";
 import css from "./style.css?raw";
 
 const row = (id: string, name: string, more: Partial<Row> = {}): Row => ({

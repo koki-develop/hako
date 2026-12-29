@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { ENTER, type Shortcut } from "../shortcuts";
+import { ENTER, type Shortcut } from "../shared/keys/shortcuts";
 import { isPressed, OPEN_ACTIONS, WITH_COMMAND } from "./keys";
 
 function pressed(key: string, ...held: ("meta" | "shift" | "alt" | "ctrl")[]) {

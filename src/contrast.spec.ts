@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
 
-import asking from "./asking.css?raw";
 import bots from "./bots/style.css?raw";
-import screen from "./screen.css?raw";
 import settings from "./settings/style.css?raw";
+import values from "./shared/style/values.css?raw";
+import asking from "./shared/ui/asking.css?raw";
+import screen from "./shared/ui/screen.css?raw";
 import steps from "./steps/style.css?raw";
-import values from "./values.css?raw";
 
 /** Red, green and blue from 0 to 255, and how much of what is below it a colour hides. */
 type Color = [number, number, number, number];

@@ -3,7 +3,7 @@
 
 import type { ComponentType } from "react";
 
-import type { Settings } from "../useSettings";
+import type { Settings } from "../shared/page/useSettings";
 import Apps from "./Apps";
 import ClipboardHistory from "./ClipboardHistory";
 import General from "./General";

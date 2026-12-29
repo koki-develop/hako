@@ -1,0 +1,69 @@
+import { named } from "../asking/asks";
+import type { Row, WorkerRow } from "../backend";
+import { keepKeyboard } from "../keyboard";
+import { AskMark, Chevron, RestMark, Spinner } from "../marks/marks";
+
+type FoldProps = { row: Row; onExpand: (expanded: boolean) => void };
+
+// Shows the workers of a Bot, or hides them. It is beside the name, and in no button, so
+// it is on the row of the Bot with the name once more, which nobody sees.
+export function Fold({ row: { name, expanded }, onExpand }: FoldProps) {
+  return (
+    <span className="fold" data-name={name}>
+      <button
+        type="button"
+        aria-label={`${named(name)}のワーカーを表示`}
+        aria-expanded={expanded}
+        onMouseDown={keepKeyboard}
+        onClick={() => onExpand(!expanded)}
+      >
+        <Chevron />
+      </button>
+    </span>
+  );
+}
+
+type WorkersProps = {
+  name: string;
+  workers: WorkerRow[];
+  open: string | null;
+  onOpen: (id: string) => void;
+};
+
+export function Workers({ name, workers, open, onOpen }: WorkersProps) {
+  if (workers.length === 0) return <p className="no-workers">ワーカーはありません</p>;
+  return (
+    <ul className="workers" aria-label={`${named(name)}のワーカー`}>
+      {workers.map((worker) => (
+        <li key={worker.id}>
+          <button
+            type="button"
+            className="worker"
+            aria-current={worker.id === open}
+            onClick={() => onOpen(worker.id)}
+          >
+            <span className="title">{worker.title}</span>
+            <span className="sign">
+              <Does workers={[worker]} />
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// What these do, a worker or all that a Bot has: first what the user has to do something about.
+export function Does({ workers }: { workers: WorkerRow[] }) {
+  if (workers.some(({ asks }) => asks)) return <Asks />;
+  return workers.some(({ runs }) => runs) ? (
+    <Spinner label="実行中" />
+  ) : (
+    <RestMark label="停止中" />
+  );
+}
+
+// A Bot or a worker that goes on only once the user answered.
+export function Asks() {
+  return <AskMark label="返事待ち" />;
+}

@@ -1,5 +1,5 @@
 //! The Markdown of what a Bot says, as plain text. It is read as the page draws it
-//! (`src/bots/Markdown.tsx`). No Tauri types.
+//! (`src/bots/conversation/Markdown.tsx`). No Tauri types.
 
 use comrak::nodes::{AstNode, NodeValue};
 use comrak::{Arena, Options, parse_document};

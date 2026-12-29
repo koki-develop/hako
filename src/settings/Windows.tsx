@@ -1,4 +1,4 @@
-import type { Action } from "../backend";
+import type { Action } from "../shared/page/backend";
 import type { CategoryProps } from "./categories";
 import { Group, Groups, HotkeyRow, Page } from "./parts";
 

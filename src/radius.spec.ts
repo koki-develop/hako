@@ -2,9 +2,9 @@ import { expect, test } from "vitest";
 
 import config from "../src-tauri/tauri.conf.json";
 
-import radii from "./radius.css?raw";
+import radii from "./shared/style/radius.css?raw";
 
-const sheets = import.meta.glob<string>(["./**/*.css", "!./radius.css"], {
+const sheets = import.meta.glob<string>(["./**/*.css", "!./shared/style/radius.css"], {
   query: "?raw",
   import: "default",
   eager: true,

@@ -1,9 +1,9 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 
-import { selectionStep } from "../../keys";
-import { ShortcutKey } from "../../ShortcutKey";
-import { ENTER, ESCAPE } from "../../shortcuts";
-import { useSeen } from "../../useSeen";
+import { selectionStep } from "../../shared/keys/keys";
+import { ShortcutKey } from "../../shared/keys/ShortcutKey";
+import { ENTER, ESCAPE } from "../../shared/keys/shortcuts";
+import { useSeen } from "../../shared/page/useSeen";
 import { onLauncherShown, resizeLauncher } from "../backend";
 import { useAnnounceChanges } from "../useAnnounce";
 import { useKeepFocus } from "../useKeepFocus";

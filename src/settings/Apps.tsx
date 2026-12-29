@@ -1,9 +1,9 @@
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 
-import { type AppId, type Hotkeys, removeHotkeyOf } from "../backend";
-import { isComposing, selectionStep } from "../keys";
-import { SearchField } from "../SearchField";
-import { usePointAt } from "../usePointAt";
+import { isComposing, selectionStep } from "../shared/keys/keys";
+import { type AppId, type Hotkeys, removeHotkeyOf } from "../shared/page/backend";
+import { usePointAt } from "../shared/page/usePointAt";
+import { SearchField } from "../shared/ui/SearchField";
 import { AppHotkeyRow, type AppHotkeyRowHandle, GoneAppRow } from "./AppHotkeyRow";
 import type { AppRow } from "./backend";
 import type { CategoryProps } from "./categories";

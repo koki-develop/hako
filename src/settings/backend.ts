@@ -3,7 +3,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
-import type { AppId, Period } from "../backend";
+import type { AppId, Period } from "../shared/page/backend";
 
 export function openRepository(): Promise<void> {
   return invoke("open_repository");

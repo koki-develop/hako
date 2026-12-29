@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
-import { heard } from "../testing";
+import { heard } from "../shared/page/testing";
 import type { Lack } from "./backend";
 import {
   calculate,

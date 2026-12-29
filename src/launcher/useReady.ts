@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useRef } from "react";
 
-import { loaded } from "../loaded";
+import { loaded } from "../shared/page/loaded";
 import { launcherReady } from "./backend";
 import type { Results } from "./results";
 

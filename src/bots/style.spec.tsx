@@ -1,20 +1,20 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
-import { Choices } from "./Choices";
-import { begin } from "./choosing";
-import { Wants } from "./Composer";
-import { Line } from "./Line";
-import { Make } from "./Make";
-import { Markdown } from "./Markdown";
+import { Choices } from "./asking/Choices";
+import { begin } from "./asking/choosing";
+import { Wants } from "./composer/Composer";
+import { Offers } from "./composer/Offers";
+import { Queue } from "./composer/Queue";
+import { Line } from "./conversation/Line";
+import { Markdown } from "./conversation/Markdown";
+import { Bubble, Chip } from "./conversation/Said";
+import { ToEnd } from "./conversation/ToEnd";
+import { Working } from "./conversation/Working";
+import { Make } from "./making/Make";
 import { Menu } from "./Menu";
-import { Offers } from "./Offers";
-import { Queue } from "./Queue";
-import { Bubble, Chip } from "./Said";
-import { ToEnd } from "./ToEnd";
-import { Working } from "./Working";
 
-import "../values.css";
+import "../shared/style/values.css";
 import "./style.css";
 
 beforeEach(() => {

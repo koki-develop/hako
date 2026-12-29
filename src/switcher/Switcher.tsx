@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef } from "react";
 
-import { loaded } from "../loaded";
+import { loaded } from "../shared/page/loaded";
 import { onSwitcher, switcherDrawn, switcherReady, switchTo, type Tile } from "./backend";
 import { next } from "./list";
 

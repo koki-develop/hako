@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { How } from "../backend";
-import { useChoosing } from "../useChoosing";
+import { useChoosing } from "../shared/keys/useChoosing";
+import type { How } from "../shared/page/backend";
 import { type Action, Actions } from "./Actions";
 import { hotkeyOfItem, type ItemHotkey } from "./backend";
 import { ChooseHotkey } from "./ChooseHotkey";

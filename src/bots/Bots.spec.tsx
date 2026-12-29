@@ -3,7 +3,8 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { named } from "./asks";
+import { named } from "./asking/asks";
+import type { Asked } from "./asking/choosing";
 import type {
   Became,
   Did,
@@ -31,7 +32,6 @@ import type {
   WorkerRow,
 } from "./backend";
 import { Bots } from "./Bots";
-import type { Asked } from "./choosing";
 
 type Call = { command: string; args: Record<string, unknown> };
 
