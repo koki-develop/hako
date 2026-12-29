@@ -230,8 +230,8 @@ function callsOf(command: string) {
 }
 
 // The lines in the box to write in.
-function lines(): string[] {
-  return [...box().querySelectorAll("p")].map(({ textContent }) => textContent ?? "");
+function lines(of = box()): string[] {
+  return [...of.querySelectorAll("p")].map(({ textContent }) => textContent ?? "");
 }
 
 function box(name = "Hako"): HTMLElement {
@@ -828,6 +828,33 @@ test("gives each Bot back its own once it is open, and not in a conversion", asy
   fireEvent.compositionEnd(box());
   await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
   expect(lines()).toEqual(["二", "一"]);
+});
+
+test("goes on with what is written when the Bot gets another name", async () => {
+  await start();
+  await write("途中");
+  const before = box();
+  fireEvent.compositionStart(before);
+  news.onmessage({ bot: "a", type: "row", value: row("a", "箱") });
+  await returns("a", 1, "戻る");
+  expect(box("箱")).toBe(before);
+  expect(lines(box("箱"))).toEqual(["途中"]);
+  fireEvent.compositionEnd(before);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(lines(box("箱"))).toEqual(["戻る", "途中"]);
+  fireEvent.keyDown(before, { key: "z", ctrlKey: true });
+  await settle();
+  expect(lines(box("箱"))).toEqual(["戻る", ""]);
+});
+
+test("leaves the keyboard where the user answers when the Bot gets another name", async () => {
+  await start();
+  await asks(choices);
+  free().focus();
+  news.onmessage({ bot: "a", type: "row", value: row("a", "箱", { asks: true }) });
+  await settle();
+  expect(box("箱")).toBeTruthy();
+  expect(document.activeElement).toBe(free());
 });
 
 test("the queue can be used with the keyboard alone", async () => {

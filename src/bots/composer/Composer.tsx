@@ -222,7 +222,6 @@ export function Composer({
 
   useEffect(() => {
     const made = edit(place.current!, {
-      label,
       onDraft: onChange,
       onFiles: onPaste,
       onSelected: setReached,
@@ -246,9 +245,11 @@ export function Composer({
     };
     // The draft is what it begins with, and comes from it after that.
     // oxlint-disable-next-line react/exhaustive-deps
-  }, [label]);
+  }, []);
 
-  useEffect(() => editor.current?.hint(hint), [hint, label]);
+  // They change while the user writes, too: a Bot can get another name at any time.
+  useEffect(() => editor.current?.label(label), [label]);
+  useEffect(() => editor.current?.hint(hint), [hint]);
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => onKeyDown(event);
