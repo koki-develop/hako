@@ -93,7 +93,7 @@ extension Checks {
                 try AiFeatures.write(on: true)
                 talked = try TalkedBefore(["Said before."], did: [], server: server)
                 app = try WindowsApp([.red])
-                try await app?.waitKeyboard(on: .red)
+                try await app?.activate(.red)
             }
             try await withHako(japanese + ["--login"], before: start) { hako in
                 try await waitHotkeys(hako, starts: 1)
