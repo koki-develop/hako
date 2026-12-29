@@ -2,10 +2,9 @@
 //! what they attach and write before that.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::{fs, io, mem};
 
-use hako_runner::keep;
 use hako_runner::messages::Ask;
 
 use super::super::asked::Became;
@@ -65,7 +64,7 @@ impl Talks {
         Ok(())
     }
 
-    pub(super) fn have_go_on(&self, id: &str) -> io::Result<()> {
+    fn have_go_on(&self, id: &str) -> io::Result<()> {
         let said = new_uuid()?;
         self.act(id, |talk, ask| {
             talk.waiting.go_on();
@@ -138,7 +137,7 @@ impl Talks {
 
     /// The user goes on with the Bot, so that it no longer has to show what no worker can
     /// go on with.
-    pub(super) fn give_up(&self, id: &str) {
+    fn give_up(&self, id: &str) {
         let mut all = self.lock();
         let left = workers::left(id, &all.talks).into_iter();
         let over = left.filter(|(_, trouble)| trouble.goes_on.is_none());
@@ -149,13 +148,6 @@ impl Talks {
                 Vec::new()
             });
         }
-    }
-
-    /// Where Claude Code has the conversations of a Bot, and what it remembered
-    /// before a Bot had notes.
-    pub(super) fn kept_of(&self, id: &str) -> PathBuf {
-        let folder = self.0.bots.folder(id);
-        self.0.means.logs.join(keep::project_of(&folder))
     }
 
     /// Has the Bot read all of the queue at once, and leave what it does for that.
@@ -326,7 +318,7 @@ impl Talks {
 }
 
 /// What the user gets back and the page did not take yet, by the IDs of the Bots.
-pub(super) fn returned(all: &All) -> HashMap<String, Vec<Returned>> {
+fn returned(all: &All) -> HashMap<String, Vec<Returned>> {
     let talks = all.talks.iter();
     let talks = talks.filter(|(_, talk)| !talk.returned.is_empty());
     talks

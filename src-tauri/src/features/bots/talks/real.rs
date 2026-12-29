@@ -21,10 +21,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use hako_runner::HakoBots;
+use hako_runner::claude::Model;
 use hako_runner::messages::Worker;
 use serde_json::{Value, json};
-
-use hako_runner::claude::Model;
 
 use super::super::attach::Found;
 use super::super::conversation::question::Answer;

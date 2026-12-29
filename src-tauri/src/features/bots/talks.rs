@@ -6,9 +6,9 @@
 //! quits, also while the window is closed, and goes on while Hako restarts (`handover.rs`). All that it says is taken in here as
 //! it comes, so that a window that is opened again gets all of it.
 //!
-//! What there is of them and its lock are here. What goes on with them is by its part:
-//! `running.rs`, `saying.rs`, `asking.rs`, `listing.rs` and `workers.rs`, and `talk.rs` has
-//! what changes in one conversation alone.
+//! What there is of them, its lock and [`Talks::change`], which all of it goes through, are
+//! here, and so is what makes, sets up, opens and closes a Bot. The rest is by its part in
+//! `talks/`, and `told.rs` there has what the window gets.
 //!
 //! What Hako cuts off as it ends, however that happens, goes on once it is opened again
 //! and the user says so ([`Bot::unfinished`], `drafts.rs`).
@@ -824,6 +824,13 @@ impl Talks {
     fn folder_of(&self, id: &str) -> PathBuf {
         let folder = self.0.bots.folder(id);
         folder.canonicalize().unwrap_or(folder)
+    }
+
+    /// Where Claude Code has the conversations of a Bot, and what it remembered
+    /// before a Bot had notes.
+    fn kept_of(&self, id: &str) -> PathBuf {
+        let folder = self.0.bots.folder(id);
+        self.0.means.logs.join(keep::project_of(&folder))
     }
 
     /// What Claude Code keeps of these conversations, as one.

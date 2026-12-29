@@ -230,7 +230,7 @@ impl Talks {
     }
 
     /// Every Bot that is to start waits for the same download.
-    pub(super) fn downloads(&self, got: u64, whole: u64) {
+    fn downloads(&self, got: u64, whole: u64) {
         let holdup = Some(Holdup::download(got, whole));
         let mut all = self.lock();
         let is_new = |talk: &Talk| talk.stage == Stage::Preparing && talk.held_up != holdup;
@@ -257,13 +257,7 @@ impl Talks {
         (number, hear)
     }
 
-    pub(super) fn run(
-        &self,
-        all: &mut All,
-        id: &str,
-        program: &Path,
-        path: String,
-    ) -> Result<(), String> {
+    fn run(&self, all: &mut All, id: &str, program: &Path, path: String) -> Result<(), String> {
         if all.hako_bots.is_none() {
             let (number, hear) = self.hears(all);
             all.hako_bots = Some((number, (self.0.means.hako_bots)(Box::new(hear))?));
@@ -362,7 +356,7 @@ impl Talks {
     }
 
     /// Takes in what the Hako Bots with this number says.
-    pub(super) fn hear(&self, number: u64, said: Said) {
+    fn hear(&self, number: u64, said: Said) {
         let mut all = self.lock();
         let is_it = |(is, _): &(u64, Asks)| *is == number;
         if !all.hako_bots.as_ref().is_some_and(is_it) {
@@ -438,7 +432,7 @@ impl Talks {
     }
 
     /// Hako Bots ended, and nobody asked it to.
-    pub(super) fn broke_off(&self, all: &mut All, over: &Over) {
+    fn broke_off(&self, all: &mut All, over: &Over) {
         // It did nothing yet, as the one of the Hako before still runs.
         let is_late = *over == Over::Itself(Why::NotAlone);
         // A Bot before its workers, as it broke off when one of them did.
@@ -523,7 +517,7 @@ impl Talks {
     }
 
     /// Whether it is a Bot that is to run again.
-    pub(super) fn happened(&self, all: &mut All, id: &str, happened: Numbered) -> bool {
+    fn happened(&self, all: &mut All, id: &str, happened: Numbered) -> bool {
         let through = happened.number;
         let is_open = all.view.shows(id);
         if let Some(talk) = all.talks.get_mut(id) {
@@ -570,13 +564,7 @@ impl Talks {
     }
 
     /// Takes in what happened to a Bot or a worker.
-    pub(super) fn take(
-        &self,
-        id: &str,
-        talk: &mut Talk,
-        event: Event,
-        ask: &dyn Fn(Ask),
-    ) -> Vec<Change> {
+    fn take(&self, id: &str, talk: &mut Talk, event: Event, ask: &dyn Fn(Ask)) -> Vec<Change> {
         match event {
             Event::Started => {
                 if let Some(hand) = &mut talk.worker {
@@ -731,7 +719,7 @@ impl Talks {
 
     /// A hook of the user stopped it in the middle of an answer. Claude Code has kept why by
     /// now, and does not say it. A conversation that is not here is read with that in it.
-    pub(super) fn halted(&self, id: &str, talk: &mut Talk, line: &str) -> Vec<Change> {
+    fn halted(&self, id: &str, talk: &mut Talk, line: &str) -> Vec<Change> {
         let Some(conversation) = &mut talk.conversation else {
             return Vec::new();
         };
@@ -757,7 +745,7 @@ impl Talks {
     }
 
     /// Whether a worker has a conversation, and Claude Code did not keep it.
-    pub(super) fn is_log_gone(&self, talk: &Talk) -> bool {
+    fn is_log_gone(&self, talk: &Talk) -> bool {
         let hand = talk.worker.as_ref().filter(|hand| hand.is.begun);
         let session = hand.and_then(|hand| hand.is.sessions.last());
         session.is_some_and(|session| matches!(self.log(session), Ok(None)))
@@ -766,7 +754,7 @@ impl Talks {
     /// Notes the conversation down that Claude Code has now, which is another one
     /// after `/clear`. It says one also before anything is said in it, and then
     /// there is nothing to go on with.
-    pub(super) fn is_in(&self, id: &str, talk: &mut Talk, session: String, idle: bool) {
+    fn is_in(&self, id: &str, talk: &mut Talk, session: String, idle: bool) {
         let is_empty = || matches!(self.log(&session), Ok(None));
         if talk.sessions.last() == Some(&session) || idle && is_empty() {
             return;
@@ -780,7 +768,7 @@ impl Talks {
 
 /// What the Bots and their workers have in common. Claude Code asks the user only
 /// about what it finds risky, and the answer comes as it is written.
-pub(super) fn arguments(instructions: String) -> Vec<String> {
+fn arguments(instructions: String) -> Vec<String> {
     let mut arguments = [
         "--include-partial-messages",
         "--permission-mode",

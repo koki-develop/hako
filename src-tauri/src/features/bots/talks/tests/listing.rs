@@ -3,6 +3,21 @@
 use super::*;
 
 #[test]
+fn has_one_bot_at_first() {
+    let folder = Folder::new();
+    let talks = Talks::new(
+        folder.path(),
+        folder.path(),
+        |_| panic!("it is not for work"),
+        |_, told| panic!("{told:?}"),
+        |told| panic!("{told:?}"),
+    );
+    let rows = talks.rows().unwrap();
+    assert_eq!((rows.len(), rows[0].name.as_str()), (1, "Hako"));
+    assert_eq!(talks.rows().unwrap(), rows);
+}
+
+#[test]
 fn says_nothing_of_a_bot_that_ended_with_nothing_to_do_until_a_worker_is_done() {
     let hako = ready(&[]);
     hako.open();

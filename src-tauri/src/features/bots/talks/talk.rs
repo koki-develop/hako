@@ -90,7 +90,7 @@ impl Talk {
     /// Whether it is in the middle of something that is to go on, if all ended now. Not
     /// when the user stopped it, nor when only a command that it left running still runs:
     /// there is nothing to go on with then.
-    pub(super) fn is_in_the_middle(&self) -> bool {
+    fn is_in_the_middle(&self) -> bool {
         let is_cut_off = self.cut_off && self.failure.is_some();
         let is_at_it = self.busy || self.waiting.is_any_begun() || self.is_told();
         !self.is_over() && (is_cut_off || is_at_it && !self.stopped || self.waiting.is_any_left())

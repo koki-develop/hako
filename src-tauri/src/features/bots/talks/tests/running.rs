@@ -3,6 +3,28 @@
 use super::*;
 
 #[test]
+fn loses_no_conversation_when_it_cannot_look_for_it() {
+    let hako = ready(&["a"]);
+    hako.log("a", &(answer("a", "a") + "\n"));
+    hako.open();
+    hako.start();
+    let hear = hako.hears.recv().unwrap();
+    hear(Said::Over(hako_runner::Over::UnknownMessage));
+
+    let away = hako.folder.join("away");
+    fs::rename(&hako.logs, &away).unwrap();
+    fs::write(&hako.logs, "").unwrap();
+    // It did nothing, so there is nothing to say.
+    while hako.told() != Told::Now(State::Idle) {}
+    hako.say("やあ");
+    while !matches!(hako.told(), Told::Now(State::Failed(_))) {}
+    fs::remove_file(&hako.logs).unwrap();
+    fs::rename(&away, &hako.logs).unwrap();
+    hako.say("やあ");
+    assert_eq!(hako.start().session, Session::Resume("a".into()));
+}
+
+#[test]
 fn goes_on_with_what_claude_code_keeps_also_from_before_a_clear() {
     let hako = ready(&["a", "gone", "b", "c", "never"]);
     for session in ["a", "b", "c"] {

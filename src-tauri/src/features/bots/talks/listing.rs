@@ -12,9 +12,9 @@ use super::workers::{self, bot_of};
 use super::{All, FIRST, Listed, Row, SIGN_IN_TIME, SignIn, Stage, State, Talk, Talks, Told};
 
 /// What the list and the notices say of what a hook held back.
-pub(super) const NOT_SENT: &str = "送信できませんでした。";
+const NOT_SENT: &str = "送信できませんでした。";
 
-pub(super) const NOT_SENT_TO_WORKER: &str = "ワーカーに送信できませんでした。";
+const NOT_SENT_TO_WORKER: &str = "ワーカーに送信できませんでした。";
 
 impl Talks {
     /// What the list shows of each Bot. The last thing one said comes later, as
@@ -200,7 +200,7 @@ impl Listed {
     /// What the list says of what a hook held back. The Bot itself is the `talk`. Once the
     /// user saw it, it is not said of one that is at work, which looks as if that failed,
     /// nor of a worker, which has it in its own conversation.
-    pub(super) fn held(&self, talk: &Talk) -> Option<&'static str> {
+    fn held(&self, talk: &Talk) -> Option<&'static str> {
         let own = talk.held.as_ref().map(|held| held.id(&self.row.id));
         let mut unseen = self.news.held();
         match own {
@@ -210,7 +210,7 @@ impl Listed {
     }
 
     /// What the notices say of what came. The Bot itself is the `talk`.
-    pub(super) fn notices(&self, came: &Came, talk: &Talk) -> Vec<notices::Told> {
+    fn notices(&self, came: &Came, talk: &Talk) -> Vec<notices::Told> {
         let bot = &self.row.id;
         let question = |id: &String| notices::of_question(bot, id);
         let words = came.seen.then(|| notices::of_words(bot));

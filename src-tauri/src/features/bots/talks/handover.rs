@@ -18,11 +18,10 @@ use std::sync::MutexGuard;
 use std::thread;
 use std::time::Duration;
 
+use hako_runner::claude::Says;
 use hako_runner::messages::{Event, NO_CONVERSATION};
 use hako_runner::{HakoBots, Paused};
 use serde_json::Value;
-
-use hako_runner::claude::Says;
 
 use super::*;
 use crate::base::ai::Pipes;
