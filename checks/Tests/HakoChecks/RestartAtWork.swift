@@ -1,9 +1,10 @@
+import CoreGraphics
 import Foundation
 import HakoDriver
 import Testing
 
 extension Checks {
-    /// The user has Hako restart while a Bot is at work.
+    /// The user has Hako restart while a Bot is at work, or its window is open.
     @Suite struct RestartAtWork {
         /// Twice in a row: as the Bot waits for an answer, and as it runs a command.
         @Test func theBotGoesOn() async throws {
@@ -36,7 +37,7 @@ extension Checks {
                 try await waitHotkeys(hako, starts: 2)
                 let goOn = try AiFeatures.processes()
                 try check(goOn == atWork, "others run than before: \(goOn), not \(atWork)")
-                try await openBots(hako)
+                try await BotsWindow.waitInFront(hako, "the window of the Bots is in front again")
                 try await waitText("make a file", hako, "what was said is there")
                 try await waitText(question, hako, "the question is there")
                 // It takes no press right after it came.
@@ -58,6 +59,9 @@ extension Checks {
                 try check(
                     !FileManager.default.fileExists(atPath: done.path),
                     "the command was done before Hako was there again")
+                try await holds("the closed window stays closed", in: hako, for: .seconds(2)) {
+                    BotsWindow.windows(of: hako).isEmpty
+                }
                 try await openBots(hako)
                 try await waitText(
                     "Fine, thanks.", hako, "the Bot goes on", timeout: .seconds(60))
@@ -71,6 +75,78 @@ extension Checks {
                 for: "nothing of the AI features runs", timeout: .seconds(20),
                 seen: (try? AiFeatures.processes()) ?? "?"
             ) { try AiFeatures.processes().isEmpty }
+        }
+
+        /// Behind TextEdit and before another app, in the Dock, and with nothing but the
+        /// settings open.
+        @Test func theWindowIsWhereItWas() async throws {
+            let server = try ModelServer(saying: "Fine, thanks.")
+            try await server.start()
+            defer { server.stop() }
+            var talked: TalkedBefore?
+            defer { try? talked?.restore() }
+            var app: WindowsApp?
+            defer { app?.quit() }
+            let start: () async throws -> Void = {
+                try AiFeatures.write(on: true)
+                talked = try TalkedBefore(["Said before."], did: [], server: server)
+                app = try WindowsApp([.red])
+                try await app?.waitKeyboard(on: .red)
+            }
+            try await withHako(japanese + ["--login"], before: start) { hako in
+                try await waitHotkeys(hako, starts: 1)
+                try await openBots(hako)
+                let place = CGRect(x: 40, y: 60, width: 800, height: 520)
+                try await BotsWindow.place(place, in: hako)
+                try await TextEdit.typeInEmptyDocument("1")
+                let owners = { ScreenWindow.onScreen().filter { $0.layer == 0 }.map(\.owner) }
+                let before = owners()
+
+                try await MenuBar.choose("Hako を再起動", in: hako)
+                try await hako.waitReplaced("Hako restarts with the window behind TextEdit")
+                try await wait(
+                    for: "the window is behind TextEdit again", in: hako,
+                    seen: "\(owners()), and before it \(before)"
+                ) {
+                    BotsWindow.windows(of: hako).count == 1 && owners() == before
+                }
+                try await waitText("Said before.", hako, "it shows the same conversation")
+                try await holds("TextEdit stays in front", in: hako, for: .seconds(2)) {
+                    owners() == before && Desktop.isInFront("TextEdit")
+                }
+                try check(
+                    try BotsWindow.frame(of: hako) == place,
+                    "it is at \(try BotsWindow.frame(of: hako)), not at \(place)")
+                try await Keyboard.type("2")
+                try await TextEdit.wait(toHold: "12", in: hako, "TextEdit has the keyboard")
+
+                try await waitHotkeys(hako, starts: 2)
+                try await openBots(hako)
+                try await BotsWindow.putInTheDock(hako)
+                try await MenuBar.choose("Hako を再起動", in: hako)
+                try await hako.waitReplaced("Hako restarts with the window in the Dock")
+                try await wait(for: "the window is in the Dock again", in: hako) {
+                    BotsWindow.isInTheDock(hako)
+                }
+                try await holds("it stays there", in: hako, for: .seconds(2)) {
+                    BotsWindow.windows(of: hako).isEmpty && Desktop.isInFront("TextEdit")
+                }
+                try await waitHotkeys(hako, starts: 3)
+                try await openBots(hako)
+                try await waitText("Said before.", hako, "it comes out of the Dock whole")
+
+                try await MenuBar.choose("設定…", in: hako)
+                try await SettingsWindow.waitInFront(hako, "the settings show")
+                try await SettingsWindow.pressAiFeatures(in: hako)
+                try await BotsWindow.waitClosed(hako, "the window closes with the AI features")
+                try await MenuBar.choose("Hako を再起動", in: hako)
+                try await hako.waitReplaced("Hako restarts with the settings alone")
+                try await waitHotkeys(hako, starts: 4)
+                try await holds("no window opens", in: hako, for: .seconds(3)) {
+                    BotsWindow.windows(of: hako).isEmpty
+                        && SettingsWindow.windows(of: hako).isEmpty
+                }
+            }
         }
     }
 }

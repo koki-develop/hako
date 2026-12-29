@@ -6,10 +6,16 @@
 //!
 //! `tauri.conf.json` declares each, and only the one of the Bots has a button that
 //! puts it away in the Dock. One is made when it is asked for, out of sight, shows once its page
-//! has drawn what it has to show, and is gone when it closes.
+//! has drawn what it has to show, and is gone when it closes. One that was open in the Hako
+//! before can open where it was ([`reopen`]).
 
 mod opening;
 mod platform;
+#[cfg_attr(
+    not(feature = "bots"),
+    allow(dead_code, reason = "no other window opens again")
+)]
+mod stood;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,6 +31,9 @@ use crate::permissions::steps;
 use crate::{clipboard, displays, launcher, placement, switcher, toast};
 use opening::{Ask, Opening, Openings};
 pub use platform::{keep_running, let_go, once_drawn};
+#[cfg(feature = "bots")]
+pub use stood::Stood;
+use stood::{Among, Frame};
 
 /// How long a window waits for its page to draw what it has to show, before it
 /// shows as it is. The first page of a Hako just installed is the slowest there
@@ -52,11 +61,31 @@ pub fn open(app: &AppHandle, label: &str) -> bool {
     // The lock is let go before a window is touched, which can come back here.
     let ask = with_opening(app, label, Opening::ask);
     match ask {
-        Ask::Make(window) => return make_and_wait(app, label, window),
+        Ask::Make(window) => return make_and_wait(app, label, window, None),
         Ask::Wait => {}
         Ask::BringForward => show(app, label),
     }
     true
+}
+
+/// Where the window stands, for the next Hako to open it there. None when it is not open. On
+/// the main thread.
+#[cfg(feature = "bots")]
+pub fn stands(app: &AppHandle, label: &str) -> Option<Stood> {
+    let window = app.get_webview_window(label)?;
+    let about_to = with_opening(app, label, |opening| opening.about_to_show());
+    stood::of(app, &window, about_to)
+        .inspect_err(|error| log::error!("failed to find where a window is: {error}"))
+        .ok()
+}
+
+/// Opens the window where it stood in the Hako before, and says whether it did: not when the
+/// user opened it already. On the main thread.
+#[cfg(feature = "bots")]
+pub fn reopen(app: &AppHandle, label: &str, stood: &Stood) -> bool {
+    log::info!("the window of {label} was open before: {:?}", stood.among);
+    let window = with_opening(app, label, |opening| opening.reopen(stood.among));
+    window.is_some_and(|window| make_and_wait(app, label, window, stood.frame))
 }
 
 /// The page of the window has what to show, or knows that it cannot have it. It
@@ -74,8 +103,8 @@ pub fn window_ready(window: WebviewWindow) {
     }
     let handle = app.clone();
     let drawn = move || {
-        if with_opening(&handle, &label, |opening| opening.page_drawn(number)) {
-            show(&handle, &label);
+        if let Some(among) = with_opening(&handle, &label, |opening| opening.page_drawn(number)) {
+            show_among(&handle, &label, among);
         }
     };
     if let Err(error) = once_drawn(&window, drawn) {
@@ -85,8 +114,8 @@ pub fn window_ready(window: WebviewWindow) {
 
 /// Makes the window out of sight, and shows it as it is when its page has not
 /// drawn in time.
-fn make_and_wait(app: &AppHandle, label: &str, window: u64) -> bool {
-    if let Err(error) = make(app, || try_make(app, label)) {
+fn make_and_wait(app: &AppHandle, label: &str, window: u64, frame: Option<Frame>) -> bool {
+    if let Err(error) = make(app, || try_make(app, label, frame)) {
         log::error!("failed to make the window of {label}: {error}");
         with_opening(app, label, Opening::closed);
         return false;
@@ -99,12 +128,12 @@ fn make_and_wait(app: &AppHandle, label: &str, window: u64) -> bool {
         let waited = handle.clone();
         let asked = handle.run_on_main_thread(move || {
             let late = with_opening(&waited, &label, |opening| opening.ran_out(window));
-            if late {
+            if let Some(among) = late {
                 log::error!(
                     "the page of {label} did not draw within {} ms, so its window shows as it is",
                     PAGE_WAIT.as_millis()
                 );
-                show(&waited, &label);
+                show_among(&waited, &label, among);
             }
         });
         if let Err(error) = asked {
@@ -119,14 +148,20 @@ fn make_and_wait(app: &AppHandle, label: &str, window: u64) -> bool {
 /// the page is given the keyboard of the window here, and it is before the
 /// window shows: macOS would otherwise pick what has the keyboard, the first
 /// button of the page.
-fn try_make(app: &AppHandle, label: &str) -> tauri::Result<()> {
+fn try_make(app: &AppHandle, label: &str, frame: Option<Frame>) -> tauri::Result<()> {
     let config = config(app, label);
     let mut builder = WebviewWindowBuilder::from_config(app, config)?;
-    let place = displays::place(app, |cursor, primary, displays| {
-        placement::centre(cursor, primary, displays, config.width, config.height)
-    })?;
-    if let Some(place) = place {
-        builder = builder.position(place.x, place.y);
+    if let Some(frame) = frame {
+        builder = builder
+            .position(frame.x, frame.y)
+            .inner_size(frame.width, frame.height);
+    } else {
+        let place = displays::place(app, |cursor, primary, displays| {
+            placement::centre(cursor, primary, displays, config.width, config.height)
+        })?;
+        if let Some(place) = place {
+            builder = builder.position(place.x, place.y);
+        }
     }
     let window = builder.build()?;
     AsRef::<Webview>::as_ref(&window).set_focus()
@@ -162,19 +197,29 @@ pub fn bring_forward(app: &AppHandle, label: &str) {
     }
 }
 
-/// Shows the window in front with the keyboard, also when Hako was hidden:
-/// macOS shows no window of a hidden app, and Tauri gives none the keyboard.
 fn show(app: &AppHandle, label: &str) {
-    match try_show(app, label) {
+    show_among(app, label, Among::InFront);
+}
+
+fn show_among(app: &AppHandle, label: &str, among: Among) {
+    let Some(window) = app.get_webview_window(label) else {
+        return;
+    };
+    let shown = match among {
+        Among::InFront => show_in_front(app, &window),
+        Among::Behind { under } => stood::put_behind(&window, under),
+        Among::InTheDock => window.minimize(),
+    };
+    match shown {
         Ok(()) => log::info!("showed the window of {label}"),
         Err(error) => log::error!("failed to show the window of {label}: {error}"),
     }
 }
 
-fn try_show(app: &AppHandle, label: &str) -> tauri::Result<()> {
-    let Some(window) = app.get_webview_window(label) else {
-        return Ok(());
-    };
+/// Shows the window in front with the keyboard, also when Hako was hidden:
+/// macOS shows no window of a hidden app, and Tauri gives none the keyboard.
+#[cfg_attr(not(target_os = "macos"), expect(unused_variables))]
+fn show_in_front(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     app.show()?;
     if window.is_minimized()? {
