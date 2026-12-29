@@ -1494,11 +1494,10 @@ impl Talks {
             && let Some(listed) = all.list.get_mut(&bot.id)
         {
             listed.news.broke_off();
-            let short = Trouble::stopped().short;
             (self.0.notify)(notices::Told::New(Notice {
                 id: notices::of_words(&bot.id),
                 title: bot.name.clone(),
-                body: format!("「{}」{short}", hand.is.title),
+                body: words::notice_of_stopped_worker(&hand.is.title),
             }));
         }
     }
@@ -2416,11 +2415,12 @@ impl Listed {
         let own = own.map(|asks| (asks.id.clone(), words::notice(&asks.about)));
         let of_workers = self.asking.iter().map(|asking| {
             let id = format!("{}/{}", asking.worker, asking.question.id);
-            (id, format!("「{}」{}", asking.title, asking.wish))
+            let notice = words::notice_of_worker(&asking.title, &asking.question.about);
+            (id, notice)
         });
-        for (id, sentence) in own.chain(of_workers) {
+        for (id, notice) in own.chain(of_workers) {
             if came.asks.contains(&id) {
-                say(question(&id), sentence);
+                say(question(&id), notice);
             }
         }
         for id in &came.held {
@@ -3790,6 +3790,8 @@ mod tests {
     }
 
     const RUN: &str = "このコマンドの実行を許可しますか？";
+    /// The notice of it.
+    const ASKS: &str = "コマンドの実行の許可を求めています";
 
     const ENDED: Event = Event::Ended(Ended {
         asked: false,
@@ -5371,7 +5373,7 @@ mod tests {
                     is_done,
                 ],
             ),
-            ("it asks", Some(RUN), &[begins, asks]),
+            ("it asks", Some(ASKS), &[begins, asks]),
             (
                 "it asks while the user looks",
                 None,
@@ -5418,7 +5420,7 @@ mod tests {
             ),
             (
                 "it asks something else before the first is answered",
-                Some(RUN),
+                Some(ASKS),
                 &[begins, asks, SEEN, asks_more],
             ),
             (
@@ -5627,7 +5629,6 @@ mod tests {
             let line = asks_to_run(id, "ls");
             hako.happens_in(&worker, &hear, Event::Output { line });
         };
-        let command = "このコマンドの実行を許可しますか？";
         let of_worker = "「一つ目」のワーカーがコマンドの実行の許可を求めています";
 
         hako.state(&hear, "running", "a");
@@ -5636,7 +5637,7 @@ mod tests {
         asks("q", "ls");
         worker_asks("q");
         worker_asks("r");
-        assert_eq!(hako.notices(), [command, of_worker, of_worker]);
+        assert_eq!(hako.notices(), [ASKS, of_worker, of_worker]);
 
         // One is answered, and the others are still there.
         hako.talks.answer(&hako.bot.id, "q", &Answer::Yes);

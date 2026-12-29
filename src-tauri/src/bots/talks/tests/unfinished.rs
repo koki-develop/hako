@@ -165,7 +165,10 @@ fn a_worker_that_hako_cut_off_goes_on_apart_from_its_bot() {
 
     let hako = again(hako);
     hako.talks.tell_of_unfinished().unwrap();
-    assert_eq!(hako.notices(), [format!("「ログイン」{STOPPED}")]);
+    assert_eq!(
+        hako.notices(),
+        ["「ログイン」のワーカーが作業中に停止しました"]
+    );
     let row = hako.talks.rows().unwrap().remove(0);
     assert_eq!((row.says.as_str(), row.unread), (STOPPED, true));
     // The user is to find it where they look first.
