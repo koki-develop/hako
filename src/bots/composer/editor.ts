@@ -111,6 +111,8 @@ export type Editor = {
   // Has only the name of an image that is gone.
   forget: (id: string) => void;
   focus: () => void;
+  // Has this for its label.
+  label: (label: string) => void;
   // Says this besides its label while it is empty.
   hint: (hint: string | null) => void;
   // Puts this name after the slash that something is offered for.
@@ -123,7 +125,6 @@ export type Editor = {
 };
 
 type EditorProps = {
-  label: string;
   // What is written now, and the places in the page for what is attached, in its order.
   onDraft: (draft: Draft, places: HTMLElement[]) => void;
   // On what the user pastes, which is loading from then on.
@@ -182,8 +183,9 @@ function placeOf() {
 }
 
 export function edit(place: HTMLElement, props: EditorProps): Editor {
-  const { label, onDraft, onFiles, onSelected, onSlash, onSlashKey } = props;
+  const { onDraft, onFiles, onSelected, onSlash, onSlashKey } = props;
   const { onComposing, onSend, onNow, onEscape, onUp, onAbove } = props;
+  let label = "";
   let hint: string | null = null;
   let offered: { list: string; row: string } | null = null;
   const attributes = () => {
@@ -411,6 +413,10 @@ export function edit(place: HTMLElement, props: EditorProps): Editor {
       if (view.hasFocus()) return;
       view.focus();
       view.dispatch(view.state.tr.scrollIntoView());
+    },
+    label(now) {
+      label = now;
+      view.setProps({ attributes: attributes() });
     },
     hint(now) {
       hint = now;

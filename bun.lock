@@ -25,7 +25,10 @@
         "react-dom": "19.3.1",
         "react-markdown": "10.1.0",
         "remark-cjk-friendly": "2.3.5",
+        "remark-parse": "11.0.0",
+        "remark-rehype": "11.1.2",
         "remend": "1.5.2",
+        "unified": "11.0.5",
       },
       "devDependencies": {
         "@tauri-apps/cli": "2.13.1",

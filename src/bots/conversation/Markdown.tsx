@@ -1,15 +1,13 @@
 import { memo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
-import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 
 import { Address } from "./Address";
 import { CodeBlock } from "./CodeBlock";
-import { blocksOf, rehypeRuns, remarkGithub, remarkLines, remarkText } from "./markup";
+import { blocksOf, reading, rehypeRuns, remarkLines } from "./markup";
 
 // No HTML is ever made of the text: react-markdown makes elements of React, and shows the
 // HTML in it as it is written.
-const plugins = [remarkGithub, remarkCjkFriendly, remarkText];
-const pluginsForLines = [...plugins, remarkLines];
+const pluginsForLines = [...reading, remarkLines];
 const pluginsForRuns = [rehypeRuns];
 
 const components: Components = {
@@ -43,7 +41,7 @@ type BlockProps = { text: string; lines: boolean; runs: boolean };
 const Block = memo(function Block({ text, lines, runs }: BlockProps) {
   return (
     <ReactMarkdown
-      remarkPlugins={lines ? pluginsForLines : plugins}
+      remarkPlugins={lines ? pluginsForLines : reading}
       rehypePlugins={runs ? pluginsForRuns : undefined}
       components={components}
     >
