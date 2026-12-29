@@ -46,7 +46,7 @@ extension Checks {
                     try await Record.wait(
                         for: "the record says the app could not be opened", in: hako,
                         lines:
-                            "\\[ERROR\\]\\[hako_lib::opening\\] failed to open an item:"
+                            "\\[ERROR\\]\\[hako_lib::base::opening\\] failed to open an item:"
                             + " macOS could not open .*HakoLogGone\\.app"
                     )
                     try await Record.wait(

@@ -15,7 +15,7 @@ body,
   user-select: none;
 }
 
-/* The sizes here are those `src-tauri/src/switcher/layout.rs` reckons with. */
+/* The sizes here are those `src-tauri/src/features/switcher/layout.rs` reckons with. */
 .windows {
   height: 100%;
   overflow: hidden;

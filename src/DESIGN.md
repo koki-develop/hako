@@ -4,7 +4,7 @@ Read this before you add or change what a window, a menu or a dialog shows. The 
 
 All of Hako has one look, its words and corners included, and these rules hold in every window. What may differ is how things act: Hako itself does what someone expects of an app of the Mac, and the window of the Bots is nearly an app of its own.
 
-The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`) look as macOS has them: there, only what is asked and said counts.
+The menu of the menu bar and the dialogs macOS draws (`dialog.rs`) look as macOS has them: there, only what is asked and said counts.
 
 ## Leave out
 

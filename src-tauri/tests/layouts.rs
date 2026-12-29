@@ -2,13 +2,13 @@
 //! a process that asks for one on another thread than the main one, and Rust
 //! gives each test a thread of its own, so this is a program and no `#[test]`.
 
-#[path = "../src"]
+#[path = "../src/support"]
 #[expect(
     dead_code,
     unused_imports,
     reason = "Hako uses more of it than this does"
 )]
-mod hako {
+mod support {
     pub mod keyboard;
 }
 
@@ -23,7 +23,7 @@ mod macos {
 
     use objc2_core_foundation::{CFArray, CFDictionary, CFRetained, CFString, CFType};
 
-    use crate::hako::keyboard::{key_of_paste, modifiers, platform::typed};
+    use crate::support::keyboard::{key_of_paste, modifiers, platform::typed};
 
     #[link(name = "Carbon", kind = "framework")]
     unsafe extern "C" {

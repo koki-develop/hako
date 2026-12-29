@@ -2,7 +2,7 @@
 //! asks for the main thread, and Rust gives each test a thread of its own, so this is a
 //! program and no `#[test]`.
 
-#[path = "../src/windows/platform.rs"]
+#[path = "../src/base/windows/platform.rs"]
 #[expect(
     dead_code,
     unused_imports,

@@ -2,20 +2,17 @@
 //! the main thread, and Rust gives each test a thread of its own, so this is a
 //! program and no `#[test]`.
 
-#[path = "../src"]
+#[path = "../src/support"]
 #[expect(
     dead_code,
     unused_imports,
     reason = "Hako uses more of it than this does"
 )]
-mod hako {
+mod support {
     pub mod panel;
     pub mod placement;
     pub mod system;
 }
-
-// Where the modules look for each other.
-use hako::{panel, placement, system};
 
 fn main() {
     #[cfg(target_os = "macos")]
@@ -32,7 +29,7 @@ mod macos {
     use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
     use objc2_foundation::{NSRunLoop, NSRunLoopCommonModes, NSTimer};
 
-    use crate::panel::Panel;
+    use crate::support::panel::Panel;
 
     const BEHIND: Panel = Panel {
         label: "behind",

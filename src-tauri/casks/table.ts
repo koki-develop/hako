@@ -1,7 +1,7 @@
 // What the casks of Homebrew tell of the folders that apps name after themselves, as
 // Slack does with "Application Support/Slack". People write down there, for each app,
 // what goes with it (`zap`), and it is all that Hako goes by for such a folder
-// (../src/apps/uninstall/zap.rs). But a cask may also name what other apps use:
+// (../src/features/apps/uninstall/zap.rs). But a cask may also name what other apps use:
 // https://docs.brew.sh/Cask-Cookbook#stanza-zap
 // So the table has only what no cask of another app names in any way. Whatever is in
 // doubt is left out, and stays on the Mac.

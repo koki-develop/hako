@@ -20,7 +20,7 @@ export function keysOf(hotkey: string): Keys {
 
 // The voice of VoiceOver passes over most signs without a word, and whether it says
 // punctuation is up to the user. The keys that Rust names with a sign are in
-// `src-tauri/src/hotkey/key.rs`. The others are those that American and Japanese keyboards
+// `src-tauri/src/base/hotkey/key.rs`. The others are those that American and Japanese keyboards
 // and the number pad have, called as Apple does where that is what people say:
 // https://support.apple.com/ja-jp/HT1343
 const words: Record<string, string> = {
