@@ -29,6 +29,7 @@ use super::said::Part;
 use super::talks::{Changes, Returned, Row, Setup, Taken, Talks, Told, bot_of};
 use crate::ai::AtWork;
 use crate::beep::beep;
+use crate::windows::Stood;
 use crate::{ai, bundle, clipboard, handover, launcher, preferences, system, windows};
 
 /// The label `tauri.conf.json` gives the window.
@@ -56,13 +57,29 @@ pub struct State {
     page: Mutex<Option<Channel<News>>>,
     /// What the user chose of what the Bots ask, by the IDs of the items.
     choosings: Mutex<HashMap<String, serde_json::Value>>,
+    /// Where the window of the Hako before stood, until it is there again.
+    reopens: Mutex<Option<Stood>>,
+    /// The Bot or worker that the window of the Hako before showed, until the page goes to
+    /// one.
+    begins_with: Mutex<Option<String>>,
 }
 
-/// What there is of the Bots besides [`Talks`], for the next Hako.
+/// What there is of the Bots besides [`Talks`], for the next Hako. Every later one has to
+/// read it, so it is only added to, with a default for each new field.
 #[derive(Deserialize, Serialize)]
 struct Given {
     talks: serde_json::Value,
     choosings: HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    window: Option<Open>,
+}
+
+/// The window, while it is open.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+struct Open {
+    /// The Bot or worker whose conversation it shows. None before there is one.
+    shows: Option<String>,
+    stood: Stood,
 }
 
 impl State {
@@ -83,8 +100,13 @@ impl State {
             Ok(Given {
                 talks: what,
                 choosings,
+                window,
             }) => {
                 *lock(&self.choosings) = choosings;
+                if let Some(Open { shows, stood }) = window {
+                    *lock(&self.begins_with) = shows;
+                    *lock(&self.reopens) = Some(stood);
+                }
                 let is_old = !hako_bots::is_current(data);
                 talks.take_over(Taken {
                     what,
@@ -116,7 +138,7 @@ pub struct News {
 #[serde(rename_all = "camelCase")]
 pub struct Begin {
     rows: Vec<Row>,
-    /// The Bot to open first.
+    /// The Bot or worker to open first.
     open: Option<String>,
     drafts: HashMap<String, Vec<Part>>,
     choosings: HashMap<String, serde_json::Value>,
@@ -152,10 +174,20 @@ impl ai::Feature for Feature {
 
     fn hand_on(&self, app: &AppHandle, give: ai::Give) -> ai::Handed {
         let state = app.state::<State>();
-        talks(app)?.hand_on(|talks, pipes| {
+        let all = talks(app)?;
+        // Before the Bots are held, which the main thread can wait for.
+        let handle = app.clone();
+        let stood = system::on_main_thread(app, move || windows::stands(&handle, LABEL));
+        let window = stood.flatten().map(|stood| Open {
+            // Until the page went to one, it is still to open with that of the Hako before.
+            shows: (all.shown()).or_else(|| lock(&state.begins_with).clone()),
+            stood,
+        });
+        all.hand_on(|talks, pipes| {
             let given = Given {
                 talks,
                 choosings: lock(&state.choosings).clone(),
+                window: window.clone(),
             };
             let given = serde_json::to_value(given).map_err(|error| error.to_string())?;
             if let Some(notices) = state.notices.get() {
@@ -186,6 +218,14 @@ pub fn open(app: &AppHandle) {
     on_main_thread(app, |app| {
         windows::open(app, LABEL);
     });
+}
+
+/// Opens the window again that was open in the Hako before.
+fn reopen(app: &AppHandle) {
+    let stood = lock(&app.state::<State>().reopens).take();
+    if let Some(stood) = stood {
+        on_main_thread(app, move |app| windows::reopen(app, LABEL, &stood));
+    }
 }
 
 fn on_main_thread(app: &AppHandle, open: impl FnOnce(&AppHandle) + Send + 'static) {
@@ -296,6 +336,7 @@ fn show_bot(app: &AppHandle, bot: &str) -> Result<(), String> {
     }
     // Before the look at the page, which reads it once it is there.
     preferences::write(LAST_OPEN, &bot)?;
+    *lock(&app.state::<State>().begins_with) = None;
     if lock(&app.state::<State>().page).is_none() {
         return Ok(());
     }
@@ -331,6 +372,9 @@ pub fn start(app: &AppHandle) {
         let Ok(talks) = talks(&app) else {
             return;
         };
+        if ai::is_on(&app) {
+            reopen(&app);
+        }
         if let Err(error) = talks.keep_all() {
             log::error!("failed to read the Bots to keep their conversations: {error}");
         }
@@ -419,12 +463,10 @@ pub async fn follow_bots(app: AppHandle, news: Channel<News>) -> Result<Begin, S
             log::error!("failed to read what the Bots said: {error}");
         }
     });
-    let last = preferences::read::<String>(LAST_OPEN);
-    let open = rows
-        .iter()
-        .find(|row| Some(&row.id) == last.as_ref())
-        .or(rows.first())
-        .map(|row| row.id.clone());
+    let before = lock(&state.begins_with).take();
+    // It can be gone since.
+    let before = before.filter(|id| talks.has(id));
+    let open = to_open(&rows, before, preferences::read(LAST_OPEN));
     let (drafts, returned) = talks.written();
     Ok(Begin {
         rows,
@@ -432,6 +474,15 @@ pub async fn follow_bots(app: AppHandle, news: Channel<News>) -> Result<Begin, S
         returned,
         drafts,
         choosings: lock(&state.choosings).clone(),
+    })
+}
+
+/// What the window opens with: what it showed in the Hako before, or else the last Bot, or
+/// the first one when that is gone too.
+fn to_open(rows: &[Row], before: Option<String>, last: Option<String>) -> Option<String> {
+    before.or_else(|| {
+        let last = rows.iter().find(|row| Some(&row.id) == last.as_ref());
+        last.or(rows.first()).map(|row| row.id.clone())
     })
 }
 
@@ -863,6 +914,49 @@ mod tests {
         ] {
             assert!(!is_for_a_browser(address), "{address}");
         }
+    }
+
+    #[test]
+    fn opens_with_what_was_open_before_and_else_with_the_last_bot() {
+        let row = |id: &str| Row {
+            id: id.into(),
+            name: "a".into(),
+            mark: 0,
+            says: String::new(),
+            asks: false,
+            unread: false,
+            at_work: false,
+            workers: Vec::new(),
+            expanded: false,
+        };
+        let rows = [row("a"), row("b")];
+        let open = |before: Option<&str>, last: Option<&str>| {
+            to_open(&rows, before.map(Into::into), last.map(Into::into))
+        };
+        assert_eq!(open(Some("b/w1"), Some("b")).as_deref(), Some("b/w1"));
+        assert_eq!(open(None, Some("b")).as_deref(), Some("b"));
+        assert_eq!(open(None, Some("c")).as_deref(), Some("a"));
+        assert_eq!(open(None, None).as_deref(), Some("a"));
+        assert_eq!(to_open(&[], None, Some("b".into())), None);
+    }
+
+    /// Hako 0.33.0 and those before did not give the window.
+    #[test]
+    fn takes_over_from_a_hako_that_does_not_tell_of_the_window() {
+        let given = serde_json::json!({ "talks": {}, "choosings": {} });
+        let given: Given = serde_json::from_value(given).unwrap();
+        assert_eq!(given.window, None);
+    }
+
+    #[test]
+    fn gives_the_next_hako_the_window_as_it_is() {
+        let window = serde_json::json!({
+            "shows": "a/w1",
+            "stood": { "frame": null, "among": "inFront" },
+        });
+        let read: Open = serde_json::from_value(window.clone()).unwrap();
+        assert_eq!(read.shows.as_deref(), Some("a/w1"));
+        assert_eq!(serde_json::to_value(read).unwrap(), window);
     }
 
     #[test]

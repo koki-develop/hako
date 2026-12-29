@@ -436,6 +436,24 @@ fn the_next_hako_starts_what_was_about_to_start() {
     assert_eq!(hako.state_of(&id), stopped());
 }
 
+/// The window opens with it again.
+#[test]
+fn the_next_hako_has_the_worker_whose_conversation_was_open() {
+    let (hako, _) = with_worker();
+    let (bot, id) = (hako.bot.id.clone(), worker_of(&hako));
+    let hako = again(hako);
+    hako.talks.open(&id).unwrap();
+    assert_eq!(hako.talks.shown().as_ref(), Some(&id));
+
+    let hako = next(hako, |_| Err(No::Off));
+    assert_eq!(hako.talks.shown(), None, "no window is open yet");
+    assert!(hako.talks.has(&id));
+    assert!(hako.talks.has(&bot));
+    assert!(!hako.talks.has(&format!("{bot}/w9")));
+    hako.talks.open(&id).unwrap();
+    assert_eq!(hako.talks.shown(), Some(id));
+}
+
 #[test]
 fn what_the_user_stopped_is_not_to_go_on() {
     let hako = ready(&[]);

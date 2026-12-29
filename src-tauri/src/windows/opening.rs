@@ -4,6 +4,8 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
+use super::stood::Among;
+
 /// Where each window is, by its label.
 #[derive(Debug, Default)]
 pub struct Openings(HashMap<String, Opening>);
@@ -22,6 +24,8 @@ pub struct Opening {
     made: u64,
     /// When the last one was asked for.
     asked: Option<Instant>,
+    /// Where it shows among the windows of the other apps.
+    among: Among,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -47,18 +51,38 @@ pub enum Ask {
 }
 
 impl Opening {
-    /// The window is asked for.
+    /// The window is asked for by the user, who is to have it in front.
     pub fn ask(&mut self) -> Ask {
+        self.among = Among::InFront;
         match self.stage {
-            Stage::Closed => {
-                self.stage = Stage::Preparing;
-                self.made += 1;
-                self.asked = Some(Instant::now());
-                Ask::Make(self.made)
-            }
+            Stage::Closed => Ask::Make(self.make()),
             Stage::Preparing => Ask::Wait,
             Stage::Open => Ask::BringForward,
         }
+    }
+
+    /// The window was open in the Hako before, and is to be again. Gives the number of the
+    /// one to make, unless the user asked for it already.
+    #[cfg(any(feature = "bots", test))]
+    pub fn reopen(&mut self, among: Among) -> Option<u64> {
+        if self.stage != Stage::Closed {
+            return None;
+        }
+        self.among = among;
+        Some(self.make())
+    }
+
+    /// Where the window shows once its page has drawn, while it waits for that.
+    #[cfg(any(feature = "bots", test))]
+    pub fn about_to_show(&self) -> Option<Among> {
+        (self.stage == Stage::Preparing).then_some(self.among)
+    }
+
+    fn make(&mut self) -> u64 {
+        self.stage = Stage::Preparing;
+        self.made += 1;
+        self.asked = Some(Instant::now());
+        self.made
     }
 
     /// The number of the last window that was made.
@@ -66,11 +90,11 @@ impl Opening {
         self.made
     }
 
-    /// The page of a window has drawn what it has to show. Says whether to show
-    /// that window: not when it shows already, as when its page is loaded again,
-    /// and not when it closed meanwhile.
+    /// The page of a window has drawn what it has to show. Says where to show
+    /// that window: nowhere when it shows already, as when its page is loaded again,
+    /// and when it closed meanwhile.
     #[must_use]
-    pub fn page_drawn(&mut self, window: u64) -> bool {
+    pub fn page_drawn(&mut self, window: u64) -> Option<Among> {
         self.show(window)
     }
 
@@ -79,10 +103,10 @@ impl Opening {
         self.asked.map(|asked| asked.elapsed().as_millis())
     }
 
-    /// The wait for the page of a window ran out. Says whether to show that
-    /// window as it is.
+    /// The wait for the page of a window ran out. Says where to show that
+    /// window as it is, if it is to show.
     #[must_use]
-    pub fn ran_out(&mut self, window: u64) -> bool {
+    pub fn ran_out(&mut self, window: u64) -> Option<Among> {
         self.show(window)
     }
 
@@ -91,12 +115,12 @@ impl Opening {
         self.stage = Stage::Closed;
     }
 
-    fn show(&mut self, window: u64) -> bool {
-        let show = window == self.made && self.stage == Stage::Preparing;
-        if show {
-            self.stage = Stage::Open;
+    fn show(&mut self, window: u64) -> Option<Among> {
+        if window != self.made || self.stage != Stage::Preparing {
+            return None;
         }
-        show
+        self.stage = Stage::Open;
+        Some(self.among)
     }
 }
 
@@ -104,21 +128,24 @@ impl Opening {
 mod tests {
     use super::*;
 
+    const IN_FRONT: Option<Among> = Some(Among::InFront);
+    const UNDER: Among = Among::Under(1);
+
     #[test]
     fn makes_one_window_however_many_times_it_is_asked_while_the_page_gets_ready() {
         let mut opening = Opening::default();
         assert_eq!(opening.ask(), Ask::Make(1));
         assert_eq!(opening.ask(), Ask::Wait);
         assert_eq!(opening.ask(), Ask::Wait);
-        assert!(opening.page_drawn(1));
+        assert_eq!(opening.page_drawn(1), IN_FRONT);
     }
 
     #[test]
     fn shows_the_window_once_its_page_has_drawn_and_brings_it_forward_after() {
         let mut opening = Opening::default();
         assert_eq!(opening.ask(), Ask::Make(1));
-        assert!(opening.page_drawn(1));
-        assert!(!opening.page_drawn(1));
+        assert_eq!(opening.page_drawn(1), IN_FRONT);
+        assert_eq!(opening.page_drawn(1), None);
         assert_eq!(opening.ask(), Ask::BringForward);
     }
 
@@ -126,9 +153,9 @@ mod tests {
     fn shows_the_window_as_it_is_when_the_page_does_not_draw_in_time() {
         let mut opening = Opening::default();
         assert_eq!(opening.ask(), Ask::Make(1));
-        assert!(opening.ran_out(1));
+        assert_eq!(opening.ran_out(1), IN_FRONT);
         // The page draws later: the window shows already.
-        assert!(!opening.page_drawn(1));
+        assert_eq!(opening.page_drawn(1), None);
         assert_eq!(opening.ask(), Ask::BringForward);
     }
 
@@ -136,20 +163,20 @@ mod tests {
     fn the_wait_changes_nothing_once_the_page_has_drawn() {
         let mut opening = Opening::default();
         assert_eq!(opening.ask(), Ask::Make(1));
-        assert!(opening.page_drawn(1));
-        assert!(!opening.ran_out(1));
+        assert_eq!(opening.page_drawn(1), IN_FRONT);
+        assert_eq!(opening.ran_out(1), None);
     }
 
     #[test]
     fn makes_a_window_again_after_it_closed() {
         let mut opening = Opening::default();
         assert_eq!(opening.ask(), Ask::Make(1));
-        assert!(opening.page_drawn(1));
+        assert_eq!(opening.page_drawn(1), IN_FRONT);
         opening.closed();
         assert_eq!(opening.ask(), Ask::Make(2));
         // The wait for the page of the window before runs out now.
-        assert!(!opening.ran_out(1));
-        assert!(opening.page_drawn(2));
+        assert_eq!(opening.ran_out(1), None);
+        assert_eq!(opening.page_drawn(2), IN_FRONT);
     }
 
     #[test]
@@ -157,11 +184,11 @@ mod tests {
         let mut opening = Opening::default();
         assert_eq!(opening.ask(), Ask::Make(1));
         opening.closed();
-        assert!(!opening.page_drawn(1));
+        assert_eq!(opening.page_drawn(1), None);
         assert_eq!(opening.ask(), Ask::Make(2));
         assert_eq!(opening.window(), 2);
-        assert!(!opening.page_drawn(1));
-        assert!(opening.page_drawn(2));
+        assert_eq!(opening.page_drawn(1), None);
+        assert_eq!(opening.page_drawn(2), IN_FRONT);
     }
 
     #[test]
@@ -177,10 +204,36 @@ mod tests {
         let mut openings = Openings::default();
         assert_eq!(openings.of("welcome").ask(), Ask::Make(1));
         assert_eq!(openings.of("settings").ask(), Ask::Make(1));
-        assert!(openings.of("settings").page_drawn(1));
+        assert_eq!(openings.of("settings").page_drawn(1), IN_FRONT);
         assert_eq!(openings.of("welcome").ask(), Ask::Wait);
         openings.of("settings").closed();
-        assert!(openings.of("welcome").page_drawn(1));
+        assert_eq!(openings.of("welcome").page_drawn(1), IN_FRONT);
         assert_eq!(openings.of("settings").ask(), Ask::Make(2));
+    }
+
+    #[test]
+    fn a_window_that_was_open_before_shows_where_it_was() {
+        let mut opening = Opening::default();
+        assert_eq!(opening.reopen(UNDER), Some(1));
+        assert_eq!(opening.about_to_show(), Some(UNDER));
+        assert_eq!(opening.page_drawn(1), Some(UNDER));
+        assert_eq!(opening.about_to_show(), None);
+        assert_eq!(opening.ask(), Ask::BringForward);
+        opening.closed();
+        assert_eq!(opening.ask(), Ask::Make(2));
+        assert_eq!(opening.page_drawn(2), IN_FRONT);
+    }
+
+    #[test]
+    fn a_window_that_the_user_asks_for_too_is_one_and_shows_in_front() {
+        let mut opening = Opening::default();
+        assert_eq!(opening.reopen(UNDER), Some(1));
+        assert_eq!(opening.ask(), Ask::Wait);
+        assert_eq!(opening.page_drawn(1), IN_FRONT);
+
+        let mut opening = Opening::default();
+        assert_eq!(opening.ask(), Ask::Make(1));
+        assert_eq!(opening.reopen(UNDER), None);
+        assert_eq!(opening.page_drawn(1), IN_FRONT);
     }
 }

@@ -309,6 +309,16 @@ test("opens the Bot that was open last, and shows the window with it", async () 
   expect(current.textContent).toContain("ghasec");
 });
 
+test("opens the worker that was open before Hako restarted", async () => {
+  kept["a/w1"] = [answer("2", "直しました")];
+  begin.rows = [row("a", "Hako", { workers: [LOGIN], expanded: true })];
+  begin.open = "a/w1";
+  await start();
+  expect(callsOf("open_bot")).toEqual([{ id: "a/w1" }]);
+  expect(callsOf("window_ready")).toHaveLength(1);
+  expect(current()).toBe(LOGIN.title);
+});
+
 test("goes to the Bot of a notice, and to the end of what it said", async () => {
   await start();
   const opened = () =>

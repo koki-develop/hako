@@ -85,6 +85,39 @@ extension OrdinaryWindow {
         }
     }
 
+    /// Moves the window there, makes it as large, and waits until it is.
+    public static func place(_ frame: CGRect, in hako: Hako) async throws {
+        try await move(to: frame.origin, in: hako)
+        var size = frame.size
+        guard let window = window(of: hako), let extent = AXValueCreate(.cgSize, &size)
+        else { throw CheckFailure("\(title) has no window to make another size") }
+        let made = AXUIElementSetAttributeValue(window, "AXSize" as CFString, extent)
+        try check(made == .success, "\(title) takes no size: \(made.rawValue)")
+        try await wait(
+            for: "\(title) is \(frame)", in: hako,
+            seen: "\((try? Self.frame(of: hako)) ?? .null)"
+        ) {
+            try Self.frame(of: hako) == frame
+        }
+    }
+
+    /// Puts the window in the Dock, and waits until it is there.
+    public static func putInTheDock(_ hako: Hako) async throws {
+        guard let window = window(of: hako) else {
+            throw CheckFailure("\(title) has no window to put in the Dock")
+        }
+        let put = AXUIElementSetAttributeValue(
+            window, "AXMinimized" as CFString, kCFBooleanTrue)
+        try check(put == .success, "\(title) was not put in the Dock: \(put.rawValue)")
+        try await wait(for: "\(title) is in the Dock", in: hako) { isInTheDock(hako) }
+    }
+
+    /// Whether the window is in the Dock, and off the screen.
+    public static func isInTheDock(_ hako: Hako) -> Bool {
+        let isPutAway = window(of: hako).flatMap { Accessibility.attribute($0, "AXMinimized") }
+        return isPutAway as? Bool == true && windows(of: hako).isEmpty
+    }
+
     /// The name of what the keyboard works on in Hako, or what kind of thing it is
     /// when it has none.
     public static func focused(in hako: Hako) -> String {

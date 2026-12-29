@@ -950,6 +950,17 @@ impl Talks {
         Some(trouble.files.first()?.path.clone())
     }
 
+    /// The Bot or worker whose conversation the window shows.
+    pub fn shown(&self) -> Option<String> {
+        self.lock().view.open.clone()
+    }
+
+    /// Whether there is a conversation with this Bot or worker, among those that were read
+    /// or handed on.
+    pub fn has(&self, id: &str) -> bool {
+        self.lock().talks.contains_key(id)
+    }
+
     /// The window came to the front, or another one did.
     pub fn in_front(&self, in_front: bool) {
         let mut all = self.lock();

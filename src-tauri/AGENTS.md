@@ -8,7 +8,7 @@
 - **What can be decided without a window** goes in a module of its own without Tauri types, with unit tests, as `placement.rs`, `search.rs` and `updates/status.rs` do.
 - **A class or method macOS may not have** is looked up before it is used, or Hako stops there. `once_drawn` in `windows/platform.rs` does so.
 - **The launcher, the history over it (`clipboard/over.rs`), the switcher and the notice of a copy** (`toast.rs`) are panels (`panel.rs`). Tauri's window for one never shows, so its position, size, visibility and focus say nothing.
-- **A window besides these and the steps to a permission** (`permissions/steps.rs`) is declared in `tauri.conf.json` with `create`, `visible` and `focus` false, or Tauri makes it at the start, and opened through `windows::open`, which has Hako in the Dock first and shows the window once its page has drawn. What its page may ask of Tauri is in `capabilities/`, a file for each window. Hako's own commands are not limited by it: any page can call them.
+- **A window besides these and the steps to a permission** (`permissions/steps.rs`) is declared in `tauri.conf.json` with `create`, `visible` and `focus` false, or Tauri makes it at the start, and opened through `windows::open`, or `reopen` after a restart, which has Hako in the Dock first and shows the window once its page has drawn. What its page may ask of Tauri is in `capabilities/`, a file for each window. It does not limit Hako's own commands: any page can call them.
 - **What is on the clipboard** is read in a process of its own (`clipboard/read.rs`), never in Hako: the app it was copied in can hang, and would take Hako with it for minutes. Three exceptions: macOS asks the user (`clipboard::ask_by_reading`), files pasted for a Bot (`bots/attach/platform.rs`), and a paste of what Hako has just put there into a window of its own (`clipboard/take.rs`).
 - **A file copied on this Mac** is never opened, as macOS would ask the user first, and its disk is asked only in a process of its own too (`clipboard/files.rs`). One the user gives a Bot is opened, in such a process alone (`bots/attach.rs`).
 - **Hako quits and reopens itself** to update while nobody uses it, and when the user has it restart (`handover.rs`). Work it does in the background for the user, which that would cut off, gets a field in `updates/in_use.rs`. Nothing calls Tauri's `restart` (`quit.rs`).
@@ -24,7 +24,7 @@
 - Paths, counts, times and the text of errors go in. What the user typed, the content they work with and the path of a file they copied never do, and Hako's own errors do not put them in their text.
 - The home folder is written as `~`, as it has the name of the user (`src/logging/home.rs`).
 - The keys of items are recorded and stored, so a key never holds that content (`src/items.rs`).
-- Before adding a dependency, look at what it logs at Info and above: it goes in the record too.
+- Before adding a dependency, look at what it logs at Info and above: that is recorded too.
 
 ## The databases
 
@@ -40,10 +40,10 @@ Unit tests are at the bottom of the module they cover, and what they share is in
 
 The licenses of the libraries are written each time the app is built (`licenses/generate.sh`), so a changed dependency needs nothing by hand unless the build stops:
 
-- A license that is not in `accepted` in `licenses/about.toml`: read it, and add it if Hako can be given to people under it.
+- A license not in `accepted` in `licenses/about.toml`: read it, and add it if Hako can be given to people under it.
 - A crate whose license text was not found: say where the text is, under `clarify` in the same file.
 
-To check them on Linux before CI does: `bun run build`, `bun run licenses`, then `.github/scripts/check-licenses.sh src-tauri/target/licenses aarch64-apple-darwin`, from the root of the repository.
+To check them on Linux: `bun run build`, `bun run licenses`, then `.github/scripts/check-licenses.sh src-tauri/target/licenses aarch64-apple-darwin`, from the root of the repository.
 
 ## Builds made by hand
 
