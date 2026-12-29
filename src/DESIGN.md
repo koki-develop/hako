@@ -56,7 +56,7 @@ The menu of the menu bar and the dialogs macOS draws (`dialog.rs`) look as macOS
 - Say what goes: which, how many, how large, in the names macOS or Hako shows for it. Leave out what stays. When something else than 「削除」 was pressed, say first what is so, then ask.
 - Buttons that answer are at the bottom right, キャンセル left of the act, and faint.
 - A button that cannot be pressed yet is there and faint. So is a feature that lacks a permission or is not turned on, and pressing it leads to where the user does that.
-- What is over within a second or less shows no sign of waiting (`src/launcher/extension/useSlow.ts`). When it can go on for long, a spinner alone looks stuck: after about three seconds, say beside it what is being done (`src/bots/Working.tsx`).
+- What is over within a second or less shows no sign of waiting (`launcher/extension/useSlow.ts`). When it can go on for long, a spinner alone looks stuck: after about three seconds, say beside it what is being done (`bots/conversation/Working.tsx`).
 - What failed says so in one line where it happened, with the button to try again by it, and the cause when the user can act on it. Do not only refuse: offer the way on, as 「置き換える」 does for a hotkey in use.
 - Say that something worked only where the result is out of sight: with a ✓ in what was pressed, or, once the window is gone, in a notice that takes neither keys nor clicks.
 - An empty list says so in one quiet line in its place, and not how to fill it.

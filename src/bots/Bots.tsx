@@ -1,17 +1,17 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 
+import { useQuestion } from "./asking/useQuestion";
 import { droppedFiles } from "./backend";
-import type { Box } from "./Composer";
+import type { Box } from "./composer/Composer";
+import { loaded } from "./composer/parts";
+import { useAttaching } from "./composer/useAttaching";
+import { useDrop } from "./composer/useDrop";
 import { useKeepKeyboard } from "./keyboard";
-import { Make } from "./Make";
-import { loaded } from "./parts";
-import { Setup } from "./Setup";
-import { Sidebar } from "./Sidebar";
+import { Make } from "./making/Make";
+import { Setup } from "./making/Setup";
+import { Sidebar } from "./sidebar/Sidebar";
 import { Talking } from "./Talking";
-import { useAttaching } from "./useAttaching";
 import { useBots } from "./useBots";
-import { useDrop } from "./useDrop";
-import { useQuestion } from "./useQuestion";
 import { whoIs } from "./who";
 
 export function Bots() {

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { windowReady } from "../shared/page/backend";
+import type { Asked } from "./asking/choosing";
+import type { Filled } from "./asking/filling";
 import {
   answerBot,
   botOf,
@@ -33,11 +35,9 @@ import {
   stopBot,
   takeOutOfQueue,
 } from "./backend";
-import type { Asked } from "./choosing";
-import type { Filled } from "./filling";
-import { type Draft, withoutLoading } from "./parts";
-import { type Talk, told, withEarlier } from "./talk";
-import { useLively } from "./useLively";
+import { type Draft, withoutLoading } from "./composer/parts";
+import { type Talk, told, withEarlier } from "./conversation/talk";
+import { useLively } from "./marks/useLively";
 
 // How long what Claude writes is gathered before it is drawn, in milliseconds: about as
 // long as a picture on the screen. It comes in many small pieces.

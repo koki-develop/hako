@@ -3,6 +3,6 @@ import { Bots } from "./Bots";
 
 import "./fonts.css";
 import "./style.css";
-import "./marks.css";
+import "./marks/marks.css";
 
 start(<Bots />);
