@@ -230,8 +230,8 @@ function callsOf(command: string) {
 }
 
 // The lines in the box to write in.
-function lines(): string[] {
-  return [...box().querySelectorAll("p")].map(({ textContent }) => textContent ?? "");
+function lines(of = box()): string[] {
+  return [...of.querySelectorAll("p")].map(({ textContent }) => textContent ?? "");
 }
 
 function box(name = "Hako"): HTMLElement {
@@ -533,6 +533,21 @@ test("asks for what is above until there is enough to scroll, or no more", async
   expect(document.querySelectorAll(".answer")).toHaveLength(1);
 });
 
+test("keeps what came from above when the Bot that is open is pressed again", async () => {
+  kept.a = [answer("3", "三")];
+  earlier = [[answer("2", "二")], [answer("1", "一")]];
+  await start();
+  const shown = () =>
+    [...document.querySelectorAll(".answer")].map(({ textContent }) => textContent);
+  expect(shown()).toEqual(["一", "二", "三"]);
+  fireEvent.click(screen.getByRole("button", { name: "Hako" }));
+  await settle();
+  expect(shown()).toEqual(["一", "二", "三"]);
+  // It gets ready again if it is not.
+  expect(callsOf("open_bot")).toEqual([{ id: "a" }, { id: "a" }]);
+  expect(callsOf("earlier_with_bot")).toHaveLength(3);
+});
+
 test("sends while the Bot is at work, and stops it when nothing is written", async () => {
   await start();
   expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
@@ -828,6 +843,33 @@ test("gives each Bot back its own once it is open, and not in a conversion", asy
   fireEvent.compositionEnd(box());
   await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
   expect(lines()).toEqual(["二", "一"]);
+});
+
+test("goes on with what is written when the Bot gets another name", async () => {
+  await start();
+  await write("途中");
+  const before = box();
+  fireEvent.compositionStart(before);
+  news.onmessage({ bot: "a", type: "row", value: row("a", "箱") });
+  await returns("a", 1, "戻る");
+  expect(box("箱")).toBe(before);
+  expect(lines(box("箱"))).toEqual(["途中"]);
+  fireEvent.compositionEnd(before);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(lines(box("箱"))).toEqual(["戻る", "途中"]);
+  fireEvent.keyDown(before, { key: "z", ctrlKey: true });
+  await settle();
+  expect(lines(box("箱"))).toEqual(["戻る", ""]);
+});
+
+test("leaves the keyboard where the user answers when the Bot gets another name", async () => {
+  await start();
+  await asks(choices);
+  free().focus();
+  news.onmessage({ bot: "a", type: "row", value: row("a", "箱", { asks: true }) });
+  await settle();
+  expect(box("箱")).toBeTruthy();
+  expect(document.activeElement).toBe(free());
 });
 
 test("the queue can be used with the keyboard alone", async () => {
@@ -2906,6 +2948,37 @@ test("stays open or closed as the last worker of a Bot goes", async () => {
   expect(fold().ariaExpanded).toBe("false");
 });
 
+test("what a Bot tells its worker is a line, which opens all of it", async () => {
+  const told = (id: string, text: string): Item => ({ id, at: null, what: { type: "told", text } });
+  kept["a/w1"] = [
+    told("1", "**直して**ください\nテストも"),
+    answer("2", "直しました"),
+    told("3", "PR も"),
+  ];
+  await start();
+  await has([LOGIN]);
+  await openWorker(LOGIN.title);
+  // Only what the user said is in a bubble.
+  expect(document.querySelector(".said")).toBeNull();
+  const lines = () => [...document.querySelectorAll(".of-message .line")];
+  const words = () => lines().map((line) => line.textContent);
+  expect(words()).toEqual(Array(2).fill("Hako からメッセージが届きました"));
+  expect(lines()[0].querySelector(".bot-mark")).toBeTruthy();
+  expect(screen.queryByText("直して")).toBeNull();
+
+  fireEvent.click(lines()[0]);
+  const [first, second] = lines().map((line) => line.parentElement!);
+  expect(first.querySelector(".answer")!.innerHTML).toContain("<strong>直して</strong>");
+  expect(first.querySelector("br")).toBeTruthy();
+  expect(second.textContent).not.toContain("PR も");
+  expect(lines().map((line) => line.ariaExpanded)).toEqual(["true", "false"]);
+  fireEvent.click(lines()[0]);
+  expect(first.querySelector(".answer")).toBeNull();
+
+  await has([LOGIN], { name: "レビュー係" });
+  expect(words()).toEqual(Array(2).fill("レビュー係からメッセージが届きました"));
+});
+
 test("the conversation with a worker is as the one with a Bot", async () => {
   kept["a/w1"] = [
     { id: "1", at: null, what: { type: "told", text: "直してください" } },
@@ -2916,9 +2989,6 @@ test("the conversation with a worker is as the one with a Bot", async () => {
   await openWorker(LOGIN.title);
   expect(callsOf("open_bot").pop()).toEqual({ id: "a/w1" });
   expect(current()).toBe(LOGIN.title);
-  const told = screen.getByRole("group", { name: "Hako" });
-  expect(told.textContent).toBe("直してください");
-  expect(told.querySelector(".bot-mark")).toBeTruthy();
   expect(screen.getByRole("group", { name: "ワーカー" }).textContent).toBe("直しました");
 
   fireEvent.click(screen.getByRole("button", { name: "停止" }));

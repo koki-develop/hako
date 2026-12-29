@@ -18,6 +18,7 @@ use std::sync::MutexGuard;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use hako_runner::claude::Says;
 use hako_runner::messages::{Event, NO_CONVERSATION};
 use hako_runner::{HakoBots, Paused};
 use serde::Deserializer;

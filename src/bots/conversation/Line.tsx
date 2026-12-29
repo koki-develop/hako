@@ -5,6 +5,7 @@ import type { Words } from "./past";
 import type { Code } from "./work";
 
 type LineProps = {
+  picture?: ReactNode;
   words: Words;
   isOpen: boolean;
   // Without it, there is nothing to open.
@@ -35,10 +36,11 @@ export function Did({ words }: { words: Words }) {
 }
 
 // The quiet line that says what was done, and opens what is below it.
-export function Line({ words, isOpen, onToggle, children }: LineProps) {
+export function Line({ picture, words, isOpen, onToggle, children }: LineProps) {
   const inside = (
     <>
       <span className="mark">{onToggle && <Chevron />}</span>
+      {picture}
       <Did words={words} />
       {children}
     </>

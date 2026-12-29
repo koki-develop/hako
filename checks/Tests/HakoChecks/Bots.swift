@@ -337,8 +337,11 @@ private func talksToWorker(_ hako: Hako) async throws {
     let worker = try await waitButton("ログイン", hako)
     try check(worker.minY >= bot.maxY, "the worker is at \(worker), and the Bot at \(bot)")
     try await click(worker)
+    try await click(try await waitButton("Hakoからメッセージが届きました", hako))
     try await waitText("Look at it.", hako, "it shows what the Bot said to the worker")
     try await waitText("thanks", hako, "the worker answers")
+    // The press on the line took the keyboard from the box.
+    try await click(try BotsWindow.boxFrame(in: hako))
     try await Keyboard.type("go on")
     try await Keyboard.press(.enter)
     try await wait(
