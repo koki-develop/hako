@@ -192,8 +192,20 @@ mod tests {
                 "のワーカーが Bot の作成の許可を求めています",
             ),
             (
+                About::ChangeBot("レビュー".into()),
+                "のワーカーが Bot の更新の許可を求めています",
+            ),
+            (
+                About::RenameBot("レビュー".into()),
+                "のワーカーが Bot の名前の変更の許可を求めています",
+            ),
+            (
                 server_asks(Wanted::Answer),
                 "のワーカーが MCP サーバー「deploy」からの質問への回答を求めています",
+            ),
+            (
+                server_asks(Wanted::Confirmation),
+                "のワーカーが MCP サーバー「deploy」からの確認への回答を求めています",
             ),
             (
                 server_asks(Wanted::Visit),
