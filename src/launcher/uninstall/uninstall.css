@@ -1,7 +1,7 @@
 /* The head is as tall as the input of the launcher, which it is in the place of. */
 .uninstall {
   outline: 0;
-  color: CanvasText;
+  color: var(--ink);
   font-size: var(--text-control);
 }
 
@@ -131,7 +131,7 @@
 
 .total b {
   margin-left: 10px;
-  color: CanvasText;
+  color: var(--ink);
   font-size: var(--text-body);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -148,7 +148,7 @@
   border: 0;
   border-radius: var(--radius-control);
   background: var(--fill);
-  color: CanvasText;
+  color: var(--ink);
   font: inherit;
 }
 

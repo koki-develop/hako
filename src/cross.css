@@ -7,12 +7,12 @@
   padding: 0;
   border: 0;
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, CanvasText 14%, transparent);
-  color: CanvasText;
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+  color: var(--ink);
 
   /* What the sheet of the Bots goes by. */
-  --over: color-mix(in srgb, CanvasText 30%, transparent);
-  --down: color-mix(in srgb, CanvasText 45%, transparent);
+  --over: color-mix(in srgb, var(--ink) 30%, transparent);
+  --down: color-mix(in srgb, var(--ink) 45%, transparent);
 }
 
 .cross svg {
@@ -43,6 +43,6 @@
 
 @media (prefers-contrast: more) {
   .cross {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 60%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 60%, transparent);
   }
 }

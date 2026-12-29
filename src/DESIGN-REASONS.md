@@ -20,7 +20,7 @@ The parts there are, and what each is for. Take one of these before you make ano
 | take away a row, or what a field holds            | the round × of `CrossButton.tsx`; in the Bots `CrossMark`                                                                 |
 | find something in a long list                     | `SearchField.tsx`, at the end of the line of its heading                                                                  |
 | write, press a key or choose a value              | a field: `--field-edge` and the shade of the page                                                                         |
-| turn on or off                                    | the switch of macOS, which acts at once                                                                                   |
+| turn on or off                                    | a switch, strong when on, which acts at once                                                                              |
 | choose one or some of a few that are all shown    | the marks of `bots/Choices.tsx`                                                                                           |
 | choose one of many in what is asked               | the menu of macOS, with the edge of a field (`bots/Form.tsx`)                                                             |
 | show which row or thing is chosen                 | `--chosen` in a list, a ✓ in a menu, a dark line around a picture                                                         |
@@ -37,7 +37,7 @@ The parts there are, and what each is for. Take one of these before you make ano
 
 Not decided, as nothing has needed it: a form or a field of several lines in the settings, and a dialog that is filled in. Whoever needs one shows it to the owner first, and adds it here.
 
-The tests hold what can be held. `values.spec.ts` fails on a size, a weight, a red, a ring or a shadow that has no name, and on a surface that changes under the pointer and not when pressed. `contrast.spec.ts` fails when text or an edge gets too faint on one of the surfaces it lists, so a new surface goes in there. Room and measures are not checked, as most are of one part alone. Whether the right part was taken nobody checks but you and the review.
+The tests hold what can be held. `values.spec.ts` fails on a size, a weight, a colour, a ring or a shadow that has no name, and on a surface that changes under the pointer and not when pressed. `contrast.spec.ts` fails when text or an edge gets too faint on one of the surfaces it lists, so a new surface goes in there. Room and measures are not checked, as most are of one part alone. Whether the right part was taken nobody checks but you and the review.
 
 Others go by the same: Raycast has the name of the main action white and the next one grey, at one size, and [made its search field larger](https://www.raycast.com/blog/a-fresh-look-and-feel) to set it apart from the results. [Linear](https://linear.app/now/behind-the-latest-design-refresh) holds that not every part should weigh the same, and dims what only leads to the work. [Things](https://culturedcode.com/things/features/) keeps the fields of a to-do out of sight until they are needed.
 
@@ -56,6 +56,19 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - Dark is what can be opened or is decided by, and quiet what only goes with it, such as a line under one of several options. In the list of the Bots a worker, which opens, is dark, and the last words of a Bot are quiet. The note under a question is dark: it says what is lost.
 - Under the list of the launcher only what Return does is dark and bold, as it happens next.
 - A link in a sentence has an underline, as bold there would look like a heading.
+
+## Black, white and blue
+
+- **There is as little colour as there can be, so that what has some says something.** Before, there were four blues, two greens and three families of grey, each chosen for its own window. Which blue was a matter of place, not of meaning.
+- **The black is that of the H in the logo.** What is strong is so by its depth, and not by a colour: the button that ends a group, a switch that is on.
+- **Blue is the user's turn.** It is on what was not seen yet, on what waits for an answer and on what has the keyboard. Who sees blue has something to look at or to do. On a link, a switch or a chosen row it would say so where there is nothing, and hide it where there is.
+- **The greys have hardly a hue**, that of the H. The pictures of the Bots have many colours, and are seen first on a ground that has none. [Radix](https://www.radix-ui.com/colors/docs/palette-composition/composing-a-palette) says of such a grey that it goes with any hue. Not chosen: the warm grey the Bots had to be told from the other windows. The pictures in its list do that, and a paper colour turns brown in dark.
+- **Four surfaces are enough**: what is read, what goes around it, what is in front, and what opens over all. In dark the nearer one is lighter, and what goes around a conversation is lighter than it, as the owner chose from pictures. A light page is not white, so that a white box stands out on it. A dark one is not black, as a shadow would be lost there.
+- **Quiet text is one shade, and a share of the ink where that is too faint**: on a chosen row, in a menu, over the sidebar of the settings.
+- **On glass the shares are of black and white.** The desktop shows through, and with the ink the chosen row and the small text of the launcher came below what reads. What is written there in full is ink, as elsewhere. The notice alone has black and white text, as its glass lets the most through.
+- **A knob that is off is grey in dark.** White, it was as light as a switch that is on.
+- **A ✓ is no green**: its shape says it. Green is left for the lines a change added, as in every diff.
+- **Pictures keep their colours**: the switch of System Settings in the steps is the blue of macOS, as the user looks for that one.
 
 ## Red
 
@@ -91,8 +104,8 @@ Others go by the same: Raycast has the name of the main action white and the nex
 
 ## The ring of the keyboard
 
-- It is blue, as a red line looks like an error and a dark one like the picture that is chosen. As a line, blue has no other meaning in Hako; as a dot or a bubble it is what is there for the user. It has 3.9:1 or more on each plain surface, where [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks for 3:1.
-- Two pixels of room around a button show that the ring is no edge of it, on a black button and on a blue switch alike. A field and a row that reach an edge have it inside, where it is not cut off.
+- It is blue, as a red line looks like an error and a dark one like the picture that is chosen. As a line, blue has no other meaning in Hako; as a dot or a bubble it is what is there for the user. It has 4:1 or more on each plain surface, and 3.5:1 on a chosen row, where [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks for 3:1.
+- Two pixels of room around a button show that the ring is no edge of it, on a black button and on a grey one alike. A field and a row that reach an edge have it inside, where it is not cut off.
 - A box that is the one place to type has none: the caret says it.
 
 ## Buttons
@@ -110,19 +123,19 @@ Others go by the same: Raycast has the name of the main action white and the nex
 
 There are two kinds, and which it is decides the shade.
 
-- **It says where to write, press or choose** (`--field-edge`, 52%): the search and the values in the settings, the search of the notes of a Bot, a hotkey, 「自由に入力」, the fields and menus of what a Bot asks, an empty mark. Without the edge nobody could tell where the part is, so it is 3:1 or more, as [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks of what is needed to find a control, and as [Primer](https://primer.style/foundations/color/accessibility) asks of the border of every input. All that hold a value have it, not only the empty ones, or one kind of field would have two looks. A hotkey that is not set holds none: 「なし」 is plain in a list of hundreds of apps, where the few that are set are what someone looks for, and the edge comes with the pointer. One that cannot be pressed, as of an app that is gone, has none either.
+- **It says where to write, press or choose** (`--field-edge`, 57%): the search and the values in the settings, the search of the notes of a Bot, a hotkey, 「自由に入力」, the fields and menus of what a Bot asks, an empty mark. Without the edge nobody could tell where the part is, so it is 3:1 or more, as [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) asks of what is needed to find a control, and as [Primer](https://primer.style/foundations/color/accessibility) asks of the border of every input. All that hold a value have it, not only the empty ones, or one kind of field would have two looks. A hotkey that is not set holds none: 「なし」 is plain in a list of hundreds of apps, where the few that are set are what someone looks for, and the edge comes with the pointer. One that cannot be pressed, as of an app that is gone, has none either.
 - **It only parts things** (9 to 24%): around a frame, code, a plan, between rows. The page can be used without it, and a darker one would draw the eye from what is in it.
 
 The edge against what is around it and what is in it, the lower of the two:
 
 | On                                   | Light | Dark |
 | ------------------------------------ | ----- | ---- |
-| the page of the settings, the search | 4.27  | 5.43 |
-| a row of settings                    | 3.95  | 4.80 |
-| a row of settings that is chosen     | 3.08  | 3.39 |
-| what a Bot asks, the search there    | 3.45  | 4.83 |
+| the page of the settings, the search | 4.21  | 5.57 |
+| a row of settings                    | 3.93  | 4.98 |
+| a row of settings that is chosen     | 3.15  | 3.62 |
+| what a Bot asks, the search there    | 4.13  | 5.23 |
 
-Not chosen: 18%, which looked calmer and is 1.4:1, 30%, at most 2.7:1, and 50%, which is 2.9:1 in the chosen row.
+Not chosen: 18%, which looked calmer and is 1.5:1, 30%, at most 2.5:1, and 52%, which is 2.7:1 in the chosen row.
 
 The box to write to a Bot in, the form of a Bot and the search of the launcher have no such edge. Each is a surface of its own that is there for nothing but writing, has words in it that say so, and has the keyboard when it opens. The model and the effort below the box are buttons that open a menu, with ∨ to say it.
 
@@ -149,9 +162,7 @@ The box to write to a Bot in, the form of a Bot and the search of the launcher h
 ## What differs on purpose
 
 - The pointer is an arrow in Hako itself, used in turn with other apps of the Mac, and a hand in the Bots, read like a page. A button is a part of Hako and is the same in both.
-- The grey of the Bots is a little warm, which tells the windows apart.
 - The selected row of the launcher, and the selected window when switching, are stronger than what is chosen elsewhere, as the desktop shows through.
-- The list at the side of the settings is the blue of macOS, and grey in a window behind, which shows where the keys go.
 
 ## The marks of the Bots that move
 

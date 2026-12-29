@@ -75,7 +75,7 @@
   overflow: auto;
   border-radius: var(--radius-frame);
   background: var(--panel);
-  color: CanvasText;
+  color: var(--ink);
   font-size: var(--text-body);
   line-height: var(--lines-few);
   white-space: pre-wrap;

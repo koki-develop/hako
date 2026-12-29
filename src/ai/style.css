@@ -31,7 +31,7 @@ figure img {
 }
 
 .terminal rect {
-  fill: light-dark(#1f1f22, #111113);
+  fill: light-dark(var(--ink), var(--paper));
 }
 
 .terminal path {

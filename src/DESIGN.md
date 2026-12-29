@@ -24,11 +24,12 @@ The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`)
 
 ## Colour and depth
 
-- Every window is near white in light and near black in dark, and none is light in one part and dark in another. Choose each shade for light and for dark apart, and look at both.
+- Every window is near white in light and near black in dark. Look at both.
+- Blue is the user's turn alone: not seen yet, waits for an answer, has the keyboard. All else is black, white or grey.
 - Text reads at 4.5:1, quiet text (`--quiet`) too, on glass over any desktop and on a selected row. Only what cannot be used now may be fainter: a button that cannot be pressed yet, a feature that lacks a permission or is off.
 - The font is that of macOS, and for code `--mono`. Text to read or choose from is `--text-body`; a button, a menu, a setting, code, a short note `--text-control`. The name of a page, what a whole window asks, and the parts of a long answer are `--text-title`; what is asked over a page or in it is `--text-body`.
 - Bold is 700: a heading, a name with rows of its own below it, the button that ends a group, what Return does. Options and settings are not. What is lost or allowed is never quiet.
-- Red (`--danger`) is for the name or button of what deletes or forces, before anyone presses it, for what failed or deceives, and for lines a change removed. A sentence is all red or not at all. The × of a row stays grey. The logo has a red of its own. Colour never says a thing alone.
+- Red (`--danger`) is for the name or button of what deletes or forces, for what failed or deceives, and for lines a change removed. A sentence is all red or not at all. The × of a row stays grey. Colour never says a thing alone.
 - At most one button of a group is filled and strong. The others are faint.
 - Only what floats in a page has a shadow: `--shadow-menu`, `--shadow-dialog`, and `--shadow-rest` for what always floats on a conversation.
 - With Increase Contrast (`prefers-contrast: more`), what stands out by a faint surface or line alone gets an edge, as in `settings/style.css`.

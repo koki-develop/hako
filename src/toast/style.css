@@ -17,7 +17,8 @@ body,
 
    macOS has glass this low take the brightness of what is behind it, whatever its tint
    (`panel/material.rs`). So it gets the colour it has over a desktop of its own brightness, as
-   much of it as has the text read at 4.5:1 with white behind it in dark mode or black in light. */
+   much of it as has the text read at 4.5:1 with white behind it in dark mode or black in light. For the same
+   reason its text is black or white, and no ink. */
 .toast {
   display: flex;
   align-items: center;
