@@ -1,5 +1,5 @@
+import type { InUse } from "../page/backend";
 import { usedBy, usedByInWords } from "./actions";
-import type { InUse } from "./backend";
 import { Spoken } from "./Spoken";
 
 import "./used-by.css";

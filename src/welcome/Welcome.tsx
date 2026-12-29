@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 
-import { windowReady } from "../backend";
-import { Mark } from "../Mark";
-import { usePermissions } from "../usePermissions";
-import { useSettings } from "../useSettings";
+import { windowReady } from "../shared/page/backend";
+import { usePermissions } from "../shared/page/usePermissions";
+import { useSettings } from "../shared/page/useSettings";
+import { Mark } from "../shared/ui/Mark";
 import { onWelcomeFinish, welcomeFinished, welcomeShows } from "./backend";
 import { type ScreenKey, screensFor } from "./screens";
 import { Steps } from "./Steps";

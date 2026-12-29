@@ -4,8 +4,8 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { How, InUse } from "../backend";
-import { heard, seen } from "../testing";
+import type { How, InUse } from "../shared/page/backend";
+import { heard, seen } from "../shared/page/testing";
 import Launcher from "./Launcher";
 import { alone, itemOf } from "./testing";
 

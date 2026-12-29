@@ -2,7 +2,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { heard, seen } from "../testing";
+import { heard, seen } from "../shared/page/testing";
 import type { Question } from "./backend";
 import { Install } from "./Install";
 

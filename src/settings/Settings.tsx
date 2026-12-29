@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
-import { windowReady } from "../backend";
-import { useSettings } from "../useSettings";
+import { windowReady } from "../shared/page/backend";
+import { useSettings } from "../shared/page/useSettings";
 import { getVersion, openRepository } from "./backend";
 import { categories } from "./categories";
 import { useUsesPointer } from "./useUsesPointer";

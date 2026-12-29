@@ -1,4 +1,4 @@
-import type { Action, InUse } from "./backend";
+import type { Action, InUse } from "../page/backend";
 import { inWords } from "./hotkey";
 
 // What each action is called beside a hotkey it has.

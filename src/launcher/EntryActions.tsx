@@ -1,4 +1,4 @@
-import { ENTER, type Shortcut } from "../shortcuts";
+import { ENTER, type Shortcut } from "../shared/keys/shortcuts";
 import { type Action, Actions } from "./Actions";
 import type { Hit, ItemAction, Offer, TakeAnswer } from "./backend";
 import { HotkeyActions } from "./HotkeyActions";

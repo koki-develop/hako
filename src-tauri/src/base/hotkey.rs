@@ -30,7 +30,7 @@ use listener::{End, Heard, Kept, Listener, Purpose};
 use platform::{ThisMac, Told};
 
 /// What a hotkey does. A new one is added here, in [`Action::ALL`] and in the
-/// `Action` of `src/backend.ts`.
+/// `Action` of `src/shared/page/backend.ts`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Action {

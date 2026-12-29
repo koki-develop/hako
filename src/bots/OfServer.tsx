@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 
-import { isComposing } from "../keys";
+import { isComposing } from "../shared/keys/keys";
 import type { AskingProps } from "./Asking";
 import { NEW, serverOf, wholeOf } from "./asks";
 import type { Answer, Page, Question } from "./backend";

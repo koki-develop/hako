@@ -45,7 +45,7 @@ pub struct Needed(Mutex<&'static [Permission]>);
 type Next = Box<dyn FnOnce(&AppHandle) + Send>;
 
 /// Something macOS lets an app do only once the user allows it. One is added
-/// here, in what follows and in the page (`src/Permissions.tsx`).
+/// here, in what follows and in the page (`src/shared/ui/Permissions.tsx`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Permission {

@@ -1,5 +1,6 @@
-import { BOT_MARKS } from "./botMarks";
-import { BotMark, FoldMark } from "./marks";
+import { BotMark } from "../shared/ui/BotMark";
+import { BOT_MARKS } from "../shared/ui/botMarks";
+import { FoldMark } from "./marks";
 import { Menu } from "./Menu";
 import { useMenuButton } from "./useMenuButton";
 

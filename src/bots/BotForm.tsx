@@ -1,6 +1,6 @@
 import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 
-import { isComposing } from "../keys";
+import { isComposing } from "../shared/keys/keys";
 import type { Box } from "./Composer";
 import { keepKeyboard } from "./keyboard";
 import { MarkPicker } from "./MarkPicker";

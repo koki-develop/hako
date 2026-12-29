@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { Asking } from "../Asking";
-import { windowReady } from "../backend";
-import { loaded } from "../loaded";
+import { windowReady } from "../shared/page/backend";
+import { loaded } from "../shared/page/loaded";
+import { Asking } from "../shared/ui/Asking";
 import {
   fitInstall,
   type Found,

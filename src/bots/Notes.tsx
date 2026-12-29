@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 
-import { isComposing } from "../keys";
-import { SearchField } from "../SearchField";
+import { isComposing } from "../shared/keys/keys";
+import { SearchField } from "../shared/ui/SearchField";
 import { Address } from "./Address";
 import type { Note } from "./backend";
 import { day } from "./day";

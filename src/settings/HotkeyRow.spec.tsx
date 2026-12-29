@@ -3,8 +3,8 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Action, Hotkeys, InUse } from "../backend";
-import { firstHotkeys, heard, seen } from "../testing";
+import type { Action, Hotkeys, InUse } from "../shared/page/backend";
+import { firstHotkeys, heard, seen } from "../shared/page/testing";
 import { HotkeyRow } from "./parts";
 
 const taken: InUse = {

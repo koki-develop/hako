@@ -2,7 +2,7 @@
 
 import type { KeyboardEvent } from "react";
 
-import { isComposing } from "../keys";
+import { isComposing } from "../shared/keys/keys";
 
 // Goes into the one, to its main button or else to what can be written or chosen.
 export function enter(frame: Element | null | undefined): boolean {

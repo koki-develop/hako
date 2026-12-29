@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
 
 import icon from "../../src-tauri/icons/icon.png";
-import { Asking } from "../Asking";
-import { windowReady } from "../backend";
-import { loaded } from "../loaded";
+import { windowReady } from "../shared/page/backend";
+import { loaded } from "../shared/page/loaded";
+import { Asking } from "../shared/ui/Asking";
 import { leaveAi, turnAiOn } from "./backend";
 
 // How long the window waits for the icon of Hako, in milliseconds.

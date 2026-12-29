@@ -8,7 +8,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-import type { AppId } from "../backend";
+import type { AppId } from "../shared/page/backend";
 import type { WindowSize } from "./windowSize";
 
 // What an item cannot run without: that the AI features are turned on, or a permission.

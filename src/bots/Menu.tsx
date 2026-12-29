@@ -9,8 +9,8 @@ import {
   useState,
 } from "react";
 
-import { selectionStep, sideStep } from "../keys";
-import { usePressElsewhere } from "../usePressElsewhere";
+import { selectionStep, sideStep } from "../shared/keys/keys";
+import { usePressElsewhere } from "../shared/page/usePressElsewhere";
 import { DoneMark } from "./marks";
 
 type MenuProps = {

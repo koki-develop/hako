@@ -1,6 +1,7 @@
+import { BotMark } from "../shared/ui/BotMark";
 import { named } from "./asks";
 import type { Row } from "./backend";
-import { BotMark, Chevron } from "./marks";
+import { Chevron } from "./marks";
 
 type WorkerOfProps = { bot: Row; title: string; onBack: () => void };
 

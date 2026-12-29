@@ -2,7 +2,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { PermissionState } from "../backend";
+import type { PermissionState } from "../shared/page/backend";
 import { PermissionsAlone } from "./PermissionsAlone";
 
 let kept: PermissionState[];

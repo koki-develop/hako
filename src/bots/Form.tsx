@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useId, useState } from "react";
 
-import { isComposing } from "../keys";
+import { isComposing } from "../shared/keys/keys";
 import type { Field } from "./backend";
 import { Mark } from "./Choices";
 import {

@@ -2,8 +2,8 @@ import { render } from "@testing-library/react";
 import { expect, test } from "vitest";
 
 import icon from "../../public/bots.svg?raw";
-import { BOT_MARKS } from "./botMarks";
-import { BotMark } from "./marks";
+import { BotMark } from "../shared/ui/BotMark";
+import { BOT_MARKS } from "../shared/ui/botMarks";
 
 import css from "./marks.css?raw";
 

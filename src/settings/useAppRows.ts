@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type AppId, onItemsChanged } from "../backend";
+import { type AppId, onItemsChanged } from "../shared/page/backend";
 import { type AppRow, refreshItems, searchAppHotkeys } from "./backend";
 import { byName } from "./rows";
 

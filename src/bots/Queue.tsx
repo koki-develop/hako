@@ -1,6 +1,6 @@
 import { type FocusEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef } from "react";
 
-import { selectionStep } from "../keys";
+import { selectionStep } from "../shared/keys/keys";
 import type { Waiting } from "./backend";
 import { keepKeyboard } from "./keyboard";
 import { BackMark, CrossMark } from "./marks";

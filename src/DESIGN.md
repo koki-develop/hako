@@ -52,7 +52,7 @@ The menu of the menu bar and the dialogs macOS draws (`dialog.rs`) look as macOS
 ## Asking, waiting, failing
 
 - Ask before an act only where it cannot be undone or weighs much, as uninstalling an app does, and not where the answer is always the same: who typed a text and pressed 「保存」 is not asked 「上書きしますか？」. So one hotkey or one clip goes without a question, and a Bot or all the clips do not.
-- What cannot be undone has no button chosen at first, so that an Enter too many does nothing: `src/Question.tsx`, not `dialog.rs`, where Enter accepts.
+- What cannot be undone has no button chosen at first, so that an Enter too many does nothing: `shared/ui/Question.tsx`, not `dialog.rs`, where Enter accepts.
 - Say what goes: which, how many, how large, in the names macOS or Hako shows for it. Leave out what stays. When something else than 「削除」 was pressed, say first what is so, then ask.
 - Buttons that answer are at the bottom right, キャンセル left of the act, and faint.
 - A button that cannot be pressed yet is there and faint. So is a feature that lacks a permission or is not turned on, and pressing it leads to where the user does that.

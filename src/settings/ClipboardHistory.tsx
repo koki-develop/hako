@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
-import type { Period } from "../backend";
-import { Question } from "../Question";
+import type { Period } from "../shared/page/backend";
+import { Question } from "../shared/ui/Question";
 import { keepClipsFor } from "./backend";
 import type { CategoryProps } from "./categories";
 import { Group, HotkeyRow, Page, SelectRow } from "./parts";

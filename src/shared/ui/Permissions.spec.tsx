@@ -2,9 +2,9 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { Permission, PermissionState } from "./backend";
+import type { Permission, PermissionState } from "../page/backend";
+import { usePermissions } from "../page/usePermissions";
 import { Permissions } from "./Permissions";
-import { usePermissions } from "./usePermissions";
 
 const control: PermissionState = {
   permission: "controlApps",

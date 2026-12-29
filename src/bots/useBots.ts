@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { windowReady } from "../backend";
+import { windowReady } from "../shared/page/backend";
 import {
   answerBot,
   botOf,

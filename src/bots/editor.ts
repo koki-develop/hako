@@ -9,7 +9,7 @@ import { Fragment, type Node, Schema, Slice } from "prosemirror-model";
 import { EditorState, Selection, type Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 
-import { isComposing } from "../keys";
+import { isComposing } from "../shared/keys/keys";
 import type { Part } from "./backend";
 import { type Draft, isBlank, type Loading, named, withoutLoading } from "./parts";
 import { close, pick, shut, type Slash, slash } from "./slash";

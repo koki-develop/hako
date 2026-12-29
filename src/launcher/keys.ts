@@ -1,6 +1,6 @@
 // What the keys mean on every screen of the launcher.
 
-import type { Shortcut } from "../shortcuts";
+import type { Shortcut } from "../shared/keys/shortcuts";
 
 // Opens and closes the actions of a screen.
 export const OPEN_ACTIONS: Shortcut = { key: "k" };

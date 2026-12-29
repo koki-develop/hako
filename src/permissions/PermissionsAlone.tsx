@@ -1,9 +1,9 @@
 import { useEffect } from "react";
 
-import { windowReady } from "../backend";
-import { Mark } from "../Mark";
-import { Permissions } from "../Permissions";
-import { usePermissions } from "../usePermissions";
+import { windowReady } from "../shared/page/backend";
+import { usePermissions } from "../shared/page/usePermissions";
+import { Mark } from "../shared/ui/Mark";
+import { Permissions } from "../shared/ui/Permissions";
 import { permissionsFinished } from "./backend";
 
 const CLOSE = { given: "閉じる", missing: "閉じる" };

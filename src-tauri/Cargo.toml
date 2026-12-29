@@ -45,7 +45,8 @@ harness = false
 #   do with them in tauri.conf.json and package.json
 # - what is for Claude Code in src/base/ai.rs and src/base/ai/, as the Bots are
 #   all that works in it, and src/support/lock.rs
-# - bots.html, src/bots/ and public/bots.svg, and the window, the font-src and
+# - bots.html, src/bots/, BotMark.tsx and botMarks.tsx in src/shared/ui/, and
+#   public/bots.svg, and the window, the font-src and
 #   the picture: of the img-src in tauri.conf.json, capabilities/bots.json and
 #   vite.config.ts, and what Info.plist says of the folders of the user
 # - Hako Bots in .github/scripts/sign.sh, check-signature.sh and check-bundle.sh

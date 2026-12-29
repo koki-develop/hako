@@ -11,7 +11,7 @@ import {
   removeHotkeyOf,
   replaceHotkey,
   stopChoosingHotkey,
-} from "./backend";
+} from "../page/backend";
 
 export type Choosing = {
   // Whether the next keys pressed become the hotkey.

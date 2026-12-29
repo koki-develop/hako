@@ -11,7 +11,7 @@ import {
   useState,
 } from "react";
 
-import { isComposing } from "../keys";
+import { isComposing } from "../shared/keys/keys";
 import { named } from "./asks";
 import { Attachments } from "./Attachments";
 import {
