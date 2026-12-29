@@ -348,7 +348,7 @@ impl Conversation {
         &self.items[end.saturating_sub(count)..end]
     }
 
-    /// Whether something can be done at a set time, as long as its Claude Code runs. It can
+    /// Whether something can be done at a set time, for which Claude Code has to run. It can
     /// be over by now.
     pub fn schedules(&self) -> bool {
         self.schedules

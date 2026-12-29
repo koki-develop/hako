@@ -397,8 +397,9 @@ struct Talk {
     held_up: Option<Holdup>,
     /// Whether commands that it left running still do.
     background: bool,
-    /// Whether it goes on by itself later, as far as its Claude Code lasts.
-    later: bool,
+    /// When it goes on by itself, if its Claude Code still runs then.
+    #[serde(alias = "later", deserialize_with = "handover::wakes_at")]
+    wakes_at: Option<u64>,
     /// The workers of a Bot that said something, or broke off, which it did not hear of yet.
     unheard: Vec<u64>,
     /// What Hako Bots said to it and Claude Code may not have kept yet. What it never gets
@@ -2220,10 +2221,8 @@ impl Talks {
                     Some(Says::Background(runs)) => talk.background = runs,
                     // It goes on, also for something else than what it broke off at.
                     Some(Says::Writes(_)) => talk.failure = None,
-                    Some(Says::Wrote(_, wrote)) => {
-                        talk.failure = None;
-                        talk.later |= wrote.later;
-                    }
+                    Some(Says::Wrote(..)) => talk.failure = None,
+                    Some(Says::Wakes(at)) => talk.wakes_at = at,
                     Some(Says::Began(said)) => {
                         talk.stopped = false;
                         talk.is_signed_in = false;
@@ -2454,7 +2453,7 @@ impl Talk {
             busy: false,
             held_up: None,
             background: false,
-            later: false,
+            wakes_at: None,
             asks: Vec::new(),
             is_taken: false,
             unanswered: Vec::new(),
@@ -2678,7 +2677,7 @@ impl Talk {
         self.busy = false;
         self.held_up = None;
         self.background = false;
-        self.later = false;
+        self.wakes_at = None;
         self.goes_by = None;
         let held = self.hooks.end();
         let held = held.map_or(Vec::new(), |held| self.hold(held));

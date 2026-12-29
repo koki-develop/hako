@@ -194,6 +194,106 @@ fn has_its_own_hako_bots_once_nothing_is_at_work_and_something_is_said() {
     assert_eq!(pid(&folder), runs);
 }
 
+/// Has it ask before it uses what is for later, as only the server of Anthropic lets it use
+/// that without.
+fn asks_before_later(folder: &Folder) {
+    let tools = ["ScheduleWakeup", "CronCreate"];
+    settings(folder, &json!({"permissions": {"ask": tools}}));
+}
+
+/// The user lets it use this tool.
+fn uses(hako: &mut Hako, tool: &str, input: &Value) {
+    hako.send(&format!("use {tool} {input}"));
+    let asked = hako.until_idle_or_asks().unwrap();
+    hako.talks.answer(&hako.bot, &asked.id, &Answer::Yes);
+    hako.state = State::Working;
+    hako.until_idle();
+}
+
+fn until_it_runs(hako: &Hako, bot: &str) {
+    let since = Instant::now();
+    while hako.talks.lock().talks[bot].stage != Stage::On {
+        assert!(since.elapsed() < LIMIT, "nobody has it run");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn took_old(folder: &Folder, before: Hako, claude_code: &Path, wakes: Option<Value>) -> Hako {
+    let mut old = Taken {
+        is_old: true,
+        ..hand_on(&before)
+    };
+    let bot = before.bot.clone();
+    drop(before);
+    if let Some(wakes) = wakes {
+        old.what["talks"][&bot]["wakes_at"] = wakes;
+    }
+    took(folder, &bot, claude_code, old)
+}
+
+/// The next Claude Code would not know of it.
+#[test]
+#[ignore = "needs Claude Code"]
+fn has_its_own_hako_bots_once_no_timer_waits() {
+    let (folder, _, _, bot, claude_code) = ready();
+    asks_before_later(&folder);
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let timer = json!({"delaySeconds": 600, "reason": "a", "prompt": "b"});
+    uses(&mut hako, "ScheduleWakeup", &timer);
+    let runs = pid(&folder);
+    let mut hako = took_old(&folder, hako, &claude_code, None);
+    hako.say("a");
+    assert_eq!(pid(&folder), runs, "a timer waits");
+
+    // As if its time was long over.
+    let mut hako = took_old(&folder, hako, &claude_code, Some(json!(1)));
+    hako.say("b");
+    assert_ne!(pid(&folder), runs);
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn has_its_own_hako_bots_once_the_timer_was_stopped() {
+    let (folder, _, _, bot, claude_code) = ready();
+    asks_before_later(&folder);
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let timer = json!({"delaySeconds": 600, "reason": "a", "prompt": "b"});
+    uses(&mut hako, "ScheduleWakeup", &timer);
+    uses(&mut hako, "ScheduleWakeup", &json!({"stop": true}));
+    let runs = pid(&folder);
+    let mut hako = took_old(&folder, hako, &claude_code, None);
+    hako.say("a");
+    assert_ne!(pid(&folder), runs);
+}
+
+/// Whether the user talks to that Bot or to another one.
+#[test]
+#[ignore = "needs Claude Code"]
+fn a_bot_does_what_it_does_at_set_times_with_the_next_hako_bots_too() {
+    for is_other in [true, false] {
+        let (folder, questions, bots, bot, claude_code) = ready();
+        asks_before_later(&folder);
+        let mut hako = hako(&folder, &bot, &claude_code);
+        let each_year = json!({"cron": "7 3 1 2 *", "prompt": "a", "recurring": true});
+        uses(&mut hako, "CronCreate", &each_year);
+        let mut hako = took_old(&folder, hako, &claude_code, None);
+        if is_other {
+            let other = bots.make("Other", 0, "").unwrap().id;
+            hako.open(&other);
+            until_it_runs(&hako, &other);
+        }
+        assert!(hako.talks.lock().is_old);
+        hako.say("a");
+        assert!(!hako.talks.lock().is_old, "it is the one of this Hako");
+
+        until_it_runs(&hako, &bot);
+        hako.open(&bot);
+        hako.say("use CronList {}");
+        let last = questions.lock().unwrap().last().unwrap().clone();
+        assert!(last.contains("7 3 1 2 * (recurring)"));
+    }
+}
+
 /// Hako Bots and all that runs in it, also when the one that handed it on is still there.
 #[test]
 #[ignore = "needs Claude Code"]
