@@ -36,7 +36,8 @@ gh api repos/koki-develop/hako/actions/workflows/check-named.yml/dispatches \
 - An error in the record fails a test with `withHako`. One that the test brings about goes in `hako.expectedErrors`, and the few that are the Mac's own are in `errorsOfTheMac` (`Hako.swift`).
 - A window that a test leaves open fails the next one at its start, with the name of its app. A test closes what it opens, but for what `tidyDesktop` does: TextEdit, System Settings, the browser and the windows of the Finder.
 - To tell whether an app runs, look for its processes with pgrep (`Tool.swift`), not with `NSRunningApplication`, whose list grows old in a process that polls.
-- What a test changes of how the Mac looks is put back at its end and at the start of the next, as `Appearance` and `InputSource` do.
+- What a test changes of how the Mac looks is put back at its end and at the start of the next, as `Appearance`, `InputSource` and `KeyRepeat` do.
+- A busy Mac lets go of a key late, by more than a second at times. A check of what goes by how long a key is held turns that off, as those of the switcher do.
 - Wait for what is expected with `wait`, and check that something stays as it is with `holds` (`Check.swift`). The next key comes 0.15 seconds after, so wait for all that it needs, such as the app it goes to being in front.
 - What macOS, not Hako, fails at now and then goes through `allowing`, which tries it again and says so in the log. What Hako fails at never does.
 - Light or dark, the desktop and the accessibility settings are set with the `look` of `withHako`. A test of the icon style goes in `IconStyle`, which changes System Settings and runs after the others. One that needs an old Hako goes in `Update`, which `.github/scripts/check-update.sh` alone runs.

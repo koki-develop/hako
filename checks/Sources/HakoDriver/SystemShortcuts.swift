@@ -36,9 +36,7 @@ public enum SystemShortcuts {
                 "write", "com.apple.symbolichotkeys", "AppleSymbolicHotKeys", "-dict-add", "64",
                 shortcut,
             ])
-        try run(
-            "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings",
-            ["-u"])
+        try SystemSettings.apply()
         try await wait(
             for: "macOS has Command+Space for Spotlight \(on ? "on" : "off")",
             timeout: .seconds(10)
