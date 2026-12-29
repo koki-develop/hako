@@ -276,6 +276,8 @@ fn a_bot_does_what_it_does_at_set_times_with_the_next_hako_bots_too() {
         let mut hako = hako(&folder, &bot, &claude_code);
         let each_year = json!({"cron": "7 3 1 2 *", "prompt": "a", "recurring": true});
         uses(&mut hako, "CronCreate", &each_year);
+        let once = json!({"cron": "8 3 1 2 *", "prompt": "a", "recurring": false});
+        uses(&mut hako, "CronCreate", &once);
         let mut hako = took_old(&folder, hako, &claude_code, None);
         if is_other {
             let other = bots.make("Other", 0, "").unwrap().id;
@@ -290,8 +292,25 @@ fn a_bot_does_what_it_does_at_set_times_with_the_next_hako_bots_too() {
         hako.open(&bot);
         hako.say("use CronList {}");
         let last = questions.lock().unwrap().last().unwrap().clone();
-        assert!(last.contains("7 3 1 2 * (recurring)"));
+        assert!(last.contains("7 3 1 2 * (recurring)") && last.contains("8 3 1 2 * (one-shot)"));
     }
+}
+
+/// The next Claude Code goes on with what was said after that, and would not know of it.
+#[test]
+#[ignore = "needs Claude Code"]
+fn keeps_the_hako_bots_with_what_a_bot_does_at_set_times_since_before_a_clear() {
+    let (folder, _, _, bot, claude_code) = ready();
+    asks_before_later(&folder);
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let each_year = json!({"cron": "7 3 1 2 *", "prompt": "a", "recurring": true});
+    uses(&mut hako, "CronCreate", &each_year);
+    hako.say("/clear");
+    hako.say("a");
+    let runs = pid(&folder);
+    let mut hako = took_old(&folder, hako, &claude_code, None);
+    hako.say("b");
+    assert_eq!(pid(&folder), runs);
 }
 
 /// Hako Bots and all that runs in it, also when the one that handed it on is still there.

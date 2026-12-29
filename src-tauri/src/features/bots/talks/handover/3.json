@@ -130,6 +130,7 @@
       ],
       "last": 33,
       "wakes_at": 1798579560000,
+      "left_schedules": false,
       "makes_way": false,
       "of_workers": {
         "says": "作業中に停止しました。",
@@ -287,6 +288,7 @@
       "kept_from": [],
       "last": 19,
       "wakes_at": 1798579560000,
+      "left_schedules": false,
       "makes_way": false,
       "of_workers": null,
       "returned": [],

@@ -400,6 +400,10 @@ struct Talk {
     /// When it goes on by itself, if its Claude Code still runs then.
     #[serde(alias = "later", deserialize_with = "handover::wakes_at")]
     wakes_at: Option<u64>,
+    /// Whether it did something at set times before a `/clear`. Its Claude Code still does,
+    /// and the next one would not.
+    #[serde(default)]
+    left_schedules: bool,
     /// The workers of a Bot that said something, or broke off, which it did not hear of yet.
     unheard: Vec<u64>,
     /// What Hako Bots said to it and Claude Code may not have kept yet. What it never gets
@@ -2278,7 +2282,9 @@ impl Talks {
                 let back = talk.waiting.ended_one(&line);
                 changes.extend(talk.get_back(back));
                 if let Some(conversation) = &mut talk.conversation {
+                    let schedules = conversation.schedules();
                     changes.extend(conversation.take(&line));
+                    talk.left_schedules |= schedules && !conversation.schedules();
                 }
                 if changes.iter().any(Change::is_shorter) {
                     talk.seen.clear();
@@ -2454,6 +2460,7 @@ impl Talk {
             held_up: None,
             background: false,
             wakes_at: None,
+            left_schedules: false,
             asks: Vec::new(),
             is_taken: false,
             unanswered: Vec::new(),
@@ -2678,6 +2685,7 @@ impl Talk {
         self.held_up = None;
         self.background = false;
         self.wakes_at = None;
+        self.left_schedules = false;
         self.goes_by = None;
         let held = self.hooks.end();
         let held = held.map_or(Vec::new(), |held| self.hold(held));

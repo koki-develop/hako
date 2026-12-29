@@ -251,8 +251,8 @@ pub struct Conversation {
     compacting: Option<String>,
     /// How it did that, until the summary comes.
     compaction: Option<Compaction>,
-    /// Whether Claude ever had something done at set times, which Claude Code goes on with
-    /// when it goes on with the conversation.
+    /// Whether Claude had something done at set times since the last `/clear`, which Claude
+    /// Code goes on with when it goes on with the conversation.
     schedules: bool,
     /// Whether it goes on for more than the plan costs, and whether that was said.
     pays: Option<bool>,
@@ -1042,6 +1042,7 @@ impl Conversation {
         if name.as_deref() == Some("/clear") && !is_first {
             let id = id.map(|id| format!("{id}/cleared"));
             self.add(id, at, What::Cleared, changes);
+            self.schedules = false;
         }
     }
 

@@ -353,7 +353,8 @@ impl Talk {
             || self.stage == Stage::Preparing
             || self.waiting.is_any()
             || !self.unheard.is_empty()
-            || is_to_wake)
+            || is_to_wake
+            || self.left_schedules)
     }
 }
 
