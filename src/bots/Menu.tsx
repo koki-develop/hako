@@ -11,7 +11,7 @@ import {
 
 import { selectionStep, sideStep } from "../shared/keys/keys";
 import { usePressElsewhere } from "../shared/page/usePressElsewhere";
-import { DoneMark } from "./marks";
+import { DoneMark } from "./marks/marks";
 
 type MenuProps = {
   label: string;

@@ -3,8 +3,8 @@
 
 import { Channel, invoke, type InvokeArgs } from "@tauri-apps/api/core";
 
-import type { Asked } from "./choosing";
-import type { Filled } from "./filling";
+import type { Asked } from "./asking/choosing";
+import type { Filled } from "./asking/filling";
 
 // What the list shows of a Bot.
 export type Row = {

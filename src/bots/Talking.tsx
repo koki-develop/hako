@@ -1,19 +1,19 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 
+import { enter } from "./asking/frames";
+import type { useQuestion } from "./asking/useQuestion";
 import { type Part, pastedFiles, type Returned } from "./backend";
-import { type Box, Composer } from "./Composer";
-import { Conversation, type End } from "./Conversation";
-import { enter } from "./frames";
-import type { Draft } from "./parts";
-import { Perched } from "./Perched";
-import type { Talk } from "./talk";
-import { ToEnd } from "./ToEnd";
-import type { useAttaching } from "./useAttaching";
+import { type Box, Composer } from "./composer/Composer";
+import type { Draft } from "./composer/parts";
+import { Perched } from "./composer/Perched";
+import type { useAttaching } from "./composer/useAttaching";
+import { Conversation, type End } from "./conversation/Conversation";
+import type { Talk } from "./conversation/talk";
+import { ToEnd } from "./conversation/ToEnd";
+import type { Below } from "./conversation/useFollowing";
+import { WorkerOf } from "./conversation/WorkerOf";
 import type { BotsNow, useBots } from "./useBots";
-import type { Below } from "./useFollowing";
-import type { useQuestion } from "./useQuestion";
 import type { Who } from "./who";
-import { WorkerOf } from "./WorkerOf";
 
 // How much room there is between the conversation and the box to write in, and below it.
 const AROUND = 36 + 16;
