@@ -32,12 +32,14 @@ extension Checks {
                 try await waitText(question, hako, "the Bot asks", timeout: .seconds(100))
                 let atWork = try AiFeatures.processes()
 
+                snap("front-1")
                 try await MenuBar.choose("Hako を再起動", in: hako)
                 try await hako.waitReplaced("Hako restarts without asking")
                 try await waitHotkeys(hako, starts: 2)
                 let goOn = try AiFeatures.processes()
                 try check(goOn == atWork, "others run than before: \(goOn), not \(atWork)")
                 try await BotsWindow.waitInFront(hako, "the window of the Bots is in front again")
+                snap("front-2")
                 try await waitText("make a file", hako, "what was said is there")
                 try await waitText(question, hako, "the question is there")
                 // It takes no press right after it came.
@@ -101,6 +103,7 @@ extension Checks {
                 try await TextEdit.typeInEmptyDocument("1")
                 let owners = { ScreenWindow.onScreen().filter { $0.layer == 0 }.map(\.owner) }
                 let before = owners()
+                snap("behind-1")
 
                 try await MenuBar.choose("Hako を再起動", in: hako)
                 try await hako.waitReplaced("Hako restarts with the window behind TextEdit")
@@ -111,6 +114,7 @@ extension Checks {
                     BotsWindow.windows(of: hako).count == 1 && owners() == before
                 }
                 try await waitText("Said before.", hako, "it shows the same conversation")
+                snap("behind-2")
                 try await holds("TextEdit stays in front", in: hako, for: .seconds(2)) {
                     owners() == before && Desktop.isInFront("TextEdit")
                 }
@@ -128,6 +132,7 @@ extension Checks {
                 try await wait(for: "the window is in the Dock again", in: hako) {
                     BotsWindow.isInTheDock(hako)
                 }
+                snap("dock-2")
                 try await holds("it stays there", in: hako, for: .seconds(2)) {
                     BotsWindow.windows(of: hako).isEmpty && Desktop.isInFront("TextEdit")
                 }
