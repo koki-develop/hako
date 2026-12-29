@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.34.0](https://github.com/koki-develop/hako/compare/v0.33.0...v0.34.0) (2026-12-29)
+
+
+### 新機能
+
+* 再起動やアップデートの前に開いていた Bots のウィンドウを開き直す ([#373](https://github.com/koki-develop/hako/issues/373)) ([dd1c474](https://github.com/koki-develop/hako/commit/dd1c4744538f2ce3895ec33c3ba07609997d1223))
+
+
+### 修正
+
+* 再起動やアップデートのあとに、ワーカーの質問が出ないことがあるのを直す ([#374](https://github.com/koki-develop/hako/issues/374)) ([3d9dd9d](https://github.com/koki-develop/hako/commit/3d9dd9dca147e34d55aedbf0595469a9bb01d22e))
+
 ## [0.33.0](https://github.com/koki-develop/hako/compare/v0.32.0...v0.33.0) (2026-12-28)
 
 
