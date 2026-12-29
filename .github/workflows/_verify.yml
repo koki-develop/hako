@@ -212,7 +212,7 @@ jobs:
       # leave none behind.
       - if: inputs.claude-code
         run: |
-          version="$(sed -n 's/^const VERSION: &str = "\(.*\)";$/\1/p' src/ai/claude_code.rs)"
+          version="$(sed -n 's/^const VERSION: &str = "\(.*\)";$/\1/p' src/base/ai/claude_code.rs)"
           curl --fail --silent --show-error --location --output "$RUNNER_TEMP/claude" \
             "https://downloads.claude.ai/claude-code-releases/$version/darwin-arm64/claude"
           chmod +x "$RUNNER_TEMP/claude"

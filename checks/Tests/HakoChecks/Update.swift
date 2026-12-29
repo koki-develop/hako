@@ -417,7 +417,7 @@ private func failToUpdate(_ hako: Hako, to version: String, marked: Bool = false
 private func waitFailure(_ hako: Hako) async throws {
     try await Record.wait(
         for: "the record says why the update failed", in: hako,
-        lines: "\\[ERROR\\]\\[hako_lib::updates\\] \(updateFailed)")
+        lines: "\\[ERROR\\]\\[hako_lib::app::updates\\] \(updateFailed)")
 }
 
 /// Checks that the menu starts with the update, which can be chosen.

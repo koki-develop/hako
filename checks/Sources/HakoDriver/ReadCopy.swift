@@ -3,7 +3,7 @@ import Foundation
 
 /// What the Hako under check reads of a copy, in the process it starts for that:
 /// its executable, which reads the clipboard and says what it read in messages
-/// (`src-tauri/src/clipboard/message.rs`).
+/// (`src-tauri/src/features/clipboard/message.rs`).
 public struct ReadCopy {
     /// The first item's forms by their names, of a copy that is text or files.
     public private(set) var forms: [String: Data] = [:]
