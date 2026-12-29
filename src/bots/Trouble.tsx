@@ -1,5 +1,5 @@
+import { AlertMark } from "../shared/marks/marks";
 import type { Trouble as TroubleOf } from "./backend";
-import { AlertMark } from "./marks";
 
 type TroubleProps = {
   trouble: TroubleOf;

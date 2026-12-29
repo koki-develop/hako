@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { CopyMark, DoneMark } from "../shared/marks/marks";
 import { copyText } from "./backend";
-import { CopyMark, DoneMark } from "./marks";
 
 // How long the button says that it copied, in milliseconds.
 const SAID = 2000;

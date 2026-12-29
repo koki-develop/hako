@@ -1,0 +1,53 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "overrides": [
+    {
+      "files": ["src/*/*"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["../**", "!../shared/**", "!../../**"],
+                "message": "A window uses its own folder and shared/, and nothing of another window: ARCHITECTURE.md"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/*/*/*"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["../../**", "!../../shared/**", "!../../../**"],
+                "message": "A window uses its own folder and shared/, and nothing of another window: ARCHITECTURE.md"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/shared/*/*"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["../../**", "!../../../**"],
+                "message": "shared/ uses no window: ARCHITECTURE.md"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

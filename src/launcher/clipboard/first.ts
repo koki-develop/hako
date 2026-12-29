@@ -1,4 +1,4 @@
-import { loaded } from "../../loaded";
+import { loaded } from "../../shared/page/loaded";
 import { firstClips, readClip } from "../backend";
 import type { First } from "./useWhole";
 

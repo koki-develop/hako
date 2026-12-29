@@ -1,6 +1,6 @@
-import { inWords, keysOf } from "../hotkey";
-import { signs } from "../modifiers";
-import { Spoken } from "../Spoken";
+import { inWords, keysOf } from "../shared/keys/hotkey";
+import { signs } from "../shared/keys/modifiers";
+import { Spoken } from "../shared/keys/Spoken";
 import type { Hit } from "./backend";
 import type { Entry } from "./results";
 

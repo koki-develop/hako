@@ -1,6 +1,6 @@
 # Architecture
 
-Where new Rust code goes, and what may use what. Read it before you add a module or have one use another.
+Where new code goes, and what may use what. Read it before you add a module or have one use another.
 
 ## The folders of `src-tauri/src/`
 
@@ -30,6 +30,17 @@ It does not call it. The one above registers, in `lib.rs`, and the one below cal
 - The hotkeys, the screens of the launcher and who hears of a permission are to follow. Until then they are in the list.
 
 Give a new trait only the methods that a caller has today.
+
+## The pages (`src/`)
+
+A folder for each window, and `shared/` for what more than one of them uses:
+
+- A window uses its own folder and `shared/`, and no other window. The screens of the launcher are in its folder.
+- `shared/` uses no window.
+- The clipboard history over other apps (`launcher/over/`) is a window of its own, but shows a screen of the launcher, so it is in the launcher's folder.
+- What one window alone uses stays in its folder until a second one needs it.
+
+`bun run lint` checks the first two (`no-restricted-imports` in `.oxlintrc.json`), by how deep a file is: a folder below those there are today needs a rule of its own. The specs directly in `src/` go over all windows.
 
 ## Where a new feature goes
 

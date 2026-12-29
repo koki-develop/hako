@@ -14,7 +14,7 @@ import { Bubble, Chip } from "./Said";
 import { ToEnd } from "./ToEnd";
 import { Working } from "./Working";
 
-import "../values.css";
+import "../shared/style/values.css";
 import "./style.css";
 
 beforeEach(() => {

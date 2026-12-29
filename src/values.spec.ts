@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 
-import radius from "./radius.css?raw";
-import values from "./values.css?raw";
+import radius from "./shared/style/radius.css?raw";
+import values from "./shared/style/values.css?raw";
 
-const sheets = import.meta.glob<string>(["./**/*.css", "!./values.css"], {
+const sheets = import.meta.glob<string>(["./**/*.css", "!./shared/style/values.css"], {
   query: "?raw",
   import: "default",
   eager: true,
@@ -37,13 +37,14 @@ test("only values.css says what its names stand for", () => {
     "./launcher/style.css --line: color-mix(in srgb, CanvasText 55%, transparent)",
     "./launcher/style.css --quiet: color-mix(in srgb, CanvasText 74%, transparent)",
     // With Increase Contrast.
-    "./screen.css --line: var(--ink)",
-    "./screen.css --quiet: var(--ink)",
     "./settings/style.css --quiet-over: var(--ink)",
     "./settings/style.css --quiet: var(--ink)",
     // Over the material of the sidebar, and on a chosen row.
     "./settings/style.css --quiet: var(--quiet-over)",
     "./settings/style.css --quiet: var(--quiet-over)",
+    // With Increase Contrast.
+    "./shared/ui/screen.css --line: var(--ink)",
+    "./shared/ui/screen.css --quiet: var(--ink)",
   ]);
 });
 
@@ -91,8 +92,8 @@ test("a shadow that blurs is one that values.css names", () => {
 
   // The knob of a switch, as macOS draws it.
   expect(strays).toEqual([
-    "./screen.css 0 0.5px 2px rgb(0 0 0 / 25%)",
     "./settings/style.css 0 0.5px 2px rgb(0 0 0 / 25%)",
+    "./shared/ui/screen.css 0 0.5px 2px rgb(0 0 0 / 25%)",
     // The pictures of the windows, which are windows and not parts of the page.
     "./switcher/style.css drop-shadow(0 0 0.5px light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 50%))) drop-shadow(0 2px 7px light-dark(rgb(0 0 0 / 20%), transparent))",
   ]);
@@ -148,13 +149,13 @@ test("a colour is one that values.css names", () => {
     "./launcher/style.css background: rgb(0 0 0 / 80%)",
     "./launcher/uninstall/uninstall.css color: #fff",
     // The page behind a question.
-    "./question.css background: rgb(0 0 0 / 24%)",
-    "./question.css background: rgb(0 0 0 / 50%)",
-    "./question.css color: #fff",
+    "./shared/ui/question.css background: rgb(0 0 0 / 24%)",
+    "./shared/ui/question.css background: rgb(0 0 0 / 50%)",
+    "./shared/ui/question.css color: #fff",
     // The logo, and the ✓ on it.
-    "./screen.css --square: #ff3b1f",
-    "./screen.css --square: #ff4a2e",
-    "./screen.css stroke: #fff",
+    "./shared/ui/screen.css --square: #ff3b1f",
+    "./shared/ui/screen.css --square: #ff4a2e",
+    "./shared/ui/screen.css stroke: #fff",
     // The pictures of what macOS shows, and of the icon of Hako.
     "./steps/style.css --on: #08f",
     "./steps/style.css --on: #0a84ff",
@@ -217,12 +218,12 @@ test("what changes its shade under the pointer has one for a press too", () => {
     "./bots/style.css .queue li:is(:hover, :focus-within)",
     // The launcher is gone, or shows something else, as soon as a row is clicked.
     './launcher/style.css .launcher[data-pointer]:not([data-actions]) .hit:not([aria-selected="true"]):hover',
-    // A switch does not change its shade, as one of macOS does not.
-    "./screen.css .switch, .switch:hover, .switch:active",
     // A rule for each of the two.
     './settings/style.css .hotkey-field:hover .hotkey:enabled:not([data-choosing="true"]), .app:not([data-gone]):hover .hotkey:not([data-choosing="true"])',
     // Its menu opens on the press.
     "./settings/style.css .select select:hover",
+    // A switch does not change its shade, as one of macOS does not.
+    "./shared/ui/screen.css .switch, .switch:hover, .switch:active",
   ]);
 });
 
@@ -238,11 +239,11 @@ test("each name of values.css is used, and there is no other of its kind", () =>
 
 // A name with a slip in it leaves the part without its colour, and nothing says so.
 test("each name a sheet uses is there", () => {
-  // A page has the sheets of its folder and those they share, which are in none.
+  // A page has the sheets of its folder and those in `shared/`.
   const folder = (file: string) => file.split("/").slice(1, -1)[0];
   const strays = all.flatMap(({ file, value }) => {
     const near = Object.entries({ ...sheets, ...scripts })
-      .filter(([other]) => [undefined, folder(file)].includes(folder(other)))
+      .filter(([other]) => ["shared", folder(file)].includes(folder(other)))
       .map(([, text]) => text);
     const text = [values, radius, ...near].join("\n");
     const there = new Set([...text.matchAll(/(--[\w-]+)"?\]?:/g)].map(([, name]) => name));

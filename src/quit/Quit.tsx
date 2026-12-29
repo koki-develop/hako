@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
-import { Asking } from "../Asking";
-import { windowReady } from "../backend";
-import { BotMark } from "../bots/marks";
+import { BotMark } from "../shared/marks/marks";
+import { windowReady } from "../shared/page/backend";
+import { Asking } from "../shared/ui/Asking";
 import { type Bot, leaveQuit, quitHako, readQuit } from "./backend";
 
 // How many there is room for side by side, the words for the others among them.

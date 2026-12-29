@@ -1,8 +1,8 @@
 import { type KeyboardEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
-import { isComposing, selectionStep } from "../../keys";
-import { ENTER, ESCAPE } from "../../shortcuts";
-import { usePointAt } from "../../usePointAt";
+import { isComposing, selectionStep } from "../../shared/keys/keys";
+import { ENTER, ESCAPE } from "../../shared/keys/shortcuts";
+import { usePointAt } from "../../shared/page/usePointAt";
 import { type Action, Actions } from "../Actions";
 import { Back } from "../Back";
 import type { Came, ExtensionAction, OpenedExtension } from "../backend";

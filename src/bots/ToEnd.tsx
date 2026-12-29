@@ -1,7 +1,7 @@
 import type { Ref } from "react";
 
+import { DownMark } from "../shared/marks/marks";
 import { keepKeyboard } from "./keyboard";
-import { DownMark } from "./marks";
 import type { Below } from "./useFollowing";
 
 type ToEndProps = {

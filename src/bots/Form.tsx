@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useId, useState } from "react";
 
-import { isComposing } from "../keys";
+import { isComposing } from "../shared/keys/keys";
+import { FoldMark } from "../shared/marks/marks";
 import type { Field } from "./backend";
 import { Mark } from "./Choices";
 import {
@@ -14,7 +15,6 @@ import {
   toggled,
   wrong,
 } from "./filling";
-import { FoldMark } from "./marks";
 
 // More of them than this side by side take several lines, and are a menu.
 const SIDE_BY_SIDE = 6;

@@ -11,7 +11,8 @@ import {
   useState,
 } from "react";
 
-import { isComposing } from "../keys";
+import { isComposing } from "../shared/keys/keys";
+import { AddMark, SendMark, StopMark } from "../shared/marks/marks";
 import { named } from "./asks";
 import { Attachments } from "./Attachments";
 import {
@@ -27,7 +28,6 @@ import { ChoiceMenu } from "./ChoiceMenu";
 import { edit, type Editor, type Point } from "./editor";
 import { Held } from "./Held";
 import { keepKeyboard } from "./keyboard";
-import { AddMark, SendMark, StopMark } from "./marks";
 import { Offers } from "./Offers";
 import { type Draft, isBlank, type Loading } from "./parts";
 import { Queue } from "./Queue";

@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 
+import { BotMark } from "../shared/marks/marks";
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
 import { wholeOf } from "./asks";
@@ -21,7 +22,6 @@ import { Decided } from "./Decided";
 import type { Filled } from "./filling";
 import { Finished } from "./Finished";
 import { Markdown } from "./Markdown";
-import { BotMark } from "./marks";
 import { plain } from "./markup";
 import { Outcome } from "./Outcome";
 import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";

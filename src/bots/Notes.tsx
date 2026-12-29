@@ -1,13 +1,13 @@
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 
-import { isComposing } from "../keys";
-import { SearchField } from "../SearchField";
+import { isComposing } from "../shared/keys/keys";
+import { Chevron } from "../shared/marks/marks";
+import { SearchField } from "../shared/ui/SearchField";
 import { Address } from "./Address";
 import type { Note } from "./backend";
 import { day } from "./day";
 import { folderOf, found } from "./finding";
 import { Markdown } from "./Markdown";
-import { Chevron } from "./marks";
 import { siteOf } from "./work";
 
 // What a Bot noted down, to read. The Bot alone changes it, so that it knows of each change:

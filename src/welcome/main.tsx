@@ -1,7 +1,7 @@
-import { start } from "../start";
+import { start } from "../shared/page/start";
 import Welcome from "./Welcome";
 
-import "../screen.css";
+import "../shared/ui/screen.css";
 import "./style.css";
 
 start(<Welcome />);

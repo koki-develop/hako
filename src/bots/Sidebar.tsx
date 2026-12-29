@@ -1,11 +1,11 @@
 import { type MouseEvent, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { isComposing } from "../keys";
-import { Question } from "../Question";
+import { isComposing } from "../shared/keys/keys";
+import { BotMark, Spinner } from "../shared/marks/marks";
+import { Question } from "../shared/ui/Question";
 import { botOf, type Row } from "./backend";
 import type { Lively } from "./lively";
 import { MakeMenu } from "./MakeMenu";
-import { BotMark, Spinner } from "./marks";
 import { Menu } from "./Menu";
 import { NameField } from "./NameField";
 import { Asks, Does, Fold, Workers } from "./Workers";

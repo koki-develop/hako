@@ -33,7 +33,7 @@ The parts there are, and what each is for. Take one of these before you make ano
 | let something float                               | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                                                                       |
 | go back to where a page goes on by itself         | the round ↓ above the box to write in (`bots/ToEnd.tsx`)                                                                  |
 | say what is not seen yet                          | the blue dot (`--unread`)                                                                                                 |
-| say that something goes on once the user answers  | the filled speech bubble with a ? (`AskMark` in `bots/marks.tsx`)                                                         |
+| say that something goes on once the user answers  | the filled speech bubble with a ? (`AskMark` in `marks.tsx` )                                                             |
 
 Not decided, as nothing has needed it: a form or a field of several lines in the settings, and a dialog that is filled in. Whoever needs one shows it to the owner first, and adds it here.
 

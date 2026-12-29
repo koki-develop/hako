@@ -3,8 +3,8 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
-import type { Hotkeys, How, InUse, Values } from "../backend";
-import { firstHotkeys, seen } from "../testing";
+import type { Hotkeys, How, InUse, Values } from "../shared/page/backend";
+import { firstHotkeys, seen } from "../shared/page/testing";
 import Settings from "./Settings";
 
 import "./style.css";

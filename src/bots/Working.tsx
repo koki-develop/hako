@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
+import { Spinner } from "../shared/marks/marks";
 import type { Holdup } from "./backend";
 import { Named } from "./Line";
-import { Spinner } from "./marks";
 import { duration, saying, type Work } from "./work";
 
 // How long something goes on before the line says it, in milliseconds. Many things take

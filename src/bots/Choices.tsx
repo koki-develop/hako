@@ -1,10 +1,10 @@
 import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef } from "react";
 
-import { isComposing } from "../keys";
+import { isComposing } from "../shared/keys/keys";
+import { Chevron, DoneMark } from "../shared/marks/marks";
 import type { ChoiceQuestion } from "./backend";
 import { choose, type Choosing, isAnswered, isDone, next, write } from "./choosing";
 import { goThrough, rowsOf } from "./frames";
-import { Chevron, DoneMark } from "./marks";
 
 type ChoicesProps = {
   questions: ChoiceQuestion[];

@@ -4,8 +4,8 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { InUse, PermissionState, Values } from "../backend";
-import { firstHotkeys, heard, seen } from "../testing";
+import type { InUse, PermissionState, Values } from "../shared/page/backend";
+import { firstHotkeys, heard, seen } from "../shared/page/testing";
 import Welcome from "./Welcome";
 
 type Call = { command: string; args: Record<string, unknown> };

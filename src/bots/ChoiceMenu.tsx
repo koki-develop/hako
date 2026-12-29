@@ -1,5 +1,5 @@
+import { FoldMark } from "../shared/marks/marks";
 import type { Choice } from "./backend";
-import { FoldMark } from "./marks";
 import { Menu } from "./Menu";
 import type { Choices } from "./runs";
 import { useMenuButton } from "./useMenuButton";

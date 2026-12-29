@@ -1,10 +1,10 @@
 import { type Ref, useState } from "react";
 
+import { CrossMark } from "../shared/marks/marks";
 import type { Changes, Note, Row } from "./backend";
 import { BotForm } from "./BotForm";
 import type { Box } from "./Composer";
 import { keepKeyboard } from "./keyboard";
-import { CrossMark } from "./marks";
 import { Notes } from "./Notes";
 
 type SetupProps = {

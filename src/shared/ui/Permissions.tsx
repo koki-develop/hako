@@ -1,6 +1,6 @@
-import type { Permission, PermissionState } from "./backend";
+import type { Permission, PermissionState } from "../page/backend";
+import type { PermissionsNow } from "../page/usePermissions";
 import { Button, Buttons, Words } from "./parts";
-import type { PermissionsNow } from "./usePermissions";
 
 type Looks = { name: string; icon: string };
 

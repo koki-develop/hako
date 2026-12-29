@@ -1,6 +1,6 @@
-import { start } from "../start";
+import { start } from "../shared/page/start";
 import { PermissionsAlone } from "./PermissionsAlone";
 
-import "../screen.css";
+import "../shared/ui/screen.css";
 
 start(<PermissionsAlone />);

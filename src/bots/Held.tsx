@@ -1,4 +1,4 @@
-import { AlertMark } from "./marks";
+import { AlertMark } from "../shared/marks/marks";
 
 // Why what the user sent is in the box again, which looks as what goes wrong does elsewhere.
 export function Held({ whys }: { whys: string[] | null }) {

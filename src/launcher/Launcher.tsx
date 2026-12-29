@@ -12,9 +12,9 @@ import {
 // react-doctor-disable-next-line react-doctor/no-flush-sync
 import { flushSync } from "react-dom";
 
-import { onItemsChanged } from "../backend";
-import { isComposing, selectionStep } from "../keys";
-import { usePointAt } from "../usePointAt";
+import { isComposing, selectionStep } from "../shared/keys/keys";
+import { onItemsChanged } from "../shared/page/backend";
+import { usePointAt } from "../shared/page/usePointAt";
 import {
   type Answer,
   hideLauncher,

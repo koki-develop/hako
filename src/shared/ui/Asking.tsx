@@ -1,10 +1,10 @@
 import { type ReactNode, type Ref, useEffect, useEffectEvent, useRef } from "react";
 
-import { isComposing } from "./keys";
+import { isComposing } from "../keys/keys";
+import { ShortcutKey } from "../keys/ShortcutKey";
+import { ENTER, ESCAPE } from "../keys/shortcuts";
+import { useSeen } from "../page/useSeen";
 import { Button } from "./parts";
-import { ShortcutKey } from "./ShortcutKey";
-import { ENTER, ESCAPE } from "./shortcuts";
-import { useSeen } from "./useSeen";
 
 import "./asking.css";
 

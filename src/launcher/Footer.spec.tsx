@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
-import { heard } from "../testing";
+import { heard } from "../shared/page/testing";
 import {
   calculate,
   callsOf,

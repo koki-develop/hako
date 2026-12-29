@@ -1,14 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 
-import { hotkeyOf, usedByInWords } from "../actions";
-import type { InUse } from "../backend";
-import { CrossButton } from "../CrossButton";
-import { inWords } from "../hotkey";
-import { HotkeyText } from "../HotkeyText";
-import { ShortcutKey } from "../ShortcutKey";
-import { ENTER } from "../shortcuts";
-import { UsedBy } from "../UsedBy";
-import { usePressElsewhere } from "../usePressElsewhere";
+import { hotkeyOf, usedByInWords } from "../shared/keys/actions";
+import { inWords } from "../shared/keys/hotkey";
+import { HotkeyText } from "../shared/keys/HotkeyText";
+import { ShortcutKey } from "../shared/keys/ShortcutKey";
+import { ENTER } from "../shared/keys/shortcuts";
+import { UsedBy } from "../shared/keys/UsedBy";
+import type { InUse } from "../shared/page/backend";
+import { usePressElsewhere } from "../shared/page/usePressElsewhere";
+import { CrossButton } from "../shared/ui/CrossButton";
 import { isModifier, isPressed, OPEN_ACTIONS } from "./keys";
 import { useAnnounce } from "./useAnnounce";
 

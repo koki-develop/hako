@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
+import type { InUse } from "../page/backend";
 import { usedBy } from "./actions";
-import type { InUse } from "./backend";
 
 function said(by: Pick<InUse, "by" | "app">): string {
   return usedBy({ hotkey: "⌥ S", replaceable: true, ...by }).join("");

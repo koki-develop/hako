@@ -1,4 +1,4 @@
-import { start } from "../start";
+import { start } from "../shared/page/start";
 import { Quit } from "./Quit";
 
 import "./style.css";

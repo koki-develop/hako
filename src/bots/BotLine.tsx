@@ -1,9 +1,9 @@
 import { useRef } from "react";
 
+import { GearMark } from "../shared/marks/marks";
 import type { OfBot } from "./backend";
 import { keepKeyboard } from "./keyboard";
 import { Line, useInSight } from "./Line";
-import { GearMark } from "./marks";
 import { ofBot } from "./past";
 import { useOutput } from "./useText";
 

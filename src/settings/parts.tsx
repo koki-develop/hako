@@ -3,11 +3,11 @@
 
 import { type ReactNode, useId, useRef } from "react";
 
-import type { Action, Hotkeys, InUse } from "../backend";
-import { CrossButton } from "../CrossButton";
-import { HotkeyText } from "../HotkeyText";
-import { useChoosing } from "../useChoosing";
-import { UsedBy } from "../UsedBy";
+import { HotkeyText } from "../shared/keys/HotkeyText";
+import { useChoosing } from "../shared/keys/useChoosing";
+import { UsedBy } from "../shared/keys/UsedBy";
+import type { Action, Hotkeys, InUse } from "../shared/page/backend";
+import { CrossButton } from "../shared/ui/CrossButton";
 import { useStopElsewhere } from "./useStopElsewhere";
 
 type PageProps = {

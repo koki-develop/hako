@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Question } from "../Question";
+import { Question } from "../shared/ui/Question";
 import { askForAi, showLogFile, turnAiOff } from "./backend";
 import type { CategoryProps } from "./categories";
 import { ButtonRow, Group, HotkeyRow, Page, SwitchRow } from "./parts";

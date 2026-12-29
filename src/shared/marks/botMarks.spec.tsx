@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { expect, test } from "vitest";
 
-import icon from "../../public/bots.svg?raw";
+import icon from "../../../public/bots.svg?raw";
 import { BOT_MARKS } from "./botMarks";
 import { BotMark } from "./marks";
 

@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 
-import { selectionStep } from "../keys";
+import { selectionStep } from "../shared/keys/keys";
 import type { Command } from "./backend";
 import type { Editor } from "./editor";
 import type { Slash } from "./slash";

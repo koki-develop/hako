@@ -6,7 +6,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 
-import { seen } from "../../testing";
+import { seen } from "../../shared/page/testing";
 import { Screens } from "../Screens";
 import { alone, itemOf } from "../testing";
 

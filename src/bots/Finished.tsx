@@ -1,6 +1,6 @@
+import { DoneMark } from "../shared/marks/marks";
 import type { Known } from "./backend";
 import { Did } from "./Line";
-import { DoneMark } from "./marks";
 import { ofWorker } from "./past";
 import { workedFor } from "./work";
 

@@ -1,6 +1,6 @@
 import { type ReactNode, type RefObject, useLayoutEffect } from "react";
 
-import { Chevron } from "./marks";
+import { Chevron } from "../shared/marks/marks";
 import type { Words } from "./past";
 import type { Code } from "./work";
 

@@ -1,7 +1,7 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
-import { heard, seen } from "../../testing";
+import { heard, seen } from "../../shared/page/testing";
 import { drawn } from "../testing";
 import {
   actions,
