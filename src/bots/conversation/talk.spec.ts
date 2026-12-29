@@ -95,6 +95,18 @@ test("goes on with the same answer when the same Bot is opened again", () => {
   });
 });
 
+test("keeps what came from above when the same Bot is opened again", () => {
+  const open = (from: Talk, items: Item[]) => {
+    const now = told(from, "a", { bot: "a", type: "opened", value: { ...talk, items } })!;
+    return [now.items.map(({ id, what }) => (what.type === "answer" ? what.text : id)), now.whole];
+  };
+  const all = { ...talk, items: [item("0"), ...talk.items], whole: true };
+  expect(open(all, [item("1", "新"), item("2")])).toEqual([["0", "新", "2"], true]);
+  // The conversation is another one.
+  expect(open(all, [item("8")])).toEqual([["8"], false]);
+  expect(open(all, [])).toEqual([[], false]);
+});
+
 test("takes nothing of a Bot that is not open, or not told of yet", () => {
   const now = { bot: "b", type: "now", value: { type: "working" } } as const;
   expect(told(talk, "a", now)).toBe(talk);

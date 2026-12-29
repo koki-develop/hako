@@ -533,6 +533,21 @@ test("asks for what is above until there is enough to scroll, or no more", async
   expect(document.querySelectorAll(".answer")).toHaveLength(1);
 });
 
+test("keeps what came from above when the Bot that is open is pressed again", async () => {
+  kept.a = [answer("3", "三")];
+  earlier = [[answer("2", "二")], [answer("1", "一")]];
+  await start();
+  const shown = () =>
+    [...document.querySelectorAll(".answer")].map(({ textContent }) => textContent);
+  expect(shown()).toEqual(["一", "二", "三"]);
+  fireEvent.click(screen.getByRole("button", { name: "Hako" }));
+  await settle();
+  expect(shown()).toEqual(["一", "二", "三"]);
+  // It gets ready again if it is not.
+  expect(callsOf("open_bot")).toEqual([{ id: "a" }, { id: "a" }]);
+  expect(callsOf("earlier_with_bot")).toHaveLength(3);
+});
+
 test("sends while the Bot is at work, and stops it when nothing is written", async () => {
   await start();
   expect(screen.queryByRole("button", { name: "停止" })).toBeNull();

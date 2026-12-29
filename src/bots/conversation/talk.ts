@@ -50,7 +50,9 @@ export type Talk = {
 export function told(talk: Talk | null, open: string | null, news: News): Talk | null {
   if (news.bot !== open || news.type === "row") return talk;
   if (news.type === "opened") {
-    const opened = { bot: news.bot, ...news.value, offers: 0, whole: false, wentOn: 0 };
+    const { above, whole } = aboveOf(talk, news.bot, news.value.items);
+    const items = [...above, ...news.value.items];
+    const opened = { bot: news.bot, ...news.value, items, offers: 0, whole, wentOn: 0 };
     // The same one can be opened again while an answer still comes in sight.
     const { answers, arrived, came } =
       talk?.bot === news.bot ? talk : { answers: 0, arrived: null, came: {} };
@@ -76,6 +78,15 @@ export function told(talk: Talk | null, open: string | null, news: News): Talk |
   if (news.type === "known") return { ...talk, known: news.value };
   if (news.type === "changed") return withChanges(talk, news.value);
   return talk;
+}
+
+// What is there already above the first of the `last` items, which are all that Rust tells of
+// when the same one is opened again.
+function aboveOf(talk: Talk | null, bot: string, last: Item[]): { above: Item[]; whole: boolean } {
+  const at = talk?.bot === bot ? talk.items.findIndex(({ id }) => id === last[0]?.id) : -1;
+  return talk && at >= 0
+    ? { above: talk.items.slice(0, at), whole: talk.whole }
+    : { above: [], whole: false };
 }
 
 function withChanges(talk: Talk, changes: Change[]): Talk {
