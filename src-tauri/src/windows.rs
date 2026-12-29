@@ -79,13 +79,15 @@ pub fn stands(app: &AppHandle, label: &str) -> Option<Stood> {
         .ok()
 }
 
-/// Opens the window where it stood in the Hako before, and says whether it did: not when the
-/// user opened it already. On the main thread.
+/// Opens the window where it stood in the Hako before, unless the user opened it already. On
+/// the main thread.
 #[cfg(feature = "bots")]
-pub fn reopen(app: &AppHandle, label: &str, stood: &Stood) -> bool {
+pub fn reopen(app: &AppHandle, label: &str, stood: &Stood) {
     log::info!("the window of {label} was open before: {:?}", stood.among);
     let window = with_opening(app, label, |opening| opening.reopen(stood.among));
-    window.is_some_and(|window| make_and_wait(app, label, window, stood.frame))
+    if let Some(window) = window {
+        make_and_wait(app, label, window, stood.frame);
+    }
 }
 
 /// The page of the window has what to show, or knows that it cannot have it. It
@@ -207,7 +209,9 @@ fn show_among(app: &AppHandle, label: &str, among: Among) {
     };
     let shown = match among {
         Among::InFront => show_in_front(app, &window),
-        Among::Behind { under } => stood::put_behind(&window, under),
+        Among::OnTop => stood::put_on_top(&window),
+        Among::Under(other) => stood::put_under(&window, other),
+        Among::Last => stood::put_last(&window),
         Among::InTheDock => window.minimize(),
     };
     match shown {

@@ -1,4 +1,5 @@
-//! What Hako shows as it starts. Pure, no Tauri types.
+//! What Hako shows as it starts, besides a window that was open before it restarted
+//! (`windows::reopen`). Pure, no Tauri types.
 
 /// How this start came about.
 #[derive(Clone, Copy, Debug)]

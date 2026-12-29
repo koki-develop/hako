@@ -129,7 +129,7 @@ mod tests {
     use super::*;
 
     const IN_FRONT: Option<Among> = Some(Among::InFront);
-    const BEHIND: Among = Among::Behind { under: Some(1) };
+    const UNDER: Among = Among::Under(1);
 
     #[test]
     fn makes_one_window_however_many_times_it_is_asked_while_the_page_gets_ready() {
@@ -214,9 +214,9 @@ mod tests {
     #[test]
     fn a_window_that_was_open_before_shows_where_it_was() {
         let mut opening = Opening::default();
-        assert_eq!(opening.reopen(BEHIND), Some(1));
-        assert_eq!(opening.about_to_show(), Some(BEHIND));
-        assert_eq!(opening.page_drawn(1), Some(BEHIND));
+        assert_eq!(opening.reopen(UNDER), Some(1));
+        assert_eq!(opening.about_to_show(), Some(UNDER));
+        assert_eq!(opening.page_drawn(1), Some(UNDER));
         assert_eq!(opening.about_to_show(), None);
         assert_eq!(opening.ask(), Ask::BringForward);
         opening.closed();
@@ -227,13 +227,13 @@ mod tests {
     #[test]
     fn a_window_that_the_user_asks_for_too_is_one_and_shows_in_front() {
         let mut opening = Opening::default();
-        assert_eq!(opening.reopen(BEHIND), Some(1));
+        assert_eq!(opening.reopen(UNDER), Some(1));
         assert_eq!(opening.ask(), Ask::Wait);
         assert_eq!(opening.page_drawn(1), IN_FRONT);
 
         let mut opening = Opening::default();
         assert_eq!(opening.ask(), Ask::Make(1));
-        assert_eq!(opening.reopen(BEHIND), None);
+        assert_eq!(opening.reopen(UNDER), None);
         assert_eq!(opening.page_drawn(1), IN_FRONT);
     }
 }

@@ -118,9 +118,8 @@ extension Checks {
                 try await holds("TextEdit stays in front", in: hako, for: .seconds(2)) {
                     owners() == before && Desktop.isInFront("TextEdit")
                 }
-                try check(
-                    try BotsWindow.frame(of: hako) == place,
-                    "it is at \(try BotsWindow.frame(of: hako)), not at \(place)")
+                let at = try BotsWindow.frame(of: hako)
+                try check(at == place, "it is at \(at), not at \(place)")
                 try await Keyboard.type("2")
                 try await TextEdit.wait(toHold: "12", in: hako, "TextEdit has the keyboard")
 
@@ -140,19 +139,32 @@ extension Checks {
                 try await openBots(hako)
                 try await waitText("Said before.", hako, "it comes out of the Dock whole")
 
-                try await MenuBar.choose("設定…", in: hako)
-                try await SettingsWindow.waitInFront(hako, "the settings show")
-                try await SettingsWindow.pressAiFeatures(in: hako)
-                try await BotsWindow.waitClosed(hako, "the window closes with the AI features")
-                try await MenuBar.choose("Hako を再起動", in: hako)
-                try await hako.waitReplaced("Hako restarts with the settings alone")
-                try await waitHotkeys(hako, starts: 4)
-                try await holds("no window opens", in: hako, for: .seconds(3)) {
-                    BotsWindow.windows(of: hako).isEmpty
-                        && SettingsWindow.windows(of: hako).isEmpty
+                try BotsWindow.close(hako)
+                try await BotsWindow.waitClosed(hako, "the window closes")
+                try await restartsWithTheSettingsAlone(hako, starts: 4)
+
+                try await openBots(hako)
+                try await restartsWithTheSettingsAlone(hako, starts: 5) {
+                    try await SettingsWindow.pressAiFeatures(in: hako)
+                    try await BotsWindow.waitClosed(hako, "the window closes with the features")
                 }
             }
         }
+    }
+}
+
+/// Opens the settings, and does `before` in them. No window opens after the restart.
+private func restartsWithTheSettingsAlone(
+    _ hako: Hako, starts: Int, before: () async throws -> Void = {}
+) async throws {
+    try await MenuBar.choose("設定…", in: hako)
+    try await SettingsWindow.waitInFront(hako, "the settings show")
+    try await before()
+    try await MenuBar.choose("Hako を再起動", in: hako)
+    try await hako.waitReplaced("Hako restarts with the settings alone")
+    try await waitHotkeys(hako, starts: starts)
+    try await holds("no window opens", in: hako, for: .seconds(3)) {
+        BotsWindow.windows(of: hako).isEmpty && SettingsWindow.windows(of: hako).isEmpty
     }
 }
 

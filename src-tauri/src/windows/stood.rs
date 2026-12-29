@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, WebviewWindow};
 
 use crate::launcher;
-pub use platform::put_behind;
+pub use platform::{put_last, put_on_top, put_under};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Stood {
@@ -36,8 +36,13 @@ pub enum Among {
     /// Before all of them, with the keyboard.
     #[default]
     InFront,
-    /// Right under the window with that number, or behind all of them.
-    Behind { under: Option<u32> },
+    /// Before all of them, while another app had the keyboard: the Finder, or one whose only
+    /// window floats over the others.
+    OnTop,
+    /// Right under the window with that number.
+    Under(u32),
+    /// Behind all of them.
+    Last,
     /// Out of sight: put away in the Dock, or hidden with Hako.
     InTheDock,
 }
@@ -86,14 +91,9 @@ mod tests {
         let frame = json!({ "x": 1.0, "y": 2.0, "width": 760.0, "height": 480.0 });
         let samples = [
             (json!("inFront"), Among::InFront),
-            (
-                json!({ "behind": { "under": 3 } }),
-                Among::Behind { under: Some(3) },
-            ),
-            (
-                json!({ "behind": { "under": null } }),
-                Among::Behind { under: None },
-            ),
+            (json!("onTop"), Among::OnTop),
+            (json!({ "under": 3 }), Among::Under(3)),
+            (json!("last"), Among::Last),
             (json!("inTheDock"), Among::InTheDock),
         ];
         for (given, among) in samples {

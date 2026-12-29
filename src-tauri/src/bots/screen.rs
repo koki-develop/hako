@@ -57,9 +57,10 @@ pub struct State {
     page: Mutex<Option<Channel<News>>>,
     /// What the user chose of what the Bots ask, by the IDs of the items.
     choosings: Mutex<HashMap<String, serde_json::Value>>,
-    /// The window of the Hako before, until it is there again.
-    reopens: Mutex<Option<Open>>,
-    /// The Bot or worker that the window is to open with, if not with the last Bot.
+    /// Where the window of the Hako before stood, until it is there again.
+    reopens: Mutex<Option<Stood>>,
+    /// The Bot or worker that the window of the Hako before showed, until the page goes to
+    /// one.
     begins_with: Mutex<Option<String>>,
 }
 
@@ -102,7 +103,10 @@ impl State {
                 window,
             }) => {
                 *lock(&self.choosings) = choosings;
-                *lock(&self.reopens) = window;
+                if let Some(Open { shows, stood }) = window {
+                    *lock(&self.begins_with) = shows;
+                    *lock(&self.reopens) = Some(stood);
+                }
                 let is_old = !hako_bots::is_current(data);
                 talks.take_over(Taken {
                     what,
@@ -175,7 +179,8 @@ impl ai::Feature for Feature {
         let handle = app.clone();
         let stood = system::on_main_thread(app, move || windows::stands(&handle, LABEL));
         let window = stood.flatten().map(|stood| Open {
-            shows: all.shown(),
+            // Until the page went to one, it is still to open with that of the Hako before.
+            shows: (all.shown()).or_else(|| lock(&state.begins_with).clone()),
             stood,
         });
         all.hand_on(|talks, pipes| {
@@ -215,19 +220,12 @@ pub fn open(app: &AppHandle) {
     });
 }
 
-/// Opens the window again that was open in the Hako before, with the same conversation.
+/// Opens the window again that was open in the Hako before.
 fn reopen(app: &AppHandle) {
-    let Some(Open { shows, stood }) = lock(&app.state::<State>().reopens).take() else {
-        return;
-    };
-    on_main_thread(app, move |app| {
-        let state = app.state::<State>();
-        // Before the window is there, whose page reads it.
-        *lock(&state.begins_with) = shows;
-        if !windows::reopen(app, LABEL, &stood) {
-            *lock(&state.begins_with) = None;
-        }
-    });
+    let stood = lock(&app.state::<State>().reopens).take();
+    if let Some(stood) = stood {
+        on_main_thread(app, move |app| windows::reopen(app, LABEL, &stood));
+    }
 }
 
 fn on_main_thread(app: &AppHandle, open: impl FnOnce(&AppHandle) + Send + 'static) {
@@ -465,15 +463,10 @@ pub async fn follow_bots(app: AppHandle, news: Channel<News>) -> Result<Begin, S
             log::error!("failed to read what the Bots said: {error}");
         }
     });
-    // It can be gone since, and then there is the last Bot.
-    let begins_with = lock(&state.begins_with).take();
-    let open = begins_with.filter(|id| talks.has(id)).or_else(|| {
-        let last = preferences::read::<String>(LAST_OPEN);
-        rows.iter()
-            .find(|row| Some(&row.id) == last.as_ref())
-            .or(rows.first())
-            .map(|row| row.id.clone())
-    });
+    let before = lock(&state.begins_with).take();
+    // It can be gone since.
+    let before = before.filter(|id| talks.has(id));
+    let open = to_open(&rows, before, preferences::read(LAST_OPEN));
     let (drafts, returned) = talks.written();
     Ok(Begin {
         rows,
@@ -481,6 +474,15 @@ pub async fn follow_bots(app: AppHandle, news: Channel<News>) -> Result<Begin, S
         returned,
         drafts,
         choosings: lock(&state.choosings).clone(),
+    })
+}
+
+/// What the window opens with: what it showed in the Hako before, or else the last Bot, or
+/// the first one when that is gone too.
+fn to_open(rows: &[Row], before: Option<String>, last: Option<String>) -> Option<String> {
+    before.or_else(|| {
+        let last = rows.iter().find(|row| Some(&row.id) == last.as_ref());
+        last.or(rows.first()).map(|row| row.id.clone())
     })
 }
 
@@ -912,6 +914,30 @@ mod tests {
         ] {
             assert!(!is_for_a_browser(address), "{address}");
         }
+    }
+
+    #[test]
+    fn opens_with_what_was_open_before_and_else_with_the_last_bot() {
+        let row = |id: &str| Row {
+            id: id.into(),
+            name: "a".into(),
+            mark: 0,
+            says: String::new(),
+            asks: false,
+            unread: false,
+            at_work: false,
+            workers: Vec::new(),
+            expanded: false,
+        };
+        let rows = [row("a"), row("b")];
+        let open = |before: Option<&str>, last: Option<&str>| {
+            to_open(&rows, before.map(Into::into), last.map(Into::into))
+        };
+        assert_eq!(open(Some("b/w1"), Some("b")).as_deref(), Some("b/w1"));
+        assert_eq!(open(None, Some("b")).as_deref(), Some("b"));
+        assert_eq!(open(None, Some("c")).as_deref(), Some("a"));
+        assert_eq!(open(None, None).as_deref(), Some("a"));
+        assert_eq!(to_open(&[], None, Some("b".into())), None);
     }
 
     /// Hako 0.33.0 and those before did not give the window.
