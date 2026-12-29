@@ -40,7 +40,8 @@ public enum Evidence {
 
     /// What Hako does in two seconds, by thread. What its main thread does is printed too:
     /// an agent's session can read the log, and not the files.
-    private static func sample(_ hako: Hako, in folder: URL) -> URL? {
+    @discardableResult
+    static func sample(_ hako: Hako, in folder: URL) -> URL? {
         guard hako.isRunning else { return nil }
         let file = folder.appending(path: "hako-sample.txt")
         do {

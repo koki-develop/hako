@@ -37,11 +37,16 @@ public enum MenuBar {
             return try await openItems(of: hako)
         } catch {
             say("\(error)\n\(Evidence.onScreenWindows())")
-            if !isOpen(hako) {
-                try await Pointer.click(at: icon)
-                let again = try? await openItems(of: hako, timeout: .seconds(5))
-                say("clicked again, the menu of Hako \(again == nil ? "does not open" : "opens")")
-                if again != nil { try await Keyboard.press(.escape) }
+            Evidence.sample(hako, in: FileManager.default.temporaryDirectory)
+            if hako.isRunning, !isOpen(hako) {
+                do {
+                    try await Pointer.click(at: icon)
+                    _ = try await openItems(of: hako, timeout: .seconds(5))
+                    say("clicked again, the menu of Hako opens and stays")
+                    try await Keyboard.press(.escape)
+                } catch {
+                    say("clicked again: \(error)")
+                }
             }
             throw error
         }
