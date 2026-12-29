@@ -314,6 +314,9 @@ const ReadOut = memo(function ReadOut({ text }: { text: string }) {
 // What VoiceOver says of the Bot, as it comes.
 function ReadOuts({ talk }: { talk: Talk }) {
   const { state, items, asking } = talk;
+  const last = lastAnswer(items);
+  // It stays the same as the next one is written, piece by piece.
+  const answer = useMemo(() => plain(last), [last]);
   const now = {
     asks: state.type === "asks" ? wholeOf(state.value) : "",
     trouble: (state.type === "failed" ? state.value : lastTrouble(items))?.says ?? "",
@@ -321,7 +324,7 @@ function ReadOuts({ talk }: { talk: Talk }) {
   };
   return (
     <>
-      <ReadOut text={plain(lastAnswer(items))} />
+      <ReadOut text={answer} />
       <ReadOut text={now.asks} />
       <ReadOut text={now.trouble} />
       <ReadOut text={now.holdup} />

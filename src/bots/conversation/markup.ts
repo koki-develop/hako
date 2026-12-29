@@ -1,4 +1,4 @@
-// What the page does with Markdown besides drawing it.
+// How the page reads Markdown, and what it does with it besides drawing it.
 
 import type { Element, ElementContent, Root as Html, RootContent } from "hast";
 import { marked } from "marked";
@@ -9,7 +9,11 @@ import { gfmTaskListItemFromMarkdown } from "mdast-util-gfm-task-list-item";
 import { gfmStrikethrough } from "micromark-extension-gfm-strikethrough";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { gfmTaskListItem } from "micromark-extension-gfm-task-list-item";
+import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
+import remarkParse from "remark-parse";
+import remarkRehype from "remark-rehype";
 import remend from "remend";
+import { type PluggableList, unified } from "unified";
 
 // The parts that are drawn on their own, so that only the last one is drawn again while
 // Claude writes. With `unfinished`, what is not closed yet at its end is taken as closed.
@@ -24,30 +28,36 @@ export function blocksOf(text: string, unfinished: boolean): string[] {
   );
 }
 
-const blocks = new Set(["paragraph", "heading", "list_item", "code"]);
-// These leave room after them already.
-const ENDS = /[。、！？」）]$/;
+// How the page reads Markdown, to draw it and to have it read out.
+export const reading: PluggableList = [remarkGithub, remarkCjkFriendly, remarkText];
+// `react-markdown` goes on like this, and shows HTML as it is written.
+const drawn = unified()
+  .use(remarkParse)
+  .use(reading)
+  .use(remarkRehype, { allowDangerousHtml: true });
 
-// The text without its Markdown, in one line.
+// The text that shows, in one line.
 export function plain(text: string): string {
-  const spaced: string[] = [];
-  const read = (tokens: Token[]) => {
-    for (const { type, text, tokens: inside, items } of tokens) {
-      if (items) read(items);
-      else if (inside) read(inside);
-      else if (type !== "html" && text) spaced.push(text);
-      if (blocks.has(type) && !ENDS.test(spaced[spaced.length - 1] ?? "")) spaced.push(" ");
-    }
-  };
-  read(marked.lexer(text) as Token[]);
-  return spaced.join("").replace(/\s+/g, " ").trim();
+  const blocks = blocksOf(text, false).map((block) => shown(drawn.runSync(drawn.parse(block))));
+  // Each block is on a line of its own, and so is a cell of a table. These leave room after
+  // them already.
+  const lines = blocks.join("\n").replace(/([。、！？」）])\s*\n\s*/g, "$1");
+  return lines.replace(/\s+/g, " ").trim();
 }
 
-type Token = { type: string; text?: string; tokens?: Token[]; items?: Token[] };
+function shown(node: Html | RootContent): string {
+  if ("value" in node) return node.value;
+  if (node.type === "element" && node.tagName === "br") return "\n";
+  // As `Markdown` has it.
+  if (node.type === "element" && node.tagName === "img") {
+    return String(node.properties.alt || node.properties.src);
+  }
+  return "children" in node ? node.children.map(shown).join("") : "";
+}
 
 // Tables, struck out text and lists of tasks. One tilde is none, as in 3~5. `remark-gfm` has them too, but its links
 // are found with a lookbehind, which stops the whole page before macOS 13.3.
-export function remarkGithub(this: { data: () => object }) {
+function remarkGithub(this: { data: () => object }) {
   const data: { micromarkExtensions?: unknown[]; fromMarkdownExtensions?: unknown[] } = this.data();
   (data.micromarkExtensions ??= []).push(
     gfmTable(),
@@ -64,7 +74,7 @@ export function remarkGithub(this: { data: () => object }) {
 // Makes links of the addresses in the text, and new lines of `<br>`, the one way to have
 // one in a table. An address ends before the first letter that is not ASCII, as Japanese
 // goes on without a space after it.
-export function remarkText() {
+function remarkText() {
   return (tree: Root) => within(tree);
 }
 

@@ -92,3 +92,28 @@ test("has the plain text of it in one line for VoiceOver", () => {
   expect(plain("直しました。\n\n- 「次」\n- a")).toBe("直しました。「次」a");
   expect(plain("a < b & `<c>` \\*d")).toBe("a < b & <c> *d");
 });
+
+test("has all of the text that shows for VoiceOver, and nothing else", () => {
+  for (const [text, expected] of [
+    ["**Tauri（2.12.1）**に上げました。", "Tauri（2.12.1）に上げました。"],
+    ["**直しました。**次は~~これ~~", "直しました。次はこれ"],
+    ["| 名前 | 数 |\n| --- | --- |\n| a<br>b | **1** |\n\n終わり", "名前 数 a b 1 終わり"],
+    ["Vec<String> を返す", "Vec<String> を返す"],
+    ["<details>\na\n</details>\n\n終わり", "<details> a </details> 終わり"],
+    ["- [x] 済み\n- 次\n\n---\n\n> 引用\n> 二行目", "済み 次 引用 二行目"],
+    [
+      "[ここ][1]と https://a.example です\n\n[1]: https://b.example",
+      "ここと https://a.example です",
+    ],
+    ["![絵][1]と ![](https://a.example/b.png)\n\n[1]: a.png", "絵と https://a.example/b.png"],
+    // What is beside the columns does not show.
+    ["| 名前 |\n| --- |\n| a | b |", "名前 a"],
+    ["", ""],
+  ]) {
+    expect(plain(text)).toBe(expected);
+    const { container, unmount } = render(<Markdown text={text} />);
+    const shown = container.textContent;
+    unmount();
+    expect(plain(text).replace(/\s/g, "")).toBe(shown.replace(/\s/g, ""));
+  }
+});
