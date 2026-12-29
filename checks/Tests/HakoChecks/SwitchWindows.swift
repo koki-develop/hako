@@ -276,7 +276,9 @@ private func withWindows(
         if allowed { try permission.give(asked: asked) } else { try permission.forget() }
     }
     defer { for permission in Permission.allCases { try? permission.forget() } }
-    func before() throws {
+    func before() async throws {
+        // The switcher repeats Tab itself, as long after the press as macOS would.
+        try await KeyRepeat.holdOff()
         if !asked { try Remembered.forgetAskedAboutPictures() }
     }
     try await withHako(japanese + ["--login"], start: .opened, before: before) { hako in

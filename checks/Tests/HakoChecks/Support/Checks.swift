@@ -35,6 +35,7 @@ func withHako(
     do {
         try await Appearance.restore()
         try await InputSource.restore()
+        try await KeyRepeat.restore()
         tidyDesktop()
         try await Desktop.waitBare()
         if !remembering {
@@ -68,8 +69,9 @@ func withHako(
     tidyDesktop()
     do {
         try await Appearance.restore()
+        try await KeyRepeat.restore()
     } catch {
-        say("could not put back what the Mac looked like: \(error)")
+        say("could not put the Mac back as it was: \(error)")
         failure = failure ?? error
     }
     say("--- done")

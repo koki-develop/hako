@@ -3,8 +3,8 @@ import ApplicationServices
 import Foundation
 
 /// The look of the Mac in System Settings (light or dark, and the style of the
-/// icons), and what may run in the background. The checks run on a runner in
-/// English, whose words these are.
+/// icons), what may run in the background, and what `defaults` writes. The checks
+/// run on a runner in English, whose words these are.
 public enum SystemSettings {
     private static let identifier = "com.apple.systempreferences"
 
@@ -24,6 +24,14 @@ public enum SystemSettings {
         try osascript(
             "tell application \"System Events\" to tell appearance preferences"
                 + " to set dark mode to \(dark)")
+    }
+
+    /// Has macOS go by the settings of the keyboard that `defaults` has written. Without it,
+    /// an app that starts after that is told the ones from before.
+    static func apply() throws {
+        try run(
+            "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings",
+            ["-u"])
     }
 
     /// Opens the Appearance pane and waits until its icon styles can be pressed,
