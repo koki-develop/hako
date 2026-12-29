@@ -6,19 +6,9 @@
 
   --mono: "JetBrains Mono", ui-monospace, -apple-system, monospace;
 
-  --frame: light-dark(#eeece8, #211f1d);
-  --paper: light-dark(#f9f8f5, #141312);
-  --box: light-dark(#fefdfb, #262422);
-  --bubble: light-dark(#eceae5, #242220);
-  --menu: light-dark(#fff, #3d3a36);
-  /* Quiet text in a menu, which is lighter in dark than what else there is. */
-  --menu-quiet: light-dark(var(--quiet), color-mix(in srgb, var(--ink) 74%, transparent));
   --menu-danger: color-mix(in srgb, var(--danger) 10%, transparent);
-  --dialog: var(--box);
-  --ink: light-dark(#1f1d1b, #ebe8e3);
-  --quiet: light-dark(#5f5b56, #a29d96);
-  --line: light-dark(#d6d2cb, #45413c);
-  --done: light-dark(#1c7339, #6cc083);
+  /* The lines a change added and removed, in the green and the red of every diff. */
+  --added-text: light-dark(#1c7339, #6cc581);
   --added: light-dark(rgb(46 184 92 / 17%), rgb(63 185 80 / 15%));
   --removed: light-dark(rgb(240 72 72 / 11%), rgb(248 81 73 / 16%));
 
@@ -155,6 +145,7 @@ pre {
 ) {
   --over: var(--chosen);
   --down: var(--fill-lit);
+  --quiet: var(--quiet-over);
   background: var(--chosen);
   box-shadow: var(--chosen-edge);
 }
@@ -604,7 +595,7 @@ main::before {
   margin: 26px 0 20px auto;
   padding: 11px 17px;
   border-radius: var(--radius-frame);
-  background: var(--bubble);
+  background: var(--frame);
   line-height: var(--lines-many);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -725,7 +716,7 @@ button.chip {
   padding: 0;
   border: 0;
   outline: 0;
-  background: rgb(20 19 18 / 72%);
+  background: rgb(0 0 0 / 74%);
 }
 
 .large[open] {
@@ -960,7 +951,7 @@ th {
 }
 
 .copy[data-copied="true"] {
-  color: var(--done);
+  color: var(--ink);
 }
 
 /* For VoiceOver alone. */
@@ -1314,7 +1305,7 @@ code[data-goes-on]::after {
 }
 
 .lines ins {
-  color: var(--done);
+  color: var(--added-text);
 }
 
 .line em,
@@ -1449,7 +1440,7 @@ code[data-goes-on]::after {
 }
 
 :is(.row, .task-lines div)[data-sign="+"] b {
-  color: var(--done);
+  color: var(--added-text);
 }
 
 :is(.row, .task-lines div)[data-sign="-"] {
@@ -2195,7 +2186,7 @@ code[data-goes-on]::after {
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: var(--bubble);
+  background: var(--frame);
   content: "";
   pointer-events: none;
 }
@@ -2777,7 +2768,7 @@ main > .bot-form {
 .offers li {
   padding: 0 10px;
   border-radius: var(--radius-control);
-  color: var(--menu-quiet);
+  color: var(--quiet-over);
   font-size: var(--text-control);
   line-height: 32px;
   overflow: hidden;

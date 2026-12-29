@@ -2,11 +2,7 @@
   color-scheme: light dark;
   font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 
-  --ink: light-dark(#17181a, #f4f4f5);
-  --paper: light-dark(#fff, #1e1e1e);
-  --quiet: light-dark(rgb(23 24 26 / 74%), rgb(244 244 245 / 76%));
-  --rule: light-dark(rgb(23 24 26 / 10%), rgb(255 255 255 / 12%));
-  --warning: light-dark(rgb(0 0 0 / 4%), rgb(255 255 255 / 6%));
+  /* What System Settings shows, in its own colours. */
   --press: light-dark(#e3e3e7, #3f3f42);
   --press-ink: light-dark(#1d1d1f, #fff);
   --on: light-dark(#08f, #0a84ff);
@@ -17,7 +13,7 @@ body {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: var(--paper);
+  background: var(--page);
   color: var(--ink);
   cursor: default;
   font-size: var(--text-control);
@@ -76,7 +72,7 @@ ol > li {
   box-sizing: border-box;
   min-height: 44px;
   padding: 9px 0;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
   counter-increment: step;
 }
 
@@ -109,7 +105,7 @@ ul > li {
   height: 24px;
   padding: 0 4px 0 9px;
   border-radius: var(--radius-control);
-  background: var(--warning);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
   font-size: var(--text-control);
 }
 

@@ -4,7 +4,6 @@ import { windowReady } from "../backend";
 import { useSettings } from "../useSettings";
 import { getVersion, openRepository } from "./backend";
 import { categories } from "./categories";
-import { useInFront } from "./useInFront";
 import { useUsesPointer } from "./useUsesPointer";
 
 // The window of the settings: the categories on the left, with the version of
@@ -15,7 +14,6 @@ function Settings() {
   const [category, setCategory] = useState(categories[0]);
   const [version, setVersion] = useState<string>();
   const [versionRead, setVersionRead] = useState(false);
-  const inFront = useInFront();
   const usesPointer = useUsesPointer();
 
   useEffect(() => {
@@ -32,7 +30,7 @@ function Settings() {
 
   const { Page } = category;
   return (
-    <div className="settings" data-in-front={inFront} data-uses-pointer={usesPointer}>
+    <div className="settings" data-uses-pointer={usesPointer}>
       <div className="sidebar">
         <div className="title-bar" data-tauri-drag-region />
         <nav className="categories" aria-label="設定の分類">

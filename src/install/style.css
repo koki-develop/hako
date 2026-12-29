@@ -11,7 +11,7 @@
   padding-bottom: 6px;
   overflow: hidden;
   border-radius: var(--radius-float);
-  background: light-dark(#fdfdfe, #1f1f21);
+  background: var(--page);
   box-shadow: var(--shadow-menu);
 }
 

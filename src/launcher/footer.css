@@ -32,7 +32,7 @@
 .footer-key:has(> .footer-name) {
   flex: 0 1 auto;
   min-width: 0;
-  color: CanvasText;
+  color: var(--ink);
   font-weight: 700;
 }
 

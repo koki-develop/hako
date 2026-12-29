@@ -2,6 +2,8 @@
   color-scheme: light dark;
   font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 
+  /* A share right on the glass is one of black or white, not of the ink: every bit of contrast counts
+     there. */
   /* Text beside what the user looks for. */
   --quiet: color-mix(in srgb, CanvasText 74%, transparent);
   /* Between two parts of a screen. */
@@ -51,7 +53,7 @@ body,
   border: 0;
   outline: 0;
   background: transparent;
-  color: CanvasText;
+  color: var(--ink);
   font: inherit;
   font-size: var(--text-input);
 }
@@ -96,7 +98,7 @@ body,
   height: var(--row-height);
   padding: 0 12px;
   border-radius: var(--radius-control);
-  color: CanvasText;
+  color: var(--ink);
   font-size: var(--text-body);
 }
 

@@ -4,6 +4,7 @@ import asking from "./asking.css?raw";
 import bots from "./bots/style.css?raw";
 import screen from "./screen.css?raw";
 import settings from "./settings/style.css?raw";
+import steps from "./steps/style.css?raw";
 import values from "./values.css?raw";
 
 /** Red, green and blue from 0 to 255, and how much of what is below it a colour hides. */
@@ -16,7 +17,9 @@ type Scheme = "light" | "dark";
 const pages = {
   settings: {
     sheet: settings,
-    on: ["var(--page)", "var(--group)", "var(--group) / var(--chosen)", "var(--dialog)"],
+    on: ["var(--page)", "var(--group)", "var(--group) / var(--chosen)", "var(--box)"],
+    // Where a sheet gives quiet text the other shade, which values.spec.ts lists.
+    over: ["var(--group) / var(--chosen)"],
     // What a field lies on, and what is in it: the edge is seen between the two.
     fields: [
       ["var(--page)", "var(--field)"],
@@ -29,9 +32,15 @@ const pages = {
     on: [
       "var(--paper)",
       "var(--frame)",
-      "var(--frame) / var(--chosen)",
       "var(--box)",
-      "var(--bubble)",
+      "var(--frame) / var(--chosen)",
+      "var(--paper) / var(--chosen)",
+      "var(--box) / var(--chosen)",
+    ],
+    over: [
+      "var(--frame) / var(--chosen)",
+      "var(--paper) / var(--chosen)",
+      "var(--box) / var(--chosen)",
     ],
     // What a Bot asks and the search of its notes, which are of one or the other.
     fields: [
@@ -39,18 +48,20 @@ const pages = {
       ["var(--paper)", "var(--paper)"],
     ],
   },
-  screen: { sheet: screen, on: ["var(--paper)"], fields: [] },
-  asking: { sheet: asking, on: ["var(--paper)"], fields: [] },
+  screen: { sheet: screen, on: ["var(--page)"], over: [] as string[], fields: [] },
+  steps: { sheet: steps, on: ["var(--page)"], over: [] as string[], fields: [] },
+  asking: { sheet: asking, on: ["var(--box)"], over: [] as string[], fields: [] },
 };
 const cases = Object.entries(pages).flatMap(([page, { sheet, ...rest }]) =>
   (["light", "dark"] as const).map((scheme) => ({ page, scheme, ...rest, names: names(sheet) })),
 );
 
-test.each(cases)("text can be read, $page $scheme", ({ scheme, on, names }) => {
-  const texts = ["var(--ink, CanvasText)", "var(--danger)"];
-  if (names.has("--quiet")) texts.push("var(--quiet)");
-
-  const pairs = on.flatMap((surface) => texts.map((text) => [text, surface]));
+test.each(cases)("text can be read, $page $scheme", ({ scheme, on, over, names }) => {
+  const pairs = on.flatMap((surface) => [
+    ["var(--ink)", surface],
+    ["var(--danger)", surface],
+    [over.includes(surface) ? "var(--quiet-over)" : "var(--quiet)", surface],
+  ]);
   expect(tooFaint(pairs, 4.5, names, scheme)).toEqual([]);
 });
 
@@ -59,7 +70,7 @@ test.each(cases.filter(({ page }) => page === "bots"))(
   ({ scheme, names }) => {
     const pairs = [
       ["var(--ink)", "var(--menu) / var(--chosen)"],
-      ["var(--menu-quiet)", "var(--menu) / var(--chosen)"],
+      ["var(--quiet-over)", "var(--menu) / var(--chosen)"],
       ["var(--danger)", "var(--menu) / var(--menu-danger)"],
     ];
     expect(tooFaint(pairs, 4.5, names, scheme)).toEqual([]);
@@ -72,7 +83,7 @@ test.each(cases)("the text of a button can be read, $page $scheme", ({ scheme, o
   const red = ["var(--danger-fill)", "var(--danger-fill-lit)", "var(--danger-fill-pressed)"];
 
   const pairs = [
-    ...grey.map((fill) => ["var(--ink, CanvasText)", `${on[0]} / ${fill}`]),
+    ...grey.map((fill) => ["var(--ink)", `${on[0]} / ${fill}`]),
     ...strong.map((fill) => ["var(--on-strong)", fill]),
     ...red.map((fill) => ["#fff", fill]),
     ["var(--on-strong)", "var(--asks)"],
@@ -91,15 +102,27 @@ test.each(cases)("the ring and the edges stand out, $page $scheme", (one) => {
   expect(tooFaint(pairs, 3, names, scheme)).toEqual([]);
 });
 
+test.each(["light", "dark"] as const)("the knob of a switch stands out, %s", (scheme) => {
+  const own = names(settings);
+  // In light the knob that is off is white on a faint grey, and its shadow tells it.
+  const pairs = [["var(--on-strong)", "var(--strong)"]];
+  if (scheme === "dark") pairs.push(["var(--knob-off)", "var(--group) / var(--switch-off)"]);
+  expect(tooFaint(pairs, 3, own, scheme)).toEqual([]);
+  // On and off are told by more than the side of the knob.
+  const [on, off] = ["var(--strong)", "var(--group) / var(--switch-off)"];
+  expect(tooFaint([[on, off]], 3, own, scheme)).toEqual([]);
+});
+
 /** Each pair of a colour and what it lies on that has less than the contrast asked for. */
 function tooFaint(pairs: string[][], least: number, names: Map<string, string>, scheme: Scheme) {
+  // Each surface hides it.
+  const white: Color = [255, 255, 255, 1];
   const lay = (layers: string, below: Color) =>
     layers.split(" / ").reduce((under, layer) => over(colorOf(layer, names, scheme), under), below);
-  const canvas = colorOf("Canvas", names, scheme);
 
   return pairs
     .map(([color, surface]) => {
-      const below = lay(surface, canvas);
+      const below = lay(surface, white);
       return { color, surface, ratio: contrast(lay(color, below), below) };
     })
     .filter(({ ratio }) => ratio < least)
@@ -124,8 +147,6 @@ function colorOf(text: string, names: Map<string, string>, scheme: Scheme): Colo
   const read = (part: string) => colorOf(part, names, scheme);
   const isDark = scheme === "dark";
   if (text === "transparent") return [0, 0, 0, 0];
-  if (text === "CanvasText") return isDark ? [255, 255, 255, 1] : [0, 0, 0, 1];
-  if (text === "Canvas") return isDark ? [30, 30, 30, 1] : [255, 255, 255, 1];
   if (/^#([\da-f]{3}|[\da-f]{6})$/i.test(text)) {
     const hex = text.length === 4 ? text.replace(/[\da-f]/gi, "$&$&") : text;
     const [r, g, b] = hex

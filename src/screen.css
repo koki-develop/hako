@@ -5,13 +5,7 @@
   color-scheme: light dark;
   font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 
-  --ink: light-dark(#17181a, #f4f4f5);
-  --paper: light-dark(#fff, #1e1e1e);
-  --quiet: light-dark(rgb(23 24 26 / 74%), rgb(244 244 245 / 76%));
-  --line: light-dark(rgb(23 24 26 / 34%), rgb(255 255 255 / 40%));
   --square: light-dark(#ff3b1f, #ff4a2e);
-  --rule: light-dark(rgb(23 24 26 / 20%), rgb(255 255 255 / 24%));
-  --off: light-dark(rgb(23 24 26 / 30%), rgb(255 255 255 / 36%));
 
   /* The corners of the H, of the square in it and of the keys. */
   --corner: 15.4px;
@@ -23,7 +17,7 @@ body {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: var(--paper);
+  background: var(--page);
   color: var(--ink);
   cursor: default;
   -webkit-user-select: none;
@@ -148,7 +142,7 @@ button:focus-visible {
   width: 384px;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: var(--radius-frame);
   list-style: none;
 }
@@ -169,7 +163,7 @@ button:focus-visible {
 }
 
 .permissions li + li {
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
 }
 
 .permissions svg {
@@ -220,7 +214,7 @@ button:focus-visible {
   }
 }
 
-/* A switch of macOS, half as large again. */
+/* A switch, half as large again. */
 .switch,
 .switch:hover,
 .switch:active {
@@ -229,11 +223,11 @@ button:focus-visible {
   height: 24px;
   padding: 2px;
   border-radius: var(--radius-pill);
-  background: var(--off);
+  background: var(--switch-off);
 }
 
 .switch[aria-checked="true"] {
-  background: AccentColor;
+  background: var(--strong);
 }
 
 .knob {
@@ -241,12 +235,13 @@ button:focus-visible {
   width: 31px;
   height: 20px;
   border-radius: var(--radius-pill);
-  background: #fff;
+  background: var(--knob-off);
   box-shadow: 0 0.5px 2px rgb(0 0 0 / 25%);
   transition: transform 0.15s;
 }
 
 .switch[aria-checked="true"] .knob {
+  background: var(--on-strong);
   transform: translateX(19px);
 }
 
@@ -363,10 +358,9 @@ button:focus-visible {
   :root {
     --quiet: var(--ink);
     --line: var(--ink);
-    --rule: var(--ink);
   }
 
   button {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 60%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 60%, transparent);
   }
 }
