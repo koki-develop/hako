@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 
-import { BotMark } from "../shared/marks/marks";
+import { BotMark } from "../shared/ui/BotMark";
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
 import { wholeOf } from "./asks";

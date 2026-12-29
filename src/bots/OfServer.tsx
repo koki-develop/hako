@@ -1,13 +1,13 @@
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 
 import { isComposing } from "../shared/keys/keys";
-import { AlertMark } from "../shared/marks/marks";
 import type { AskingProps } from "./Asking";
 import { NEW, serverOf, wholeOf } from "./asks";
 import type { Answer, Page, Question } from "./backend";
 import { begin, contentOf, type Filled, isReady, isYesNo } from "./filling";
 import { Form } from "./Form";
 import { besideOf, go, goThrough } from "./frames";
+import { AlertMark } from "./marks";
 import { useFrame } from "./useFrame";
 import { WorkerLink } from "./WorkerLink";
 

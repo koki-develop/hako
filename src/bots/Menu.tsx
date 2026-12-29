@@ -10,8 +10,8 @@ import {
 } from "react";
 
 import { selectionStep, sideStep } from "../shared/keys/keys";
-import { DoneMark } from "../shared/marks/marks";
 import { usePressElsewhere } from "../shared/page/usePressElsewhere";
+import { DoneMark } from "./marks";
 
 type MenuProps = {
   label: string;

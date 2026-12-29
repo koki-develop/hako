@@ -1,4 +1,4 @@
-import { PlusMark } from "../shared/marks/marks";
+import { PlusMark } from "./marks";
 import { Menu } from "./Menu";
 import { useMenuButton } from "./useMenuButton";
 

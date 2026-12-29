@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 
-import { BotMark } from "../shared/marks/marks";
+import { BotMark } from "../shared/ui/BotMark";
 import type { Row } from "./backend";
 import type { Lively } from "./lively";
 

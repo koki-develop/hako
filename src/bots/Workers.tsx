@@ -1,7 +1,7 @@
-import { AskMark, Chevron, RestMark, Spinner } from "../shared/marks/marks";
 import { named } from "./asks";
 import type { Row, WorkerRow } from "./backend";
 import { keepKeyboard } from "./keyboard";
+import { AskMark, Chevron, RestMark, Spinner } from "./marks";
 
 type FoldProps = { row: Row; onExpand: (expanded: boolean) => void };
 

@@ -398,7 +398,7 @@ mod tests {
 
     #[test]
     fn has_as_many_marks_as_the_page() {
-        let page = include_str!("../../../../src/shared/marks/botMarks.tsx");
+        let page = include_str!("../../../../src/shared/ui/botMarks.tsx");
         assert_eq!(page.matches("    name: \"").count(), MARKS);
     }
 

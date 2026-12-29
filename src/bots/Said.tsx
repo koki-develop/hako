@@ -1,7 +1,7 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
-import { FileMark, FolderMark } from "../shared/marks/marks";
 import { addressOf, type Image, type Part, showFile } from "./backend";
+import { FileMark, FolderMark } from "./marks";
 import {
   type Attached,
   type AttachedImage,
