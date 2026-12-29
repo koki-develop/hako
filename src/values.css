@@ -34,7 +34,7 @@
   /* The least width of a button that answers: 「削除」 alone would be too small to hit. */
   --answer-width: 80px;
 
-  /* The black of the H in the logo, and hardly a hue in any grey, so that the pictures of the Bots are
+  /* A black near that of the H in the logo, and hardly a hue in any grey, so that the pictures of the Bots are
      what has colour. Light and dark are chosen apart, by eye and by `contrast.spec.ts`. */
 
   /* Text, the strong button, a switch that is on, a ✓. */
@@ -59,7 +59,8 @@
   --box: light-dark(#fff, #282829);
   /* What opens over all else. */
   --menu: light-dark(#fff, #38393b);
-  /* A window that is no conversation: the settings, the first start. */
+  /* A window that is no conversation, as the settings or the first start: no white box to write in
+     lies on it in light, so it is white itself. */
   --page: light-dark(var(--box), var(--frame));
 
   /* The name of what deletes or forces, the line that says what failed or may deceive, and what a
@@ -91,7 +92,7 @@
   /* A switch that is off, and its knob. On, it has the colours of the strong button. In dark the knob
      that is off is grey: white, it would be as light as a switch that is on. */
   --switch-off: color-mix(in srgb, var(--ink) 18%, transparent);
-  --knob-off: light-dark(#fff, var(--quiet));
+  --knob-off: light-dark(#fff, #9d9ea0);
   /* The edge of what is filled in or chosen from: a field, a menu of values, a hotkey. It alone says
      where to press, so it is 3:1 on every surface it is on. A line that only parts things is fainter. */
   --field-edge: color-mix(in srgb, var(--ink) 57%, transparent);

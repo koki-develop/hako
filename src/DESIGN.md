@@ -24,8 +24,8 @@ The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`)
 
 ## Colour and depth
 
-- Every window is near white in light and near black in dark. Look at both.
-- Blue is the user's turn alone: not seen yet, waits for an answer, has the keyboard. All else is black, white or grey.
+- Every window is near white in light and near black in dark, in all its parts. Look at both.
+- Blue is the user's turn alone: not seen yet, waits for an answer, has the keyboard. What is on or chosen, a link and a ✓ are black, white or grey.
 - Text reads at 4.5:1, quiet text (`--quiet`) too, on glass over any desktop and on a selected row. Only what cannot be used now may be fainter: a button that cannot be pressed yet, a feature that lacks a permission or is off.
 - The font is that of macOS, and for code `--mono`. Text to read or choose from is `--text-body`; a button, a menu, a setting, code, a short note `--text-control`. The name of a page, what a whole window asks, and the parts of a long answer are `--text-title`; what is asked over a page or in it is `--text-body`.
 - Bold is 700: a heading, a name with rows of its own below it, the button that ends a group, what Return does. Options and settings are not. What is lost or allowed is never quiet.

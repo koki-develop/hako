@@ -29,7 +29,9 @@ test("only values.css says what its names stand for", () => {
     .filter(({ property }) => named.has(property))
     .map(({ file, property, value }) => `${file} ${property}: ${value}`);
 
-  expect([...new Set(others)].sort()).toEqual([
+  expect(others.sort()).toEqual([
+    // On what is chosen.
+    "./bots/style.css --quiet: var(--quiet-over)",
     // On glass, where a share of black or white reads over any desktop and a shade does not.
     "./launcher/style.css --line: color-mix(in srgb, CanvasText 12%, transparent)",
     "./launcher/style.css --line: color-mix(in srgb, CanvasText 55%, transparent)",
@@ -40,6 +42,7 @@ test("only values.css says what its names stand for", () => {
     "./settings/style.css --quiet-over: var(--ink)",
     "./settings/style.css --quiet: var(--ink)",
     // Over the material of the sidebar, and on a chosen row.
+    "./settings/style.css --quiet: var(--quiet-over)",
     "./settings/style.css --quiet: var(--quiet-over)",
   ]);
 });
@@ -98,7 +101,7 @@ test("a shadow that blurs is one that values.css names", () => {
 // So that the next test can read every colour there is.
 test("a colour is written as hex or rgb()", () => {
   const strays = all.filter(({ value }) =>
-    /\b(rgba|hsla?|hwb|lab|lch|oklab|oklch|color)\(|(?<![\w-])((dark|indian|orange)?red|crimson|firebrick|maroon|tomato|salmon)(?![\w-])/.test(
+    /\b(rgba|hsla?|hwb|lab|lch|oklab|oklch|color)\(|(?<![\w-])[a-z]*(white|black|gr[ae]y|silver|red|blue|green|yellow|orange|gold|pink|purple|violet|brown|cyan|aqua|teal|navy|salmon|coral|crimson|firebrick|maroon|tomato|magenta|fuchsia|indigo|olive|lime)(?![\w-])/.test(
       value,
     ),
   );
@@ -111,7 +114,12 @@ test("a colour is written as hex or rgb()", () => {
 test("a colour is one that values.css names", () => {
   const strays = all.flatMap(({ file, property, value }) =>
     [...value.matchAll(/#[\da-f]{3,8}\b|rgb\([^)]*\)/gi)]
-      .filter(() => !/shadow|filter|mask/.test(property))
+      // A mask has no colour, and a shadow is black. How far it blurs is for the test above.
+      .filter(
+        ([color]) =>
+          property !== "mask-image" &&
+          (!/shadow|filter/.test(property) || !/^rgb\((0 0 0|255 255 255) /.test(color)),
+      )
       .map(([color]) => `${file} ${property}: ${color}`),
   );
 
@@ -169,12 +177,11 @@ test("a colour is one that values.css names", () => {
 // The colours of macOS are other ones: its black is no ink, and its blue is none of Hako's.
 test("a page takes no colour of macOS, but for the shares on glass", () => {
   const strays = all
-    .filter(({ value }) => /AccentColor|-apple-system-\S+-(background|color)|\bCanvas/.test(value))
+    .filter(({ value }) => /AccentColor|-apple-system-|\bCanvas/.test(value))
     .filter(
       ({ file, value }) =>
         !/^\.\/(launcher|switcher)\//.test(file) ||
-        /AccentColor|-apple-|\bCanvas\b/.test(value) ||
-        value === "CanvasText",
+        /AccentColor|-apple-|\bCanvas/.test(value.replace(/color-mix\(in srgb, CanvasText /g, "")),
     )
     .map(({ file, property, value }) => `${file} ${property}: ${value}`);
 
@@ -231,13 +238,20 @@ test("each name of values.css is used, and there is no other of its kind", () =>
 
 // A name with a slip in it leaves the part without its colour, and nothing says so.
 test("each name a sheet uses is there", () => {
-  const text = [values, radius, ...Object.values(sheets), ...Object.values(scripts)].join("\n");
-  const there = new Set([...text.matchAll(/(--[\w-]+)"?\]?:/g)].map(([, name]) => name));
-  const used = all.flatMap(({ file, value }) =>
-    [...value.matchAll(/var\((--[\w-]+)\)/g)].map(([, name]) => `${file} ${name}`),
-  );
+  // A page has the sheets of its folder and those they share, which are in none.
+  const folder = (file: string) => file.split("/").slice(1, -1)[0];
+  const strays = all.flatMap(({ file, value }) => {
+    const near = Object.entries({ ...sheets, ...scripts })
+      .filter(([other]) => [undefined, folder(file)].includes(folder(other)))
+      .map(([, text]) => text);
+    const text = [values, radius, ...near].join("\n");
+    const there = new Set([...text.matchAll(/(--[\w-]+)"?\]?:/g)].map(([, name]) => name));
+    return [...value.matchAll(/var\((--[\w-]+)\)/g)]
+      .filter(([, name]) => !there.has(name))
+      .map(([, name]) => `${file} ${name}`);
+  });
 
-  expect([...new Set(used)].filter((use) => !there.has(use.split(" ")[1]))).toEqual([]);
+  expect([...new Set(strays)]).toEqual([]);
 });
 
 /** Whether a layer has a third length, its blur, other than 0. */

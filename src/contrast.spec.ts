@@ -18,7 +18,7 @@ const pages = {
   settings: {
     sheet: settings,
     on: ["var(--page)", "var(--group)", "var(--group) / var(--chosen)", "var(--box)"],
-    // Its own name for quiet text (`.app[data-selected]`).
+    // Where a sheet gives quiet text the other shade, which values.spec.ts lists.
     over: ["var(--group) / var(--chosen)"],
     // What a field lies on, and what is in it: the edge is seen between the two.
     fields: [
@@ -29,8 +29,19 @@ const pages = {
   },
   bots: {
     sheet: bots,
-    on: ["var(--paper)", "var(--frame)", "var(--frame) / var(--chosen)", "var(--box)"],
-    over: [] as string[],
+    on: [
+      "var(--paper)",
+      "var(--frame)",
+      "var(--box)",
+      "var(--frame) / var(--chosen)",
+      "var(--paper) / var(--chosen)",
+      "var(--box) / var(--chosen)",
+    ],
+    over: [
+      "var(--frame) / var(--chosen)",
+      "var(--paper) / var(--chosen)",
+      "var(--box) / var(--chosen)",
+    ],
     // What a Bot asks and the search of its notes, which are of one or the other.
     fields: [
       ["var(--box)", "var(--box)"],

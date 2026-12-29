@@ -145,6 +145,7 @@ pre {
 ) {
   --over: var(--chosen);
   --down: var(--fill-lit);
+  --quiet: var(--quiet-over);
   background: var(--chosen);
   box-shadow: var(--chosen-edge);
 }
