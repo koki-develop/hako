@@ -46,39 +46,41 @@ fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
 }
 
 /// `code` in one line, without its comments and the modules of tests at its top level.
+/// A file of tests alone keeps to the rules.
 fn without_tests(code: &str) -> String {
     let mut kept = String::new();
-    let mut lines = code.lines().peekable();
+    let mut lines = code.lines();
+    let mut is_for_tests = false;
     let mut is_in_a_module = false;
     while let Some(line) = lines.next() {
-        let next_is_a_module = lines
-            .peek()
-            .is_some_and(|next| next.starts_with("mod ") || next.starts_with("pub mod "));
-        if line == "#[cfg(test)]" && next_is_a_module {
-            if lines.next().is_some_and(|module| module.ends_with('{')) {
-                lines.by_ref().find(|line| *line == "}");
+        let is_a_module = !line.starts_with([' ', '/']) && line.contains("mod ");
+        if line.starts_with("#[cfg(test)") || line.starts_with("#[cfg(all(test,") {
+            is_for_tests = true;
+        } else if !line.starts_with("#[") {
+            if is_for_tests && is_a_module {
+                if line.ends_with('{') {
+                    lines.by_ref().find(|line| *line == "}");
+                }
+                is_for_tests = false;
+                continue;
             }
-            continue;
+            is_for_tests = false;
         }
         if line == "}" {
             is_in_a_module = false;
-        } else if !line.starts_with(' ') && line.contains("mod ") && line.ends_with('{') {
+        } else if is_a_module && line.ends_with('{') {
             is_in_a_module = true;
         }
-        let mut line = line
-            .split("//")
-            .next()
-            .unwrap_or_default()
-            .trim()
-            .to_owned();
+        let line = line.split("//").next().unwrap_or_default().trim();
         if is_in_a_module {
             // One `super` up from there is the module of the file.
-            line = line
-                .replace("super::super::", "above::")
-                .replace("super::", "self::");
-            line = line.replace("above::", "super::");
+            let line = line.replace("super::", "\u{0}super::");
+            let line = line.replace("super::\u{0}", "super::");
+            let line = line.replace("\u{0}super::super::", "super::");
+            kept += &line.replace("\u{0}super::", "self::");
+        } else {
+            kept += line;
         }
-        kept += &line;
         kept.push(' ');
     }
     kept
@@ -158,7 +160,10 @@ fn wrong(code: &str, of: &[&str]) -> Vec<String> {
             let mut names = path
                 .split(|c: char| !c.is_alphanumeric() && c != '_')
                 .filter(|name| !name.is_empty());
-            let (layer, module) = (names.next()?, names.next().unwrap_or("all of it"));
+            let Some(layer) = names.next() else {
+                return Some("all of it".to_owned());
+            };
+            let module = names.next().unwrap_or("all of it");
             let is_right = match place(layer) {
                 None => OF_THE_ROOT.contains(&layer),
                 to if to == from => layer != "features" || of.get(1) == Some(&module),
@@ -255,6 +260,17 @@ fn finds_what_a_module_must_not_use() {
         (
             "mod mac {\n    use super::super::running;\n}",
             &["features", "apps", "platform"],
+            &[],
+        ),
+        (
+            "mod mac {\n    use super::super::super::switcher;\n}",
+            &["features", "apps", "platform"],
+            &["features::switcher"],
+        ),
+        ("use crate::*;", &launcher, &["all of it"]),
+        (
+            "#[cfg(all(test, target_os = \"macos\"))]\n#[expect(dead_code)]\nmod tests {\n    use crate::app::menu;\n}",
+            &launcher,
             &[],
         ),
         (

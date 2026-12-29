@@ -1,10 +1,11 @@
 # The Rust code
 
-`src/lib.rs` wires the modules into the app: a new source of launcher items, command, plugin or window event is registered there. Every other module is in one of four folders and uses only what is below it: read `ARCHITECTURE.md` at the root before you add one or have one use another.
+`src/lib.rs` wires the modules into the app: a new source of launcher items, command, plugin or window event is registered there. Which folder a module goes in, and what it may use: `ARCHITECTURE.md`.
 
 ## Rules
 
 - **What only macOS can do** goes in a `platform.rs` (or `panel/material.rs`), behind `#[cfg(target_os = "macos")]`, or in a folder `platform/` beside it, with a stand-in for Linux, so that the code compiles and its tests run there. Crates for Apple alone go under `[target.'cfg(target_os = "macos")'.dependencies]`. `unsafe` stays there, in `system.rs`, in `runner/` and in tests, and each use says why it is sound.
+- **What can be decided without a window** goes in a module of its own without Tauri types, with unit tests.
 - **A class or method macOS may not have** is looked up before it is used, or Hako stops there. `once_drawn` in `windows/platform.rs` does so.
 - **The launcher, the history over it (`clipboard/over.rs`), the switcher and the notice of a copy** (`toast.rs`) are panels (`panel.rs`). Tauri's window for one never shows, so its position, size, visibility and focus say nothing.
 - **A window besides these and the steps to a permission** (`permissions/steps.rs`) is declared in `tauri.conf.json` with `create`, `visible` and `focus` false, or Tauri makes it at the start, and opened through `windows::open`, or `reopen` after a restart, which has Hako in the Dock first and shows the window once its page has drawn. What its page may ask of Tauri is in `capabilities/`, a file for each window. It does not limit Hako's own commands: any page can call them.

@@ -48,7 +48,7 @@ expect() {
 }
 
 expect documents "a change to each document" \
-  'echo more | tee -a README.md AGENTS.md CLAUDE.md checks/AGENTS.md checks/CLAUDE.md src/DESIGN.md src/DESIGN-REASONS.md .github/pull_request_template.md'
+  'echo more | tee -a README.md ARCHITECTURE.md AGENTS.md CLAUDE.md checks/AGENTS.md checks/CLAUDE.md src/DESIGN.md src/DESIGN-REASONS.md .github/pull_request_template.md'
 expect documents "a new AGENTS.md in a new folder" 'mkdir new && echo new >new/AGENTS.md'
 expect documents "a change to the web page" 'mkdir -p site/img && echo new | tee site/index.html site/img/new.svg'
 expect more "a change to the web page and to code" 'mkdir site && echo new | tee -a site/index.html src/main.ts'
