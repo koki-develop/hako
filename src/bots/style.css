@@ -476,8 +476,7 @@ main::before {
   pointer-events: none;
 }
 
-/* Over what scrolls, and in the room that a conversation has above it, so that all is where it
-   is with the Bot. */
+/* Over what scrolls. */
 .worker-of {
   position: absolute;
   z-index: 2;
@@ -505,10 +504,14 @@ main::before {
   content: "";
 }
 
-/* What the keys go to shows below what is above it. */
+/* The first line, and what the keys go to, show below what is above them. */
 .worker-of + .conversation {
   --above: 6px;
   scroll-padding-top: 58px;
+}
+
+.worker-of + .conversation > .column {
+  padding-top: 58px;
 }
 
 .worker-of button {
@@ -615,17 +618,6 @@ main::before {
 
 .column > :is(.said, .said-with-images) + :is(.said, .said-with-images) {
   margin-top: -10px;
-}
-
-.told {
-  display: flex;
-  gap: 11px;
-  max-width: 484px;
-  padding-left: 13px;
-}
-
-.told .bot-mark {
-  margin-top: 1px;
 }
 
 .images {
@@ -1172,13 +1164,13 @@ th {
   width: 12px;
 }
 
-.line svg {
+.line .mark svg {
   width: 12px;
   height: 12px;
   transform: rotate(-90deg);
 }
 
-.line[aria-expanded="true"] svg {
+.line[aria-expanded="true"] .mark svg {
   transform: none;
 }
 
@@ -1187,7 +1179,7 @@ button.line {
   --over: none;
 }
 
-.finished .line svg {
+.finished .line .mark svg {
   transform: none;
 }
 
@@ -1250,6 +1242,30 @@ code[data-goes-on]::after {
 
 .of-worker.failed .answer {
   white-space: pre-wrap;
+}
+
+/* It starts something new, as what the user says does. */
+.of-message:not(:first-child) {
+  margin-top: 24px;
+}
+
+.of-message .bot-mark {
+  width: 20px;
+  height: 20px;
+  margin-right: -4px;
+}
+
+.of-message .did {
+  gap: 0;
+}
+
+/* The name, with the space after it. */
+.of-message .did > span:first-child {
+  flex: 0 1 auto;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: pre;
 }
 
 .of-bot .did {

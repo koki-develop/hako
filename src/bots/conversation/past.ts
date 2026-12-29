@@ -1,7 +1,7 @@
 // What a Bot did between two things that were said, which is one line until it is opened.
 // Nothing here draws or asks anything.
 
-import { decided } from "../asking/asks";
+import { decided, named as withSpace } from "../asking/asks";
 import type { End, Hunk, Item, OfBot, Output, Tool, What } from "../backend";
 import { type Code, fileName, firstLine, siteOf, time } from "./work";
 
@@ -49,6 +49,11 @@ export function ofBot({ name, before, created }: OfBot): Words {
   if (created) return words("Bot「", name, "」を作成しました");
   if (before === null) return words("Bot「", name, "」を更新しました");
   return words("Bot「", before, "」の名前を「", name, "」に変更しました");
+}
+
+// That a Bot sent a message.
+export function ofMessage(name: string): Words {
+  return [{ text: withSpace(name) }, { text: "からメッセージが届きました" }];
 }
 
 type Verb = { and: string; done: string };

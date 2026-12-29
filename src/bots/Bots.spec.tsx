@@ -2948,6 +2948,37 @@ test("stays open or closed as the last worker of a Bot goes", async () => {
   expect(fold().ariaExpanded).toBe("false");
 });
 
+test("what a Bot tells its worker is a line, which opens all of it", async () => {
+  const told = (id: string, text: string): Item => ({ id, at: null, what: { type: "told", text } });
+  kept["a/w1"] = [
+    told("1", "**直して**ください\nテストも"),
+    answer("2", "直しました"),
+    told("3", "PR も"),
+  ];
+  await start();
+  await has([LOGIN]);
+  await openWorker(LOGIN.title);
+  // Only what the user said is in a bubble.
+  expect(document.querySelector(".said")).toBeNull();
+  const lines = () => [...document.querySelectorAll(".of-message .line")];
+  const words = () => lines().map((line) => line.textContent);
+  expect(words()).toEqual(Array(2).fill("Hako からメッセージが届きました"));
+  expect(lines()[0].querySelector(".bot-mark")).toBeTruthy();
+  expect(screen.queryByText("直して")).toBeNull();
+
+  fireEvent.click(lines()[0]);
+  const [first, second] = lines().map((line) => line.parentElement!);
+  expect(first.querySelector(".answer")!.innerHTML).toContain("<strong>直して</strong>");
+  expect(first.querySelector("br")).toBeTruthy();
+  expect(second.textContent).not.toContain("PR も");
+  expect(lines().map((line) => line.ariaExpanded)).toEqual(["true", "false"]);
+  fireEvent.click(lines()[0]);
+  expect(first.querySelector(".answer")).toBeNull();
+
+  await has([LOGIN], { name: "レビュー係" });
+  expect(words()).toEqual(Array(2).fill("レビュー係からメッセージが届きました"));
+});
+
 test("the conversation with a worker is as the one with a Bot", async () => {
   kept["a/w1"] = [
     { id: "1", at: null, what: { type: "told", text: "直してください" } },
@@ -2958,9 +2989,6 @@ test("the conversation with a worker is as the one with a Bot", async () => {
   await openWorker(LOGIN.title);
   expect(callsOf("open_bot").pop()).toEqual({ id: "a/w1" });
   expect(current()).toBe(LOGIN.title);
-  const told = screen.getByRole("group", { name: "Hako" });
-  expect(told.textContent).toBe("直してください");
-  expect(told.querySelector(".bot-mark")).toBeTruthy();
   expect(screen.getByRole("group", { name: "ワーカー" }).textContent).toBe("直しました");
 
   fireEvent.click(screen.getByRole("button", { name: "停止" }));
