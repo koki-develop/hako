@@ -218,7 +218,7 @@ fn says_why_it_did_nothing_with_a_bot() {
 
     assert_eq!(hako.talks.free_mark().unwrap(), 2);
     // While it is deleted, it is in no list, and another one can have its mark.
-    let going = deleting::Going::default();
+    let going = super::super::deleting::Going::default();
     hako.talks.lock().deleting.insert(id.clone(), going);
     assert!(nothing(update(&id, Some("c"), None)).is_err());
     assert_eq!(hako.list(&hear).as_array().unwrap().len(), 1);
