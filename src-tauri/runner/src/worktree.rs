@@ -24,8 +24,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::keep::KEEPS_ALL;
-use crate::process;
+use crate::{process, settings};
 
 /// What Hako Bots is started with to do this. The folder for the worktrees comes
 /// after it.
@@ -49,10 +48,8 @@ struct Input {
 /// The settings of the Claude Code of a worker, which have it run this. `program` is Hako
 /// Bots.
 pub fn settings(program: &Path, worktrees: &Path) -> Value {
-    let (keeps_all, days) = KEEPS_ALL;
-    json!({keeps_all: days, "hooks": {"WorktreeCreate": [{"hooks": [{
-        "type": "command", "command": program, "args": [ARGUMENT, worktrees],
-    }]}]}})
+    let make = json!({"type": "command", "command": program, "args": [ARGUMENT, worktrees]});
+    settings::with("hooks", json!({"WorktreeCreate": [{"hooks": [make]}]}))
 }
 
 /// Reads what Claude Code asks for, and says where the worktree is, or why there

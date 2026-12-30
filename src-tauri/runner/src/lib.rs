@@ -28,6 +28,7 @@ mod permissions;
 mod process;
 pub mod reports;
 mod runs;
+pub mod settings;
 mod workers;
 pub mod worktree;
 

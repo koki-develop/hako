@@ -603,7 +603,12 @@ fn has_a_worker_do_something_and_hears_of_it() {
     assert!(apart.join("made").exists() && !host.folder().join("a/made").exists());
     assert!(has(&of_bot, "AskUserQuestion") && has(&of_bot, "mcp__hako__stop_worker"));
     let (_, of_worker) = asked_with(&asked, "]\nrun touch made");
-    for tool in ["AskUserQuestion", "ScheduleWakeup", "CronCreate"] {
+    for tool in [
+        "AskUserQuestion",
+        "ScheduleWakeup",
+        "CronCreate",
+        "ListAgents",
+    ] {
         assert!(!has(&of_worker, tool), "{tool}");
     }
 
