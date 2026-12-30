@@ -2,7 +2,7 @@ import { type Ref, useId, useImperativeHandle, useLayoutEffect, useRef } from "r
 
 import { HotkeyText } from "../shared/keys/HotkeyText";
 import { useChoosing } from "../shared/keys/useChoosing";
-import { fold, scrollTo } from "../shared/motion/motion";
+import { fold } from "../shared/motion/motion";
 import { useComing } from "../shared/motion/useComing";
 import type { Hotkeys, How } from "../shared/page/backend";
 import { RowButton } from "../shared/ui/buttons";
@@ -44,9 +44,7 @@ export function AppHotkeyRow({ app, id, selected, onEnded, ref }: AppHotkeyRowPr
 
   // The row is taller then, and may not be seen to the end.
   useLayoutEffect(() => {
-    if (!inUse) return;
-    const line = row.current!;
-    scrollTo(line.closest(".page-content")!, () => line.scrollIntoView({ block: "nearest" }));
+    if (inUse) row.current?.scrollIntoView({ block: "nearest" });
   }, [inUse]);
 
   return (

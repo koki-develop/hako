@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 
-import { fold } from "../../shared/motion/motion";
+import { slide } from "../../shared/motion/slide";
 import { useComing } from "../../shared/motion/useComing";
 import type { Output } from "../backend";
 import { Line, useInSight } from "./Line";
@@ -39,12 +39,12 @@ export function Steps({ steps, opened, onOpened, onOpen }: StepsProps) {
     wasAlone.current = isAlone;
   });
   const opens = useCallback((el: HTMLElement, isNew: boolean) => {
-    const leave = fold(el, isNew);
+    const leave = slide(el, isNew);
     return () => {
       if (!wasAlone.current) leave();
     };
   }, []);
-  const folds = useComing(opens);
+  const slides = useComing(opens);
   return (
     <div className="steps" ref={place}>
       {!isAlone && (
@@ -59,7 +59,7 @@ export function Steps({ steps, opened, onOpened, onOpen }: StepsProps) {
       {(isAlone || isListed) && (
         // Safari takes a list without marks for none.
         // oxlint-disable-next-line jsx-a11y/no-redundant-roles
-        <ul ref={folds} role="list" key="list">
+        <ul ref={slides} role="list" key="list">
           {steps.map((step) => (
             <OneStep
               key={step.id}
@@ -99,7 +99,7 @@ function OneStep({ step, all, output, onOpen, onClose }: OneStepProps) {
     if (isOpen && code) setIsWhole(code.scrollWidth <= code.clientWidth);
   }, [isOpen]);
   useInSight(item, isOpen, !isWhole);
-  const folds = useComing(fold);
+  const slides = useComing(slide);
 
   const command = tool.type === "run" ? tool.command.trim() : null;
   const isSaid = output !== null && isWhole && !command?.includes("\n");
@@ -112,7 +112,7 @@ function OneStep({ step, all, output, onOpen, onClose }: OneStepProps) {
       >
         <Sums steps={[step]} />
       </Line>
-      {isOpen && <StepOutput ref={folds} command={isSaid ? null : command} output={output} />}
+      {isOpen && <StepOutput ref={slides} command={isSaid ? null : command} output={output} />}
     </li>
   );
 }

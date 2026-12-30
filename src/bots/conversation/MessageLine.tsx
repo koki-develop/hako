@@ -1,6 +1,6 @@
 import { type ReactNode, useRef, useState } from "react";
 
-import { fold } from "../../shared/motion/motion";
+import { slide } from "../../shared/motion/slide";
 import { useComing } from "../../shared/motion/useComing";
 import { Spinner } from "../../shared/ui/Spinner";
 import type { Awaited, Passed } from "../backend";
@@ -31,7 +31,7 @@ export function MessageLine(props: MessageLineProps) {
   const { kind, picture, words, text, onToggle, beside, children } = props;
   const place = useRef<HTMLDivElement>(null);
   useInSight(place, text !== null);
-  const folds = useComing(fold);
+  const slides = useComing(slide);
   return (
     <div className={`steps ${kind}`} ref={place}>
       <div className="head">
@@ -41,7 +41,7 @@ export function MessageLine(props: MessageLineProps) {
         {beside}
       </div>
       {text !== null && (
-        <div ref={folds} className="answer plan">
+        <div ref={slides} className="answer plan">
           <Markdown text={text} lines />
         </div>
       )}

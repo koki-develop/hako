@@ -1,4 +1,4 @@
-import { fold } from "../../shared/motion/motion";
+import { slide } from "../../shared/motion/slide";
 import { useComing } from "../../shared/motion/useComing";
 import { Line } from "./Line";
 import { Markdown } from "./Markdown";
@@ -16,7 +16,7 @@ type CompactedProps = {
 // From here on, Claude knows a summary of what is above, which the line opens.
 export function Compacted({ bot, id, took, onOpened }: CompactedProps) {
   const [summary, toggle] = useText(bot, id, onOpened);
-  const folds = useComing(fold);
+  const slides = useComing(slide);
   const long = took === null ? null : duration(took);
   return (
     <div className="steps compacted">
@@ -29,7 +29,7 @@ export function Compacted({ bot, id, took, onOpened }: CompactedProps) {
         {long && <time>{long}</time>}
       </Line>
       {summary !== null && (
-        <div ref={folds} className="answer plan">
+        <div ref={slides} className="answer plan">
           <Markdown text={summary} />
         </div>
       )}

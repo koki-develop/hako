@@ -164,6 +164,11 @@ aside {
   list-style: none;
 }
 
+/* The rows below what goes still come up from where they were, and are not cut off there. */
+.bots:has([data-gone]) {
+  height: 100%;
+}
+
 /* Makes another one. */
 .new,
 .close {
@@ -547,6 +552,11 @@ main::before {
   margin-left: calc(50cqw - var(--width) / 2);
   padding: 44px 0 var(--covered);
   position: relative;
+}
+
+/* What goes out of sight does not make it longer, or it would be scrolled for that. */
+.column:has([data-gone]) {
+  overflow-y: clip;
 }
 
 .column > * {

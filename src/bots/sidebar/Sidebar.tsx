@@ -1,7 +1,7 @@
 import { type MouseEvent, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isComposing } from "../../shared/keys/keys";
-import { fold } from "../../shared/motion/motion";
+import { slide } from "../../shared/motion/slide";
 import { useComing } from "../../shared/motion/useComing";
 import { BotMark } from "../../shared/ui/BotMark";
 import { RowButton } from "../../shared/ui/buttons";
@@ -44,8 +44,7 @@ export function Sidebar(props: SidebarProps) {
   const [renamed, setRenamed] = useState<string | null>(null);
   const [asked, setAsked] = useState<string | null>(null);
   // They come all at once as the window opens, and one by one from then on.
-  const comes = useComing(fold, rows.length > 0);
-  const folds = useComing(fold, rows.length > 0);
+  const slides = useComing(slide, rows.length > 0);
   const deleted = rows.find(({ id }) => id === asked);
 
   const onMenu = (event: MouseEvent, id: string) =>
@@ -60,9 +59,9 @@ export function Sidebar(props: SidebarProps) {
   return (
     <aside data-tauri-drag-region>
       <MakeMenu onMake={onMake} onLeave={onLeave} />
-      <ul className="bots" aria-label="Bot">
+      <ul className="bots" data-scrolled="" aria-label="Bot">
         {rows.map((row) => (
-          <li key={row.id} ref={comes}>
+          <li key={row.id} ref={slides}>
             {row.id === renamed ? (
               <div className="bot" data-current={isIn(row, open)}>
                 <LivelyMark row={row} lively={lively} />
@@ -99,7 +98,7 @@ export function Sidebar(props: SidebarProps) {
             )}
             {row.expanded && (
               <Workers
-                ref={folds}
+                ref={slides}
                 name={row.name}
                 workers={row.workers}
                 open={open}

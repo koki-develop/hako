@@ -1,6 +1,6 @@
 import { type RefCallback, useRef, useState } from "react";
 
-import { fold } from "../../shared/motion/motion";
+import { slide } from "../../shared/motion/slide";
 import { useComing } from "../../shared/motion/useComing";
 import { decided, type More } from "../asking/asks";
 import type { What } from "../backend";
@@ -21,7 +21,7 @@ export function Decided({ what, chosen, onOpened }: DecidedProps) {
   const [isOpen, setIsOpen] = useState(false);
   const place = useRef<HTMLDivElement>(null);
   useInSight(place, isOpen);
-  const folds = useComing(fold);
+  const slides = useComing(slide);
   const it = decided(what);
   if (it === null) return null;
   const toggle = () => {
@@ -31,7 +31,7 @@ export function Decided({ what, chosen, onOpened }: DecidedProps) {
   return (
     <div className="steps" ref={place}>
       <Line words={it.words} isOpen={isOpen} onToggle={it.more ? toggle : undefined} />
-      {isOpen && it.more && <Said ref={folds} more={it.more} chosen={chosen} />}
+      {isOpen && it.more && <Said ref={slides} more={it.more} chosen={chosen} />}
     </div>
   );
 }

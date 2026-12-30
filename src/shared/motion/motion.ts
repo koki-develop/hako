@@ -17,13 +17,13 @@ export type Comes = (el: HTMLElement, isNew: boolean) => Leave;
 const FAR = 8;
 // How far a shadow or a ring goes out of what has it, to the sides. Those above and below are cut.
 const AROUND = 40;
-// How many letters in something take too long to lay out once more, only to see it go.
+// How many letters in something take too long to lay out or to draw again and again.
 const LONG = 10_000;
 
 // What goes out of sight, and how to end that.
 const going = new Map<HTMLElement, () => void>();
-// What comes in sight, or changes its height.
-const coming = new Map<HTMLElement, { runs: Animation[]; to: number | undefined }>();
+// What comes in sight or to its place, and how high it gets when that is not how high it is.
+const coming = new Map<Animation, { el: HTMLElement; to: number | undefined }>();
 // While nothing that closes is to be seen, as while a window hides.
 let isAtOnce = false;
 // Who waits for all of it to be over.
@@ -44,8 +44,8 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // Out of sight nothing gets to its end, and would move once the page is seen again.
-function isStill(): boolean {
-  return document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches;
+export function isStill(): boolean {
+  return isAtOnce || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 function timing(name: "--comes" | "--goes"): KeyframeAnimationOptions {
@@ -61,7 +61,7 @@ function timing(name: "--comes" | "--goes"): KeyframeAnimationOptions {
 /** Ends at once all that goes, and what changes its height. */
 export function settle() {
   for (const end of going.values()) end();
-  for (const { runs } of coming.values()) for (const run of runs) run.finish();
+  for (const run of coming.keys()) run.finish();
 }
 
 /** Does something that takes parts out of the page, and none of them is seen going. */
@@ -93,7 +93,7 @@ export function whenStill(): Promise<void> {
 /** Where an element ends in the window, or will once it does not move, whichever is further down. */
 export function bottomOf(el: HTMLElement): number {
   const { bottom } = el.getBoundingClientRect();
-  const to = coming.get(el)?.to;
+  const to = [...coming.values()].find((one) => one.el === el)?.to;
   if (to === undefined) return bottom;
   const top = el.offsetParent!.getBoundingClientRect().top + el.offsetTop;
   return Math.max(bottom, top + to);
@@ -106,23 +106,37 @@ function over() {
   for (const tell of told) tell();
 }
 
-function come(
+type Coming = {
+  // How high it gets.
+  to?: number;
+  // Together with what moves it already.
+  isAlong?: boolean;
+  // As fast as what makes room for it goes.
+  goes?: boolean;
+};
+
+export function come(
   el: HTMLElement,
   frames: PropertyIndexedKeyframes,
-  { to, along = [] }: { to?: number; along?: Animation[] } = {},
-) {
-  const run = el.animate(frames, timing("--comes"));
-  coming.set(el, { runs: [run, ...along], to });
+  { to, isAlong = false, goes = false }: Coming = {},
+): Animation {
+  const composite = isAlong ? "add" : "replace";
+  const run = el.animate(frames, { ...timing(goes ? "--goes" : "--comes"), composite });
+  coming.set(run, { el, to });
   const end = () => {
-    if (coming.get(el)?.runs[0] !== run) return;
-    coming.delete(el);
-    over();
+    if (coming.delete(run)) over();
   };
   run.finished.then(end, end);
+  return run;
+}
+
+/** Whether something comes to its place. */
+export function isComing(el: HTMLElement): boolean {
+  return [...coming.values()].some((one) => one.el === el);
 }
 
 /** How much of it is in sight, from 0 to 1. */
-function seen(el: HTMLElement): number {
+export function seen(el: HTMLElement): number {
   return Number.parseFloat(getComputedStyle(el).opacity);
 }
 
@@ -143,13 +157,13 @@ type Going = {
  * It is the element itself, as a copy would load its pictures again, or its frame alone where a long
  * text is in it.
  */
-function go(out: HTMLElement, { into, place, isReplaced, frames, ...was }: Going) {
-  if (isAtOnce || isStill()) return;
+export function go(out: HTMLElement, { into, place, isReplaced, frames, ...was }: Going) {
+  if (isStill()) return;
   const parent = into ?? out.parentElement!;
   const after: ChildNode[] = [];
   for (let next = into ? null : out.nextSibling; next; next = next.nextSibling) after.push(next);
   const from = was.from ?? seen(out);
-  const el = out.textContent.length > LONG ? frameOf(out) : out;
+  const el = isLong(out) ? frameOf(out) : out;
   const scrolled = scrollsOf(out);
   queueMicrotask(() => {
     // It went with all that is around it, or did not go: in development, React ends each effect
@@ -177,6 +191,10 @@ function go(out: HTMLElement, { into, place, isReplaced, frames, ...was }: Going
     going.set(el, end);
     run.finished.then(end, end);
   });
+}
+
+export function isLong(el: HTMLElement): boolean {
+  return el.textContent.length > LONG;
 }
 
 /** What is around something, as large, with nothing in it. */
@@ -289,45 +307,57 @@ export function cover(el: HTMLElement): Leave {
   return () => go(el, { into: document.body, frames: fades });
 }
 
-/* In the page, with something below that it pushes down */
+/* In a box, with something below that it pushes down */
 
 /**
- * What opens or comes in a page, and pushes down what is below it as it comes in sight from its top.
+ * What comes in a box that gets higher for it, and pushes down what is below it as it comes in sight
+ * from its top. In a page that has no edge around it, it is `slide` (slide.ts).
  * It is as high as it will be from the start, and what is below lies on it. So what is in it is laid
  * out once, and is not squeezed.
  */
 export const fold: Comes = (el, isNew) => {
   // Once all that comes with it is there and went where it is to be.
-  if (isNew && !isStill()) queueMicrotask(() => el.isConnected && unfold(el));
+  let runs: Animation[] = [];
+  if (isNew && !isStill()) {
+    queueMicrotask(() => {
+      if (el.isConnected) runs = unfold(el);
+    });
+  }
   return () => {
     const from = seen(el);
-    for (const run of coming.get(el)?.runs ?? []) run.cancel();
+    for (const run of runs) run.cancel();
     go(el, { from, frames: (el, from) => folding(el, from, 0).frames });
   };
 };
 
-function unfold(el: HTMLElement) {
-  // It opens again while it still closes, and goes on from there. One row of a list is another one.
+function unfold(el: HTMLElement): Animation[] {
+  const from = takenUp(el);
+  const { frames, room } = folding(el, from, 1);
+  // A page that scrolls is as long as it will be from the start too, so that it stays where it was
+  // scrolled to for this.
+  const page = el.closest<HTMLElement>("[data-scrolled]");
+  // react-doctor-disable-next-line react-doctor/no-layout-property-animation
+  const longer = { paddingBottom: [`${room * (1 - from)}px`, "0px"] };
+  return [come(el, frames), ...(page ? [come(page, longer, { isAlong: true })] : [])];
+}
+
+/**
+ * How much of something is in sight as it opens again while it still closes, which it goes on from.
+ * One row of a list is another one.
+ */
+export function takenUp(el: HTMLElement): number {
   const near = el.matches("li") ? [] : [el.previousElementSibling, el.nextElementSibling];
   const was = near.find(
     (near) => near instanceof HTMLElement && going.has(near) && near.className === el.className,
   ) as HTMLElement | undefined;
-  const from = was ? seen(was) : 0;
-  if (was) going.get(was)!();
-  const { frames, room } = folding(el, from, 1);
-  // A page that scrolls is as long as it will be from the start too, so that it can go right away
-  // to where it is to show (`scrollTo`).
-  const page = el.closest("[data-scrolled]");
-  const longer = page?.animate(
-    // react-doctor-disable-next-line react-doctor/no-layout-property-animation
-    { paddingBottom: [`${room * (1 - from)}px`, "0px"] },
-    { ...timing("--comes"), composite: "add" },
-  );
-  come(el, frames, { along: longer ? [longer] : [] });
+  if (!was) return 0;
+  const from = seen(was);
+  going.get(was)!();
+  return from;
 }
 
 /** How it goes from a part of it in sight to another, and how much room it takes. */
-function folding(el: HTMLElement, from: number, to: number) {
+export function folding(el: HTMLElement, from: number, to: number) {
   const below = belowOf(el);
   const own = Number.parseFloat(getComputedStyle(el).marginBottom);
   const { offsetHeight: height, offsetWidth: width } = el;
@@ -346,17 +376,23 @@ function folding(el: HTMLElement, from: number, to: number) {
   below.end();
   const at = (part: number) => ({
     margin: `${none + (own - none) * part}px`,
-    clip: `inset(-4px ${-AROUND}px ${height * (1 - part)}px ${-AROUND}px)`,
+    clip: clipOf(height * (1 - part)),
   });
   const [first, last] = [at(from), at(to)];
   return {
     room,
+    none,
     frames: {
       opacity: [from, to],
       marginBottom: [first.margin, last.margin],
       clipPath: [first.clip, last.clip],
     },
   };
+}
+
+/** Has as much of the bottom of something out of sight. */
+export function clipOf(bottom: number): string {
+  return `inset(-4px ${-AROUND}px ${bottom}px ${-AROUND}px)`;
 }
 
 /** Where what is below an element begins, seen from what it is in. */
@@ -378,7 +414,7 @@ function belowOf(el: HTMLElement) {
   };
 }
 
-function scrolls(el: Element): boolean {
+export function scrolls(el: Element): boolean {
   return /auto|scroll/.test(getComputedStyle(el).overflowY);
 }
 
@@ -408,33 +444,4 @@ export function sending(el: HTMLElement) {
 function isInSight(el: HTMLElement): boolean {
   const { top, bottom } = el.getBoundingClientRect();
   return bottom > 0 && top < innerHeight;
-}
-
-// Which of them goes to somewhere, and by what.
-const scrolling = new WeakMap<Element, Animation>();
-
-/**
- * Goes to where `show` scrolls a page to, as fast as what opens there does. Another one takes the
- * place of the one before.
- */
-export function scrollTo(page: Element, show: () => void) {
-  scrolling.delete(page);
-  const from = page.scrollTop;
-  show();
-  const to = page.scrollTop;
-  if (to === from || isStill()) return;
-  page.scrollTop = from;
-  let last = page.scrollTop;
-  const run = new Animation(new KeyframeEffect(null, null, timing("--comes")));
-  run.play();
-  scrolling.set(page, run);
-  const step = () => {
-    // The user goes elsewhere.
-    if (scrolling.get(page) !== run || Math.abs(page.scrollTop - last) > 1) return;
-    const { progress } = run.effect!.getComputedTiming();
-    page.scrollTop = from + (to - from) * (progress ?? 1);
-    last = page.scrollTop;
-    if (progress !== null) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
 }

@@ -1,6 +1,6 @@
 import type { RefCallback } from "react";
 
-import { fold } from "../../shared/motion/motion";
+import { slide } from "../../shared/motion/slide";
 import { useComing } from "../../shared/motion/useComing";
 import { RowButton } from "../../shared/ui/buttons";
 import { Spinner } from "../../shared/ui/Spinner";
@@ -37,7 +37,7 @@ type WorkersProps = {
 };
 
 export function Workers({ ref, name, workers, open, onOpen }: WorkersProps) {
-  const rows = useComing(fold);
+  const rows = useComing(slide);
   if (workers.length === 0)
     return (
       <p ref={ref} className="no-workers">

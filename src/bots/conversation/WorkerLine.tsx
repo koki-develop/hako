@@ -1,6 +1,6 @@
 import { useRef } from "react";
 
-import { fold } from "../../shared/motion/motion";
+import { slide } from "../../shared/motion/slide";
 import { useComing } from "../../shared/motion/useComing";
 import type { Did } from "../backend";
 import { Line, useInSight } from "./Line";
@@ -33,7 +33,7 @@ export function WorkerLine({ bot, id, title, did, output, onOpened }: WorkerLine
   const [text, toggle] = useText(bot, id, onOpened);
   const place = useRef<HTMLDivElement>(null);
   useInSight(place, text !== null);
-  const folds = useComing(fold);
+  const slides = useComing(slide);
   return (
     <div className={did === "failed" ? "steps of-worker failed" : "steps of-worker"} ref={place}>
       <Line
@@ -42,7 +42,7 @@ export function WorkerLine({ bot, id, title, did, output, onOpened }: WorkerLine
         onToggle={output ? toggle : undefined}
       />
       {text !== null && (
-        <div ref={folds} className="answer plan">
+        <div ref={slides} className="answer plan">
           {did === "failed" ? (
             <p>{text}</p>
           ) : (

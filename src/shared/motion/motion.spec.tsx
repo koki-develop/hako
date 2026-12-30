@@ -11,7 +11,6 @@ import {
   fold,
   isMoving,
   menu,
-  scrollTo,
   isThere,
   settle,
   whenStill,
@@ -261,32 +260,4 @@ test("what covers a page goes over all of it", async () => {
   await show(() => setOpen("a"));
   await show(() => setOpen(null));
   expect(page.going().map(({ parentElement }) => parentElement)).toEqual([document.body]);
-});
-
-test("a page that scrolls to something gets there, and stops as the user scrolls", async () => {
-  const drawn: FrameRequestCallback[] = [];
-  vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => drawn.push(draw));
-  const scroller = document.createElement("div");
-  scrollTo(scroller, () => {
-    scroller.scrollTop = 100;
-  });
-  expect(scroller.scrollTop).toBe(0);
-  drawn.shift()!(0);
-  expect(scroller.scrollTop).toBe(100);
-
-  scrollTo(scroller, () => {
-    scroller.scrollTop = 200;
-  });
-  scroller.scrollTop = 40;
-  drawn.shift()!(0);
-  expect(scroller.scrollTop).toBe(40);
-
-  // More opens in the same moment, and is further down.
-  for (const to of [100, 300]) {
-    scrollTo(scroller, () => {
-      scroller.scrollTop = to;
-    });
-  }
-  for (const draw of drawn.splice(0)) draw(0);
-  expect(scroller.scrollTop).toBe(300);
 });
