@@ -66,11 +66,15 @@ export function useFollowing({
   // How much of what the answer grew by it still has to go down, so that its lines glide up.
   // All else that is below moves it at once.
   const behind = useRef(0);
-  // Whether it goes back to the end by itself, as the user pressed the button for that.
+  // Whether it goes back to the end by itself, as the user pressed the button for that or sent
+  // something.
   const [returns, setReturns] = useState(false);
   const below = useRef<Below>(null);
   // What was said the last time it was drawn.
   const heard = useRef(said);
+
+  const sent = talk.items.filter(({ what }) => what.type === "said").pop()?.id;
+  const lastSent = useRef({ bot: talk.bot, sent });
 
   const own = question?.id;
   const workers = talk.asking.map(({ question }) => question.id);
@@ -173,6 +177,19 @@ export function useFollowing({
     return () => cancelAnimationFrame(id);
   }, [answer, isGliding, isStill]);
 
+  // From far up, only the last window of it is gone through: more would be a blur.
+  const glideToEnd = useCallback(() => {
+    behind.current = isStill ? 0 : Math.min(restOf(), view.current!.clientHeight);
+    setReturns(!isStill);
+  }, [isStill, restOf]);
+
+  // What was there goes up as far as what the user sent needs, and with it.
+  useLayoutEffect(() => {
+    const isNew = talk.bot === lastSent.current.bot && sent !== lastSent.current.sent;
+    lastSent.current = { bot: talk.bot, sent };
+    if (isNew && follows.current && !isAsked) glideToEnd();
+  }, [talk.bot, sent, isAsked, glideToEnd]);
+
   // What was there stays where it is when something comes above it.
   const first = talk.items[0]?.id ?? "";
   useLayoutEffect(() => {
@@ -228,14 +245,12 @@ export function useFollowing({
     isOpened.current = true;
   }, []);
 
-  // From far up, only the last window of it is gone through: more would be a blur.
   const onToEnd = useCallback(() => {
     follows.current = true;
-    behind.current = isStill ? 0 : Math.min(restOf(), view.current!.clientHeight);
-    setReturns(!isStill);
+    glideToEnd();
     goDown();
     tell();
-  }, [isStill, restOf, goDown, tell]);
+  }, [glideToEnd, goDown, tell]);
 
   return { view, column, onScroll, onOpened, onToEnd };
 }

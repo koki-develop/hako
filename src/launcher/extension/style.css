@@ -33,29 +33,19 @@
   position: absolute;
   top: 21px;
   right: 20px;
+}
+
+/* In the size of what is typed. Its line is as strong as that of a smaller one. */
+.busy .spinner {
   width: 18px;
   height: 18px;
-  animation: turn 0.8s steps(8) infinite;
-  stroke: var(--quiet);
-  stroke-width: 1.7;
-  stroke-linecap: round;
+  color: var(--quiet);
+  stroke-width: 1.2;
 }
 
 /* What is typed ends before it. */
 .search:has(~ .busy) {
   padding-right: 50px;
-}
-
-@keyframes turn {
-  to {
-    transform: rotate(1turn);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .busy {
-    animation-duration: 3s;
-  }
 }
 
 @media (prefers-contrast: more) {

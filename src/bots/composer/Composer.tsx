@@ -12,6 +12,8 @@ import {
 } from "react";
 
 import { isComposing } from "../../shared/keys/keys";
+import { fold } from "../../shared/motion/motion";
+import { useComing } from "../../shared/motion/useComing";
 import { PushButton } from "../../shared/ui/buttons";
 import { named } from "../asking/asks";
 import {
@@ -125,6 +127,7 @@ export function Composer({
   onHeight,
   onAbove,
 }: ComposerProps) {
+  const folds = useComing(fold);
   const box = useRef<HTMLDivElement>(null);
   const place = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor>(null);
@@ -310,6 +313,7 @@ export function Composer({
       {above}
       {queue.length > 0 && (
         <Queue
+          ref={folds}
           queue={queue}
           selected={selected}
           onSelect={setSelected}
@@ -329,6 +333,7 @@ export function Composer({
             id={list}
             commands={shown.commands}
             selected={shown.selected}
+            isNew={shown.slash.typed === ""}
             onSelect={select}
             // What is converted would be left in the middle.
             onPick={composing ? undefined : pick}

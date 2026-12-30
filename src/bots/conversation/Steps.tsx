@@ -1,5 +1,7 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
+import { fold } from "../../shared/motion/motion";
+import { useComing } from "../../shared/motion/useComing";
 import type { Output } from "../backend";
 import { Line, useInSight } from "./Line";
 import {
@@ -31,6 +33,7 @@ export function Steps({ steps, opened, onOpened, onOpen }: StepsProps) {
   const isListed = isOpen(opened, steps);
   const place = useRef<HTMLDivElement>(null);
   useInSight(place, isListed);
+  const folds = useComing(fold);
   return (
     <div className="steps" ref={place}>
       {!isAlone && (
@@ -45,7 +48,7 @@ export function Steps({ steps, opened, onOpened, onOpen }: StepsProps) {
       {(isAlone || isListed) && (
         // Safari takes a list without marks for none.
         // oxlint-disable-next-line jsx-a11y/no-redundant-roles
-        <ul role="list" key="list">
+        <ul ref={folds} role="list" key="list">
           {steps.map((step) => (
             <OneStep
               key={step.id}
@@ -85,6 +88,7 @@ function OneStep({ step, all, output, onOpen, onClose }: OneStepProps) {
     if (isOpen && code) setIsWhole(code.scrollWidth <= code.clientWidth);
   }, [isOpen]);
   useInSight(item, isOpen, !isWhole);
+  const folds = useComing(fold);
 
   const command = tool.type === "run" ? tool.command.trim() : null;
   const isSaid = output !== null && isWhole && !command?.includes("\n");
@@ -97,7 +101,7 @@ function OneStep({ step, all, output, onOpen, onClose }: OneStepProps) {
       >
         <Sums steps={[step]} />
       </Line>
-      {isOpen && <StepOutput command={isSaid ? null : command} output={output} />}
+      {isOpen && <StepOutput ref={folds} command={isSaid ? null : command} output={output} />}
     </li>
   );
 }

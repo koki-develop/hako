@@ -1,3 +1,8 @@
+import { type RefObject, useCallback } from "react";
+
+import { bottomOf, isMoving, whenStill } from "../shared/motion/motion";
+import { resizeLauncher } from "./backend";
+
 // How large the page asks the window to be, in points: as tall as the launcher, whose
 // material ends there, and with this much room below it for what shows outside it, where
 // the window is clear.
@@ -5,10 +10,51 @@ export type WindowSize = { height: number; below: number };
 
 // The line around the actions is drawn outside them.
 const EDGE = 1;
+// How often macOS draws its shadow of the window anew while the actions below the launcher
+// move, in milliseconds. It takes the shape of what is in the window then, faint or small.
+const REDRAWS = 40;
 
 export function sizeOf(root: HTMLElement): WindowSize {
   const height = Math.ceil(root.getBoundingClientRect().height);
-  const actions = root.querySelector('[data-actions="below"] > .actions');
-  const below = actions ? Math.ceil(actions.getBoundingClientRect().bottom) + EDGE - height : 0;
+  // Those that go out of sight are not in the way of the next ones.
+  const actions = root.querySelector<HTMLElement>(
+    '[data-actions="below"] > .actions:not([data-gone])',
+  );
+  const below = actions ? Math.ceil(bottomOf(actions)) + EDGE - height : 0;
   return { height, below };
+}
+
+// Sizes the window to what a screen shows. `last` is the size it was last given. The room below
+// the launcher stays until what was there is out of sight, or it would be cut off. The answer is
+// over once the window has the size.
+export function useFit(
+  root: RefObject<HTMLElement | null>,
+  last: RefObject<WindowSize>,
+  isShown: () => boolean,
+) {
+  return useCallback((): Promise<void> => {
+    const size = sizeOf(root.current!);
+    const had = last.current;
+    const isLess = size.below < had.below;
+    const now = isLess ? { ...size, below: had.below } : size;
+    last.current = isShown() ? now : size;
+    if (!isShown()) return Promise.resolve();
+    const isOther = now.height !== had.height || now.below !== had.below;
+    const sized = isOther ? resizeLauncher(now) : Promise.resolve();
+    if (now.below === 0) return sized;
+
+    const settles = async () => {
+      // What React took out is put back only after all of it is done.
+      await sized;
+      while (isMoving() && last.current === now) {
+        await Promise.race([whenStill(), new Promise((resolve) => setTimeout(resolve, REDRAWS))]);
+        // Once more at the end, unless it gets smaller then.
+        if (last.current === now && (isMoving() || !isLess)) await resizeLauncher(now);
+      }
+      if (!isLess || last.current !== now) return;
+      last.current = size;
+      await resizeLauncher(size);
+    };
+    return settles();
+  }, [root, last, isShown]);
 }

@@ -58,11 +58,11 @@ The menu of the menu bar and the dialogs macOS draws (`dialog.rs`) look as macOS
 - Buttons that answer are at the bottom right, キャンセル left of the act, and faint.
 - A button that cannot be pressed yet is there and faint. So is a feature that lacks a permission or is not turned on, and pressing it leads to where the user does that.
 - What is over within a second or less shows no sign of waiting (`launcher/extension/useSlow.ts`). When it can go on for long, a spinner alone looks stuck: after about three seconds, say beside it what is being done (`bots/conversation/Working.tsx`).
-- What failed says so in one line where it happened, with the button to try again by it, and the cause when the user can act on it. Do not only refuse: offer the way on, as 「置き換える」 does for a hotkey in use.
-- Say that something worked only where the result is out of sight: with a ✓ in what was pressed, or, once the window is gone, in a notice that takes neither keys nor clicks.
+- What failed says so in one line where it happened, with the button to try again by it, and the cause when the user can act on it. Do not only refuse: offer the way on, as 「置き換える」 does.
+- Say that something worked only where the result is out of sight: with a ✓ in what was pressed, or, once the window is gone, in a notice.
 - An empty list says so in one quiet line in its place, and not how to fill it.
 - Add no step to what is done often.
-- Movement is short and tells something. With Reduce Motion it is left out, and a spinner turns slowly. At rest only the eyes of the Bots move.
+- What opens, closes, comes or goes moves by `shared/motion/`. Another screen or selected row does not. With Reduce Motion only a spinner turns, slowly. At rest only the eyes of the Bots move.
 
 ## Hako itself, without the Bots
 

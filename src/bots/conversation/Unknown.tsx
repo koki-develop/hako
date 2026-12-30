@@ -1,5 +1,7 @@
 import { useRef } from "react";
 
+import { fold } from "../../shared/motion/motion";
+import { useComing } from "../../shared/motion/useComing";
 import { Line, useInSight } from "./Line";
 import { Printed } from "./StepOutput";
 import { UNKNOWN } from "./talk";
@@ -16,11 +18,12 @@ export function Unknown({ bot, id, onOpened }: UnknownProps) {
   const [text, toggle] = useText(bot, id, onOpened);
   const place = useRef<HTMLDivElement>(null);
   useInSight(place, text !== null);
+  const folds = useComing(fold);
   return (
     <div className="steps" ref={place}>
       <Line words={[{ text: UNKNOWN }]} isOpen={text !== null} onToggle={toggle} />
       {text !== null && (
-        <figure className="code output">
+        <figure ref={folds} className="code output">
           <Printed text={text} label="返答" from="start" />
         </figure>
       )}

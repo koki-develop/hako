@@ -1,7 +1,9 @@
 import { type ReactNode, useRef, useState } from "react";
 
+import { fold } from "../../shared/motion/motion";
+import { useComing } from "../../shared/motion/useComing";
+import { Spinner } from "../../shared/ui/Spinner";
 import type { Awaited, Passed } from "../backend";
-import { Spinner } from "../marks/marks";
 import { Line, useInSight } from "./Line";
 import { Markdown } from "./Markdown";
 import { ofMessage, type Words } from "./past";
@@ -29,6 +31,7 @@ export function MessageLine(props: MessageLineProps) {
   const { kind, picture, words, text, onToggle, beside, children } = props;
   const place = useRef<HTMLDivElement>(null);
   useInSight(place, text !== null);
+  const folds = useComing(fold);
   return (
     <div className={`steps ${kind}`} ref={place}>
       <div className="head">
@@ -38,7 +41,7 @@ export function MessageLine(props: MessageLineProps) {
         {beside}
       </div>
       {text !== null && (
-        <div className="answer plan">
+        <div ref={folds} className="answer plan">
           <Markdown text={text} lines />
         </div>
       )}

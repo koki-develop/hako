@@ -6,7 +6,9 @@ extension Checks {
     /// Where Command+K lists what can be done: below the launcher, which stays as it is, or
     /// over a list that is long enough.
     @Suite struct Actions {
-        private static let look = MacLook(.dark, .white)
+        private static func look(reduceMotion: Bool) -> MacLook {
+            MacLook(.dark, .white, reduceMotion: reduceMotion)
+        }
         /// All that can be done with an app that runs, which is the tallest list there is.
         private static let all = ["終了", "強制終了", setHotkey, uninstall]
 
@@ -23,12 +25,13 @@ extension Checks {
 
         @Test(
             "the launcher stays as it is while the actions show, below it or over the list",
-            arguments: [(1, true), (5, true), (6, false)])
-        func staysAsItIs(_ count: Int, _ isBelow: Bool) async throws {
+            arguments: [(1, true, true), (1, true, false), (5, true, true), (6, false, true)])
+        func staysAsItIs(_ count: Int, _ isBelow: Bool, _ reduceMotion: Bool) async throws {
             let make = { try Self.make(count) }
+            let look = Self.look(reduceMotion: reduceMotion)
             try await withTestApps(make) { apps in
                 try await apps.start("HakoOf\(count)n1")
-                try await withHako(japanese, look: Self.look) { hako in
+                try await withHako(japanese, look: look) { hako in
                     _ = try await showAgain(hako)
                     try await listApps(count, hako)
                     let before = try body(of: hako)
@@ -70,13 +73,13 @@ extension Checks {
                         actions.maxX == before.maxX - 8, "they end where the rows do (\(actions))")
 
                     let picture = try await settledPicture(hako)
-                    try checkCorners(picture, hako, Self.look)
+                    try checkCorners(picture, hako, look)
                     if isBelow { try checkShadowBelow(picture, before, actions) }
 
                     try await Keyboard.press(.escape)
                     try await waitClosed(hako, before)
                     let after = try await settledPicture(hako)
-                    try checkCorners(after, hako, Self.look)
+                    try checkCorners(after, hako, look)
                     if count == 1 { try checkNoneBelow(after, before, actions) }
                 }
             }
@@ -115,9 +118,10 @@ extension Checks {
         }
 
         @Test(
-            "nothing of them is left where they were once the launcher hides or shows something else"
-        )
-        func leavesNothing() async throws {
+            "nothing of them is left where they were once the launcher hides or shows something else",
+            arguments: [true, false])
+        func leavesNothing(_ reduceMotion: Bool) async throws {
+            let look = Self.look(reduceMotion: reduceMotion)
             // The history opens with the first alone, and without the second an action says that
             // it needs it.
             try Permission.control.give()
@@ -125,7 +129,7 @@ extension Checks {
             try FinderPermission.give()
             try await withTestApps(Self.one) { apps in
                 try await apps.start("HakoOf1n1")
-                try await withHako(japanese, look: Self.look, start: .opened) { hako in
+                try await withHako(japanese, look: look, start: .opened) { hako in
                     let shown = try await showAgain(hako)
                     try await listApps(1, hako)
                     let launcher = try body(of: hako)
@@ -152,6 +156,33 @@ extension Checks {
                     try await openAll(hako)
                     try await Keyboard.press(.escape)
                     try await waitClosed(hako, launcher)
+                }
+            }
+        }
+
+        @Test("the next key counts at once, while they still come in sight")
+        func waitsForNothing() async throws {
+            try await withTestApps(Self.one) { apps in
+                try await apps.start("HakoOf1n1")
+                try await withHako(japanese, look: Self.look(reduceMotion: false)) { hako in
+                    _ = try await showAgain(hako)
+                    try await listApps(1, hako)
+                    let launcher = try body(of: hako)
+
+                    try await Keyboard.press(.k, .maskCommand)
+                    try await Keyboard.press(.escape)
+                    try await Keyboard.press(.k, .maskCommand)
+                    try await waitAll(hako, "they are listed again")
+                    try await Keyboard.press(.escape)
+                    try await waitClosed(hako, launcher)
+
+                    // The third is 「強制終了」.
+                    try await Keyboard.press(.k, .maskCommand)
+                    try await Keyboard.press(.down)
+                    try await Keyboard.press(.down)
+                    try await Keyboard.press(.enter)
+                    try await Launcher.waitHidden(hako, "Enter does what is selected")
+                    try await wait(for: "the app stops", in: hako) { !apps.isRunning("HakoOf1n1") }
                 }
             }
         }

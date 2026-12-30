@@ -1,5 +1,7 @@
-import { useRef, useState } from "react";
+import { type RefCallback, useRef, useState } from "react";
 
+import { fold } from "../../shared/motion/motion";
+import { useComing } from "../../shared/motion/useComing";
 import { decided, type More } from "../asking/asks";
 import type { What } from "../backend";
 import { Answers } from "./Answers";
@@ -19,6 +21,7 @@ export function Decided({ what, chosen, onOpened }: DecidedProps) {
   const [isOpen, setIsOpen] = useState(false);
   const place = useRef<HTMLDivElement>(null);
   useInSight(place, isOpen);
+  const folds = useComing(fold);
   const it = decided(what);
   if (it === null) return null;
   const toggle = () => {
@@ -28,18 +31,19 @@ export function Decided({ what, chosen, onOpened }: DecidedProps) {
   return (
     <div className="steps" ref={place}>
       <Line words={it.words} isOpen={isOpen} onToggle={it.more ? toggle : undefined} />
-      {isOpen && it.more && <Said more={it.more} chosen={chosen} />}
+      {isOpen && it.more && <Said ref={folds} more={it.more} chosen={chosen} />}
     </div>
   );
 }
 
-type SaidProps = { more: More; chosen: string[][] | undefined };
+type SaidProps = { ref?: RefCallback<HTMLElement>; more: More; chosen: string[][] | undefined };
 
-function Said({ more, chosen }: SaidProps) {
-  if ("code" in more) return <Whole text={more.code} />;
-  if ("questions" in more) return <Answers questions={more.questions} answers={chosen ?? []} />;
+function Said({ ref, more, chosen }: SaidProps) {
+  if ("code" in more) return <Whole ref={ref} text={more.code} />;
+  if ("questions" in more)
+    return <Answers ref={ref} questions={more.questions} answers={chosen ?? []} />;
   return (
-    <div className="answer plan">
+    <div ref={ref} className="answer plan">
       {"plan" in more ? (
         <Markdown text={more.plan} />
       ) : (

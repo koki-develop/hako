@@ -194,7 +194,7 @@ select:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  column-gap: 12px;
   min-height: 24px;
   padding: 8px 12px;
 }
@@ -355,7 +355,7 @@ select:focus-visible {
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
-  margin: -4px 0 0;
+  margin: 8px 0 0;
   color: var(--danger);
   font-size: var(--text-control);
   line-height: var(--lines-few);
@@ -460,6 +460,7 @@ button.app-line:focus-visible {
 }
 
 .app .in-use {
+  margin-top: -4px;
   box-sizing: border-box;
   padding: 0 12px 7px;
 }

@@ -229,6 +229,43 @@ test("sees that the user went up before the page hears of it", () => {
   expect(view.scrollTop).toBe(scrollTop);
 });
 
+const said = (id: string): Change => ({
+  type: "add",
+  value: {
+    item: { id, at: null, what: { type: "said", parts: [{ type: "text", value: "次" }] } },
+    before: null,
+  },
+});
+
+test("what the user sent has the conversation glide to its end", () => {
+  const { view, changes } = start();
+  others += 100;
+  changes(said("1"));
+  expect(rest(view)).toBeCloseTo(100);
+  pass(48);
+  expect(rest(view)).toBeLessThan(100);
+  expect(rest(view)).toBeGreaterThan(0);
+  pass(1000);
+  expect(rest(view)).toBeLessThan(1);
+});
+
+test("what the user sent does not take them from where they read", () => {
+  const { view, changes, scroll } = start();
+  scroll(-300);
+  const { scrollTop } = view;
+  changes(said("1"));
+  pass(500);
+  expect(view.scrollTop).toBe(scrollTop);
+});
+
+test("with Reduce Motion what the user sent is there at once", () => {
+  isStill = true;
+  const { view, changes } = start();
+  others += 100;
+  changes(said("1"));
+  expect(rest(view)).toBe(0);
+});
+
 // WebKit lays out a page without them for a moment.
 test("nothing an answer is drawn in is new as it becomes an item, or is all in sight", () => {
   const { view, changes } = start();

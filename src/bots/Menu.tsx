@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { selectionStep, sideStep } from "../shared/keys/keys";
+import { menu as opens } from "../shared/motion/motion";
 import { usePressElsewhere } from "../shared/page/usePressElsewhere";
 import { DoneMark } from "./marks/marks";
 
@@ -43,6 +44,11 @@ export function Menu({ label, rows, columns, byKey, place, onClose, onChoose }: 
   useLayoutEffect(() => {
     (menu.current!.children[at] as HTMLElement).focus({ preventScroll: true });
   }, [at]);
+
+  const comes = useEffectEvent(() =>
+    opens(menu.current!, byKey ? menu.current!.parentElement : null),
+  );
+  useLayoutEffect(() => comes(), []);
 
   usePressElsewhere(menu, onClose);
 

@@ -2,6 +2,8 @@ import { type Ref, useId, useImperativeHandle, useLayoutEffect, useRef } from "r
 
 import { HotkeyText } from "../shared/keys/HotkeyText";
 import { useChoosing } from "../shared/keys/useChoosing";
+import { fold, scrollTo } from "../shared/motion/motion";
+import { useComing } from "../shared/motion/useComing";
 import type { Hotkeys, How } from "../shared/page/backend";
 import { RowButton } from "../shared/ui/buttons";
 import { CrossButton } from "../shared/ui/CrossButton";
@@ -26,6 +28,7 @@ export function AppHotkeyRow({ app, id, selected, onEnded, ref }: AppHotkeyRowPr
   const row = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const nameId = useId();
+  const folds = useComing(fold);
   const hotkeyId = useId();
   useStopElsewhere(choosing, stop, (pressed) => row.current!.contains(pressed));
 
@@ -41,7 +44,9 @@ export function AppHotkeyRow({ app, id, selected, onEnded, ref }: AppHotkeyRowPr
 
   // The row is taller then, and may not be seen to the end.
   useLayoutEffect(() => {
-    if (inUse) row.current?.scrollIntoView({ block: "nearest" });
+    if (!inUse) return;
+    const line = row.current!;
+    scrollTo(line.closest(".page-content")!, () => line.scrollIntoView({ block: "nearest" }));
   }, [inUse]);
 
   return (
@@ -84,7 +89,7 @@ export function AppHotkeyRow({ app, id, selected, onEnded, ref }: AppHotkeyRowPr
           onClick={focusAnd(remove)}
         />
       )}
-      {inUse && <InUseLine inUse={inUse} onReplace={focusAnd(replace)} />}
+      {inUse && <InUseLine ref={folds} inUse={inUse} onReplace={focusAnd(replace)} />}
     </div>
   );
 }

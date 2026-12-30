@@ -1,6 +1,8 @@
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 
 import { isComposing } from "../../shared/keys/keys";
+import { fold } from "../../shared/motion/motion";
+import { useComing } from "../../shared/motion/useComing";
 import { PushButton } from "../../shared/ui/buttons";
 import type { Answer, Page, Question } from "../backend";
 import { AlertMark } from "../marks/marks";
@@ -142,6 +144,7 @@ type LinkProps = Pick<AskedProps, "press" | "onAnswer" | "onOpenPage"> & {
 };
 
 function Link({ shown: { page, opened }, press, onAnswer, onOpenPage }: LinkProps) {
+  const folds = useComing(fold);
   const [hasFailed, setHasFailed] = useState(false);
   // A double click opens it once: an address to sign in with can be good for one time.
   const since = useRef(-Infinity);
@@ -170,7 +173,7 @@ function Link({ shown: { page, opened }, press, onAnswer, onOpenPage }: LinkProp
       )}
       <Address page={page} />
       {hasFailed && (
-        <p className="wrong" role="alert">
+        <p ref={folds} className="wrong" role="alert">
           ブラウザで開けませんでした
         </p>
       )}

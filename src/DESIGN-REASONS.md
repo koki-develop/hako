@@ -195,6 +195,17 @@ The box to write to a Bot in, the form of a Bot and the search of the launcher h
 - A picture and a file in a conversation have the hand, each a thing by itself with a surface. Over the large picture it is the arrow again, as all of the window closes it.
 - [Apple](https://developer.apple.com/design/human-interface-guidelines/pointing-devices) has the hand over links alone. [Radix](https://www.radix-ui.com/themes/docs/theme/cursors) starts from the arrow too, but lets an app choose for buttons, switches and the rows of menus apart, as is done here.
 
+## Movement
+
+- It shows where something came from and what became of it: a menu opens from the place that was pressed, and a line that folds open pushes the ones below it down. What tells nothing of that kind stays as it is.
+- Nobody waits for it. What something is changes at once, and only its look catches up, so the next key or click counts as if nothing moved. What still goes out of sight cannot be pressed, and VoiceOver passes over it.
+- What comes takes 200 ms and what goes 120 ms, as nobody needs that any more. The curve is `cubic-bezier(0.25, 1, 0.5, 1)`: 70% of the way is over in 50 ms, so that it is there as soon as the eye is, and the rest is slow enough to be seen. A menu gets larger by 8px at most, a step between two parts of one group, so that what is read stays in its place.
+- Nothing goes past its end and comes back, and a button does not sink when it is pressed. Both draw the eye each time, and what is seen a hundred times a day gets tiring. A button changes its shade at once under the pointer and when pressed, and only goes back by degrees.
+- At once, as it is done many times a day, mostly with keys: the launcher that shows, what is selected, switching windows, another screen, category or conversation, and an entry or an attachment that ⌫ takes out, as a letter goes.
+- Only what happens moves. What a window has as it opens, what was said before and what gets there late are just there.
+- What pushes others down is as high as it will be from the start, and they lie over it. So its text is laid out once, and a long output opens as smoothly as a short one.
+- The sign of the first start takes 420 ms, as it goes a long way, and the answer of a Bot has a pace of its own (`conversation/useComing.ts`).
+
 ## The marks of the Bots that move
 
 - The eyes alone move at rest, and stay where they are. What goes from one place to another draws the eye from the text, and a small change in place does so far less.

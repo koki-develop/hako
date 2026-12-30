@@ -1,6 +1,15 @@
-import { type FocusEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type RefCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 
 import { selectionStep } from "../../shared/keys/keys";
+import { fold } from "../../shared/motion/motion";
+import { useComing } from "../../shared/motion/useComing";
 import { PushButton } from "../../shared/ui/buttons";
 import type { Waiting } from "../backend";
 import { Said } from "../conversation/Said";
@@ -9,6 +18,7 @@ import { BackMark, CrossMark } from "../marks/marks";
 import { wordsOf } from "./parts";
 
 type QueueProps = {
+  ref?: RefCallback<HTMLElement>;
   queue: Waiting[];
   // The ID of the one that has the keyboard.
   selected: string | null;
@@ -21,8 +31,18 @@ type QueueProps = {
 };
 
 // What the user said and the Bot did not read yet, on top of the box to write in.
-export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDrop }: QueueProps) {
+export function Queue({
+  ref,
+  queue,
+  selected,
+  onSelect,
+  onLeave,
+  onNow,
+  onBack,
+  onDrop,
+}: QueueProps) {
   const list = useRef<HTMLUListElement>(null);
+  const rows = useComing(fold);
   // Where the selected one was, as it can be read or taken out at any time.
   const place = useRef(0);
 
@@ -34,7 +54,8 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
       return;
     }
     place.current = at;
-    (list.current!.children[at] as HTMLElement).focus();
+    // Not one that goes out of sight, which is in between for a moment.
+    list.current!.querySelectorAll<HTMLElement>(":scope > li:not([data-gone])")[at].focus();
   }, [queue, selected, onSelect]);
 
   // The one that was said last is in sight.
@@ -73,7 +94,7 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
   };
 
   return (
-    <section className="queue" aria-label="送信待ち">
+    <section ref={ref} className="queue" aria-label="送信待ち">
       <div className="queue-head">
         <span>送信待ち</span>
         <PushButton onMouseDown={keepKeyboard} onClick={onNow}>
@@ -87,6 +108,7 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
           // react-doctor-disable-next-line react-doctor/no-noninteractive-element-interactions
           <li
             key={id}
+            ref={rows}
             tabIndex={-1}
             aria-label={wordsOf(parts)}
             onMouseDown={keepKeyboard}

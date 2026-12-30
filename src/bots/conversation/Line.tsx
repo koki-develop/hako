@@ -1,5 +1,6 @@
 import { type ReactNode, type RefObject, useLayoutEffect } from "react";
 
+import { scrollTo } from "../../shared/motion/motion";
 import { RowButton } from "../../shared/ui/buttons";
 import { Chevron } from "../marks/marks";
 import type { Words } from "./past";
@@ -18,7 +19,9 @@ type LineProps = {
 // opens it still in sight. Again when there is `more` of it.
 export function useInSight(place: RefObject<Element | null>, isOpen: boolean, more = false) {
   useLayoutEffect(() => {
-    if (isOpen) place.current!.scrollIntoView({ block: "nearest" });
+    if (!isOpen) return;
+    const line = place.current!;
+    scrollTo(line.closest(".conversation")!, () => line.scrollIntoView({ block: "nearest" }));
   }, [place, isOpen, more]);
 }
 

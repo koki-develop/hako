@@ -39,6 +39,7 @@ import { Steps } from "./Steps";
 import { lastAnswer, lastItem, lastTrouble, saidIn, type Talk } from "./talk";
 import { Trouble } from "./Trouble";
 import { Unknown } from "./Unknown";
+import { useArrivals } from "./useArrivals";
 import { type Coming, useComing } from "./useComing";
 import { type Below, useFollowing } from "./useFollowing";
 import { workOf } from "./work";
@@ -146,6 +147,7 @@ export function Conversation({
     said,
     onBelow,
   });
+  useArrivals(column);
   useImperativeHandle(
     ref,
     () => ({
@@ -202,7 +204,12 @@ export function Conversation({
       // For the keys that scroll.
       tabIndex={0}
     >
-      <div className="column" ref={column} style={{ "--covered": `${covered}px` } as CSSProperties}>
+      <div
+        className="column"
+        data-scrolled=""
+        ref={column}
+        style={{ "--covered": `${covered}px` } as CSSProperties}
+      >
         {[...parts, ...(coming?.item === null ? [null] : [])].map((part) => {
           if (part === null) return coming && <Came key={keyOf(coming.answer)} coming={coming} />;
           if (part.type === "steps") {

@@ -10,6 +10,7 @@ pub mod keyboard;
 #[cfg(feature = "bots")]
 pub mod lock;
 pub mod logging;
+pub mod motion;
 pub mod panel;
 pub mod placement;
 pub mod preferences;

@@ -1,6 +1,7 @@
 import {
   memo,
   type ReactNode,
+  type RefCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -14,6 +15,7 @@ import { linesOf } from "./past";
 import { Wrapped } from "./Whole";
 
 type StepOutputProps = {
+  ref?: RefCallback<HTMLElement>;
   // The command, when its line does not say all of it.
   command: string | null;
   // None when nothing came out that could be shown.
@@ -22,10 +24,10 @@ type StepOutputProps = {
 
 // It can have thousands of lines, and what is around it is drawn again with each piece of
 // an answer.
-export const StepOutput = memo(function StepOutput({ command, output }: StepOutputProps) {
-  if (output?.type === "changes") return <Changes hunks={output.value.hunks} />;
+export const StepOutput = memo(function StepOutput({ ref, command, output }: StepOutputProps) {
+  if (output?.type === "changes") return <Changes ref={ref} hunks={output.value.hunks} />;
   return (
-    <figure className="code output">
+    <figure ref={ref} className="code output">
       {command !== null && (
         <div className="command whole">
           <Scroller from="start" label="コマンド">
@@ -58,9 +60,9 @@ export function Printed({ text, label, from }: PrintedProps) {
   );
 }
 
-function Changes({ hunks }: { hunks: Hunk[] }) {
+function Changes({ ref, hunks }: { ref?: RefCallback<HTMLElement>; hunks: Hunk[] }) {
   return (
-    <figure className="code changes">
+    <figure ref={ref} className="code changes">
       <Scroller from="start" label="差分">
         <div>
           {hunks.map((hunk, at) => (
