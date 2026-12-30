@@ -9,12 +9,12 @@ use std::time::Duration;
 use serde::Deserialize;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
-use super::message::Content;
-use super::put::{self, Nothing, Put, Wanted};
+use super::put::{self, Nothing, Wanted};
 use super::taking::{Taking, Ticket};
-use super::{Clipboard, NEEDED, files, over, platform, screen};
+use super::{Clipboard, NEEDED, files, over, screen};
 use crate::base::permissions::Permission;
-use crate::base::{launcher, permissions, toast};
+use crate::base::{copying, launcher, permissions, toast};
+use crate::support::clipboard::{Put, message::Content};
 use crate::support::system::on_main_thread;
 use crate::support::{keyboard, usage};
 
@@ -232,30 +232,6 @@ fn try_take(app: &AppHandle, what: What, how: How, into: Into, ticket: Ticket) -
     Ok(())
 }
 
-/// Copies text of a window of Hako, and says whether it did. Called on the main
-/// thread.
-#[cfg(feature = "bots")]
-pub fn copy(app: &AppHandle, text: &str) -> bool {
-    let put = Put::Contents(vec![Content::text(text)]);
-    put_and_keep(app, &put, Some(text))
-}
-
-/// Puts it on the clipboard, and says whether it is all there. What is `new` to the
-/// history is kept there too.
-fn put_and_keep(app: &AppHandle, put: &Put, new: Option<&str>) -> bool {
-    let state = app.state::<screen::State>();
-    let followed = state.clipboard.get();
-    let is_put = platform::put(put, |count| {
-        if let Some(followed) = followed {
-            followed.put(count);
-        }
-    });
-    if let (true, Some(followed), Some(new)) = (is_put, followed, new) {
-        followed.keep(new, &app.config().identifier);
-    }
-    is_put
-}
-
 /// With what is `needed` to paste it, it is pasted too. An `answer` is new to the
 /// history.
 fn put_and_leave(
@@ -280,7 +256,7 @@ fn put_and_leave(
     {
         return Err(Stop::Left);
     }
-    if !put_and_keep(app, put, answer) {
+    if !copying::put(app, put, answer) {
         return Err(Stop::NotPut);
     }
     match (into, needed.is_some()) {

@@ -31,8 +31,7 @@ use super::schedules::{self, Awake};
 use super::talks::{Changes, Returned, Row, Setup, Taken, Talks, Told, bot_of};
 use crate::base::ai::AtWork;
 use crate::base::windows::Stood;
-use crate::base::{ai, launcher, windows};
-use crate::features::clipboard;
+use crate::base::{ai, copying, launcher, windows};
 use crate::support::beep::beep;
 use crate::support::{bundle, handover, preferences, system};
 
@@ -825,7 +824,7 @@ pub async fn choose_for_bot(app: AppHandle, id: String, choice: Choice) -> Resul
 /// Copies code or an output in the conversation with a Bot, and says whether it did.
 #[tauri::command]
 pub fn copy_from_bot(app: AppHandle, text: String) -> bool {
-    let copied = clipboard::take::copy(&app, &text);
+    let copied = copying::copy(&app, &text);
     if !copied {
         log::error!("macOS did not take what was copied from a Bot");
     }

@@ -10,10 +10,8 @@
 mod convert;
 mod files;
 mod history;
-pub mod image;
 mod keeper;
 mod kind;
-pub mod message;
 mod on_the_way;
 pub mod over;
 pub mod period;

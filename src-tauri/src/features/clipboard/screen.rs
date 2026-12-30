@@ -24,7 +24,7 @@ use super::tidying::{Tidying, Use};
 use super::view::View;
 use super::{Clipboard, NEEDED};
 use crate::base::launcher::{self, WINDOW_LABEL};
-use crate::base::permissions;
+use crate::base::{copying, permissions};
 use crate::support::icon::{Appearance, with_pool};
 use crate::support::store::Failure;
 use crate::support::usage;
@@ -70,6 +70,23 @@ pub fn start(app: &AppHandle) {
         Err(error) => {
             log::error!("nothing is kept in the clipboard history: {error}");
             hear(app, News::Broke);
+        }
+    }
+}
+
+/// Hears of what Hako puts on the clipboard itself.
+pub struct Follower;
+
+impl copying::Follower for Follower {
+    fn put(&self, app: &AppHandle, count: i64) {
+        if let Some(clipboard) = app.state::<State>().clipboard.get() {
+            clipboard.put(count);
+        }
+    }
+
+    fn copied(&self, app: &AppHandle, text: &str) {
+        if let Some(clipboard) = app.state::<State>().clipboard.get() {
+            clipboard.keep(text, &app.config().identifier);
         }
     }
 }

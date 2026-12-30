@@ -30,8 +30,6 @@ const TO_MEND: &[&str] = &[
     "base/permissions.rs -> features::switcher",
     "base/windows.rs -> features::clipboard",
     "base/windows.rs -> features::switcher",
-    "features/bots/attach.rs -> features::clipboard",
-    "features/bots/screen.rs -> features::clipboard",
 ];
 
 fn sources(folder: &Path, found: &mut Vec<PathBuf>) {

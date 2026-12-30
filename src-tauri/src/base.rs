@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod copying;
 pub mod hotkey;
 pub mod icons;
 pub mod items;

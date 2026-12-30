@@ -449,8 +449,8 @@ impl Shown {
 #[cfg(test)]
 mod tests {
     use super::super::history::Kind;
-    use super::super::image::About;
     use super::*;
+    use crate::support::clipboard::image::About;
     use crate::testing::PATIENCE;
 
     const NOW: i64 = 1_797_000_000_000;

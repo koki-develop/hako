@@ -27,6 +27,7 @@ It does not call it. The one above registers, in `lib.rs`, and the one below cal
 
 - `items::Source`: what the launcher lists, and what running it does
 - `ai::Feature`: what works in Claude Code
+- `copying::Follower`: what hears of what Hako puts on the clipboard itself
 - The hotkeys, the screens of the launcher and who hears of a permission are to follow. Until then they are in the list.
 
 Give a new trait only the methods that a caller has today.

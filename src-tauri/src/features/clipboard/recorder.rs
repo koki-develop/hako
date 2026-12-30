@@ -11,12 +11,13 @@ use std::time::{Duration, Instant};
 
 use log::Level;
 
-use super::image::Image;
 use super::lock;
-use super::message::{self, Content, End, Received};
 use super::on_the_way::{Counted, OnTheWay};
 use super::read;
 use super::watch::Found;
+use crate::support::clipboard::TEXT;
+use crate::support::clipboard::image::Image;
+use crate::support::clipboard::message::{self, Content, End, Received};
 use crate::support::usage;
 
 /// Something the user copied.
@@ -264,7 +265,7 @@ fn copied(received: Received, found: Found, at: i64) -> Option<Copied> {
         return None;
     }
     let whole = received.end == Some(End::Whole);
-    let says_something = |content: &Content| content.form == read::TEXT && !content.data.is_empty();
+    let says_something = |content: &Content| content.form == TEXT && !content.data.is_empty();
     let what = if !received.images.is_empty() {
         whole.then_some(What::Images(received.images))?
     } else if received
@@ -357,10 +358,10 @@ mod tests {
     use super::*;
     use crate::features::clipboard::files::BOOKMARK;
     use crate::features::clipboard::files::testing::{PHOTO, REPORT};
-    use crate::features::clipboard::image::testing::image;
-    use crate::features::clipboard::message::Sender as Messages;
-    use crate::features::clipboard::message::testing::content;
     use crate::features::clipboard::platform::block_every_signal;
+    use crate::support::clipboard::image::testing::image;
+    use crate::support::clipboard::message::Sender as Messages;
+    use crate::support::clipboard::message::testing::content;
     use crate::support::system::end_this_process_after;
     use crate::testing::{Folder, PATIENCE, keep_the_record, recorded_with, wait};
 
@@ -392,18 +393,18 @@ mod tests {
         match plays.parse().unwrap() {
             READS => {
                 messages.began(false).unwrap();
-                messages.content(0, read::TEXT, b"text").unwrap();
+                messages.content(0, TEXT, b"text").unwrap();
                 messages.ended(End::Whole).unwrap();
             }
             SENDS_TEXT_AND_HANGS => {
                 end_this_process_after(Duration::from_secs(1));
                 messages.began(false).unwrap();
-                messages.content(0, read::TEXT, b"text").unwrap();
+                messages.content(0, TEXT, b"text").unwrap();
                 hang();
             }
             HANGS => {
                 messages.began(false).unwrap();
-                messages.content(0, read::TEXT, b"hangs").unwrap();
+                messages.content(0, TEXT, b"hangs").unwrap();
                 if let Some(sent) = std::env::var_os(SENT) {
                     std::fs::write(sent, "").unwrap();
                 }
@@ -416,7 +417,7 @@ mod tests {
             IS_CUT_OFF => {
                 use std::io::Write;
                 messages.began(false).unwrap();
-                messages.content(0, read::TEXT, b"text").unwrap();
+                messages.content(0, TEXT, b"text").unwrap();
                 (&pipe)
                     .write_all(
                         b"{\"content\":{\"item\":0,\"form\":\"public.rtf\",\"length\":9}}\n{",
@@ -429,17 +430,17 @@ mod tests {
             MAY_NOT_READ => messages.ended(End::NotAllowed).unwrap(),
             FINDS_WHAT_IS_FOR_A_MOMENT => {
                 messages.began(false).unwrap();
-                messages.content(0, read::TEXT, b"text").unwrap();
+                messages.content(0, TEXT, b"text").unwrap();
                 messages.ended(End::ForAMoment).unwrap();
             }
             IS_FROM_ANOTHER_DEVICE => {
                 messages.began(true).unwrap();
-                messages.content(0, read::TEXT, b"text").unwrap();
+                messages.content(0, TEXT, b"text").unwrap();
                 messages.ended(End::Whole).unwrap();
             }
             FINDS_EMPTY_TEXT => {
                 messages.began(false).unwrap();
-                messages.content(0, read::TEXT, b"").unwrap();
+                messages.content(0, TEXT, b"").unwrap();
                 messages.content(0, "public.html", b"<b>").unwrap();
                 messages.ended(End::Whole).unwrap();
             }

@@ -17,8 +17,8 @@ use std::thread;
 use std::time::Duration;
 
 use super::history::History;
-use super::image::{self, Image, Images, PNG, TIFF};
-use super::message::{self, End, Sender};
+use crate::support::clipboard::image::{self, Image, Images, PNG, TIFF};
+use crate::support::clipboard::message::{self, End, Sender};
 use crate::support::store::Failure;
 use crate::support::system::end_this_process_after;
 
@@ -198,7 +198,7 @@ mod tests {
     use super::*;
     use crate::features::clipboard::history::key::testing::Memory;
     use crate::features::clipboard::history::{Clip, Kind};
-    use crate::features::clipboard::image::testing::{CMYK, Fake, image};
+    use crate::support::clipboard::image::testing::{CMYK, Fake, image};
     use crate::testing::{Folder, PATIENCE, another_process, wait};
 
     /// Some time in December 2026.
