@@ -525,4 +525,7 @@ test("the pointer stays an arrow over all of a row, and is a hand over the butto
   const buttons = [...row("Slack").querySelectorAll("button")];
   expect(buttons.map((button) => button.className)).toEqual(["app-line", "cross"]);
   expect(buttons.map((button) => getComputedStyle(button).cursor)).toEqual(["default", "pointer"]);
+  await type("S");
+  const clear = screen.getByRole("button", { name: "検索を消去" });
+  expect(getComputedStyle(clear).cursor).toBe("pointer");
 });

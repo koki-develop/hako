@@ -4,6 +4,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { BotMark } from "../shared/ui/BotMark";
 import { Choices } from "./asking/Choices";
 import { begin } from "./asking/choosing";
+import { Form } from "./asking/Form";
 import { Wants } from "./composer/Composer";
 import { Offers } from "./composer/Offers";
 import { Queue } from "./composer/Queue";
@@ -17,6 +18,7 @@ import { Make } from "./making/Make";
 import { MarkPicker } from "./making/MarkPicker";
 import { Schedules } from "./making/Schedules";
 import type { Lively } from "./marks/lively";
+import { Menu } from "./Menu";
 import { Sidebar } from "./sidebar/Sidebar";
 
 import "../shared/style/values.css";
@@ -106,6 +108,28 @@ test("the pointer stays an arrow over the rows of a menu, and is a hand over wha
   fireEvent.click(opens);
   const rows = screen.getAllByRole("menuitemradio");
   expect(new Set(rows.map(cursorOf))).toEqual(new Set(["default"]));
+});
+
+test("the pointer stays an arrow over a row of a menu that deletes", () => {
+  const nothing = () => {};
+  render(
+    <Menu
+      label="Bot"
+      rows={[{ name: "削除…", danger: true }]}
+      byKey={false}
+      onClose={nothing}
+      onChoose={nothing}
+    />,
+  );
+  expect(cursorOf(screen.getByRole("menuitem"))).toBe("default");
+});
+
+test("the pointer turns into a hand over a field that opens a menu", () => {
+  const options = ["a", "b", "c", "d", "e", "f", "g"].map((value) => ({ value, label: value }));
+  const field = { description: null, required: true, type: "one", options, value: null } as const;
+  const fields = ["国", "言語"].map((key) => ({ ...field, key, label: key }));
+  render(<Form asks="" fields={fields} filled={{ 国: [], 言語: [] }} onFill={() => {}} />);
+  expect(screen.getAllByRole("combobox").map(cursorOf)).toEqual(["pointer", "pointer"]);
 });
 
 test("the pointer stays an arrow over the commands above the box to write in", () => {

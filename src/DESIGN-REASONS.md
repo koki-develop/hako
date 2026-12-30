@@ -189,9 +189,9 @@ The box to write to a Bot in, the form of a Bot and the search of the launcher h
 
 ## The pointer
 
-- A click feels heavier under the hand than under the arrow. So what does something or leads elsewhere has the hand: a button, a switch, a link, and what opens a menu. What is pressed all day and changes only what shows has the arrow: a Bot or a worker in the list, a line that folds open, a category of the settings, and what is chosen from a menu or among options.
+- A click feels heavier under the hand than under the arrow. So what is pressed to have something done has the hand: a button, a switch, a link, and the button or field that opens a menu. The rows, pressed all day and mostly to look at something, have the arrow: a Bot or a worker in the list, a line that folds open, a category of the settings, and the rows of a menu and of options.
 - The kind of the part decides, and not what a press does: 「キャンセル」 does nothing, and the pointer would change on the way from it to 「作成」.
-- Where the look leaves it open, what is beside it decides, so that the pointer does not change back and forth. In the settings a hotkey and a menu have the hand of the switches above and below them, while in the list of the apps the hotkey is a part of the row. The sign that shows the workers of a Bot is a part of its row too.
+- Where the look leaves it open, what is beside it decides, so that the pointer does not change back and forth. In the settings the fields for a hotkey and for one of many have the hand of the switches above and below them, while in the list of the apps the hotkey is a part of the row. In the row of a permission all of it presses the switch, and so has the hand. The sign that shows the workers of a Bot is a part of its row too.
 - A picture and a file in a conversation have the hand, each a thing by itself with a surface. Over the large picture it is the arrow again, as all of the window closes it.
 - [Apple](https://developer.apple.com/design/human-interface-guidelines/pointing-devices) has the hand over links alone. [Radix](https://www.radix-ui.com/themes/docs/theme/cursors) starts from the arrow too, but lets an app choose for buttons, switches and the rows of menus apart, as is done here.
 

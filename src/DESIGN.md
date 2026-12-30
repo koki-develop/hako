@@ -37,7 +37,7 @@ The menu of the menu bar and the dialogs macOS draws (`dialog.rs`) look as macOS
 ## Pointer and keys
 
 - What can be pressed looks like it, and what cannot does not. Every button changes its shade under the pointer, and more when pressed. A button has a grey surface; what holds a value has an edge (`--field-edge`).
-- The pointer is a hand over a button, a switch or a link, and an arrow over rows, menus, options and all of the launcher: `shared/ui/buttons.tsx`.
+- The pointer is a hand over buttons, what opens a menu, switches and links, an arrow over rows, options and the launcher: `shared/ui/buttons.tsx`.
 - Enter acts on the row that shows as selected at that moment. While something over a list has the keyboard, the selected row of the list is fainter, so that one selection stands out.
 - Escape goes back one step. A screen with no other way back in sight has a button for it.
 - A button that is seldom used may show only under the pointer. The keyboard and VoiceOver reach it all the same, and it shows then.
