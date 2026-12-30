@@ -1,5 +1,7 @@
 //! What a Bot asks before it goes on, in words. No Tauri types.
 
+use hako_runner::messages::{Day, When};
+
 use super::conversation::question::{About, Wanted};
 
 pub fn sentence(about: &About) -> String {
@@ -11,11 +13,57 @@ pub fn sentence(about: &About) -> String {
         About::ChangeBot(name) => format!("Bot「{name}」の更新を許可しますか？"),
         About::RenameBot(name) => format!("Bot「{name}」の名前の変更を許可しますか？"),
         About::MessageBot(name) => format!("Bot「{name}」へのメッセージの送信を許可しますか？"),
+        About::MakeSchedule(name) => format!("スケジュール「{name}」の作成を許可しますか？"),
+        About::ChangeSchedule(name) => format!("スケジュール「{name}」の更新を許可しますか？"),
         About::Use(tool) => spaced(tool, "の使用を許可しますか？"),
         About::Ask(question)
         | About::OfServer {
             message: question, ..
         } => question.clone(),
+    }
+}
+
+/// When something is to be done, such as `毎週月曜 10:00`.
+pub fn when(when: &When) -> String {
+    use Day::{Fri, Mon, Sat, Sun, Thu, Tue, Wed};
+    let short = |number: &str| number.trim_start_matches('0').to_string();
+    // As in `9:00`, and `0:30`.
+    let clock = |time: &str| time.strip_prefix('0').unwrap_or(time).to_string();
+    match when {
+        When::Daily { time } => format!("毎日 {}", clock(time)),
+        When::Weekly { days, time } => {
+            let days = match days.as_slice() {
+                [Mon, Tue, Wed, Thu, Fri] => "平日".into(),
+                [Mon, Tue, Wed, Thu, Fri, Sat, Sun] => "毎日".into(),
+                [day] => format!("毎週{}曜", of_week(*day)),
+                days => {
+                    let days: String = days.iter().map(|day| of_week(*day)).collect();
+                    format!("毎週{days}")
+                }
+            };
+            format!("{days} {}", clock(time))
+        }
+        When::Monthly { day, time } => format!("毎月{day}日 {}", clock(time)),
+        When::Interval { minutes } if minutes % 60 == 0 => format!("{}時間ごと", minutes / 60),
+        When::Interval { minutes } => format!("{minutes}分ごと"),
+        When::Once { date, time } => {
+            let mut parts = date.splitn(3, '-').skip(1).map(short);
+            let (month, day) = (parts.next(), parts.next());
+            let (month, day) = (month.unwrap_or_default(), day.unwrap_or_default());
+            format!("{month}/{day} {}", clock(time))
+        }
+    }
+}
+
+fn of_week(day: Day) -> &'static str {
+    match day {
+        Day::Mon => "月",
+        Day::Tue => "火",
+        Day::Wed => "水",
+        Day::Thu => "木",
+        Day::Fri => "金",
+        Day::Sat => "土",
+        Day::Sun => "日",
     }
 }
 
@@ -63,6 +111,8 @@ fn kind(about: &About) -> String {
         About::ChangeBot(_) => "Bot の更新の許可".into(),
         About::RenameBot(_) => "Bot の名前の変更の許可".into(),
         About::MessageBot(_) => "メッセージの送信の許可".into(),
+        About::MakeSchedule(_) => "スケジュールの作成の許可".into(),
+        About::ChangeSchedule(_) => "スケジュールの更新の許可".into(),
         About::Ask(_) => "質問への回答".into(),
         About::OfServer { wants, .. } => format!("MCP サーバーからの{}", of_server(*wants)),
     }
@@ -89,6 +139,8 @@ fn spaced(before: &str, after: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn server_asks(wants: Wanted) -> About {
@@ -96,6 +148,39 @@ mod tests {
             server: "deploy".into(),
             message: "どの環境？".into(),
             wants,
+        }
+    }
+
+    #[test]
+    fn says_when_something_is_to_be_done() {
+        for (is, expected) in [
+            (json!({"repeat": "daily", "time": "09:00"}), "毎日 9:00"),
+            (json!({"repeat": "daily", "time": "00:30"}), "毎日 0:30"),
+            (
+                json!({"repeat": "weekly", "days": ["mon"], "time": "10:00"}),
+                "毎週月曜 10:00",
+            ),
+            (
+                json!({"repeat": "weekly", "days": ["mon", "wed", "sun"], "time": "10:00"}),
+                "毎週月水日 10:00",
+            ),
+            (
+                json!({"repeat": "weekly", "days": ["mon", "tue", "wed", "thu", "fri"], "time": "10:00"}),
+                "平日 10:00",
+            ),
+            (
+                json!({"repeat": "monthly", "day": 31, "time": "10:00"}),
+                "毎月31日 10:00",
+            ),
+            (json!({"repeat": "interval", "minutes": 90}), "90分ごと"),
+            (json!({"repeat": "interval", "minutes": 120}), "2時間ごと"),
+            (
+                json!({"repeat": "once", "date": "2027-01-05", "time": "09:00"}),
+                "1/5 9:00",
+            ),
+        ] {
+            let is: When = serde_json::from_value(is).unwrap();
+            assert_eq!(when(&is), expected);
         }
     }
 

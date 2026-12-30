@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::messages::{ChangedBot, NewBot};
+use crate::messages::{ChangedBot, ChangedSchedule, NewBot, NewSchedule, OneSchedule};
 
 /// The name of the server. Claude Code puts it before the name of each tool.
 pub const NAME: &str = "hako";
@@ -26,11 +26,17 @@ const LIST: &str = "list_bots";
 const CREATE: &str = "create_bot";
 const UPDATE: &str = "update_bot";
 const TELL: &str = "message_bot";
+const LIST_SCHEDULES: &str = "list_schedules";
+const CREATE_SCHEDULE: &str = "create_schedule";
+const UPDATE_SCHEDULE: &str = "update_schedule";
+const DELETE_SCHEDULE: &str = "delete_schedule";
 
 /// The ones that Claude Code does not look into before it uses them. A Bot can have read
-/// something that wants it to make or change one, or to have one do something, so those are
-/// not among them: the check of auto mode has to find nothing wrong first.
-const ALLOWED: [&str; 4] = [START, MESSAGE, STOP, LIST];
+/// something that wants it to make or change one, to have one do something, or to do something
+/// itself later, so those are not among them: the check of auto mode has to find nothing wrong
+/// first.
+const ALLOWED: [&str; 6] = [START, MESSAGE, STOP, LIST, LIST_SCHEDULES, DELETE_SCHEDULE];
+const CHECKED: [&str; 5] = [CREATE, UPDATE, TELL, CREATE_SCHEDULE, UPDATE_SCHEDULE];
 
 /// The error that JSON-RPC has for what is not there.
 const NO_METHOD: i64 = -32601;
@@ -64,6 +70,14 @@ pub enum Tool {
     UpdateBot(ChangedBot),
     #[serde(rename = "message_bot")]
     MessageBot(Letter),
+    #[serde(rename = "list_schedules")]
+    ListSchedules {},
+    #[serde(rename = "create_schedule")]
+    CreateSchedule(NewSchedule),
+    #[serde(rename = "update_schedule")]
+    UpdateSchedule(ChangedSchedule),
+    #[serde(rename = "delete_schedule")]
+    DeleteSchedule(OneSchedule),
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
@@ -92,7 +106,7 @@ pub fn allowed() -> String {
 /// Whether this is one of them, as Claude Code has it.
 pub fn is_tool(name: &str) -> bool {
     let name = name.strip_prefix(&format!("mcp__{NAME}__"));
-    name.is_some_and(|name| ALLOWED.contains(&name) || [CREATE, UPDATE, TELL].contains(&name))
+    name.is_some_and(|name| ALLOWED.contains(&name) || CHECKED.contains(&name))
 }
 
 /// What a Bot has done with this, if it is one of them.
@@ -186,6 +200,31 @@ fn tools() -> Value {
     };
     let text = |description: &str| json!({ "type": "string", "description": description });
     let worker = text("Its number, as in w3.");
+    let schedule = text("Its ID.");
+    let prompt = text("What you are to do then.");
+    let when = json!({
+        "type": "object",
+        "description": "On the clock of the user.",
+        "properties": {
+            "repeat": {
+                "type": "string",
+                "enum": ["daily", "weekly", "monthly", "interval", "once"],
+            },
+            "time": text("As in 09:00. For all but interval."),
+            "days": {
+                "type": "array",
+                "items": {
+                    "type": "string",
+                    "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+                },
+                "description": "For weekly.",
+            },
+            "day": { "type": "integer", "description": "For monthly, 1 to 31." },
+            "minutes": { "type": "integer", "description": "For interval." },
+            "date": text("As in 2026-12-30. For once."),
+        },
+        "required": ["repeat"],
+    });
     // Kept to what a Bot cannot do without: what else it is to know, the answers
     // and the errors say when it matters.
     let mut tools = json!([
@@ -254,6 +293,35 @@ fn tools() -> Value {
                 "reply_to": text("The ID of the request that this is the reply to."),
             }),
             &["bot", "message"],
+        ),
+        tool(LIST_SCHEDULES, "Lists your schedules.", json!({}), &[]),
+        tool(
+            CREATE_SCHEDULE,
+            "Makes a schedule. At each of its times, the prompt comes to you as a message in \
+             this conversation, also when the user is away.",
+            json!({
+                "name": text("A few words, for the user."),
+                "prompt": prompt,
+                "when": when,
+            }),
+            &["name", "prompt", "when"],
+        ),
+        tool(
+            UPDATE_SCHEDULE,
+            "Changes a schedule. What is left out stays.",
+            json!({
+                "schedule": schedule,
+                "name": { "type": "string" },
+                "prompt": prompt,
+                "when": when,
+            }),
+            &["schedule"],
+        ),
+        tool(
+            DELETE_SCHEDULE,
+            "Deletes a schedule.",
+            json!({ "schedule": schedule }),
+            &["schedule"],
         ),
     ]);
     // Longer than it is without this, Claude Code keeps it in a file, and the Bot sees only

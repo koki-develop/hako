@@ -27,8 +27,11 @@ use super::asked::{Asked, OfServer};
 use super::markdown;
 use super::picture::{About, Line as Where, Place};
 use super::said::{self, Image, Part};
+use super::schedules::Schedule;
 use super::trouble::Trouble;
+use super::words;
 use hako_runner::Sent;
+use hako_runner::messages;
 use hako_runner::reports::{self, How, Kind as Passes, Of};
 use line::{
     Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Origin, Status, Text,
@@ -116,6 +119,25 @@ pub enum What {
         /// Whether there is a text to it ([`Conversation::output`]).
         output: bool,
     },
+    /// The Bot made a schedule, or changed or deleted one.
+    Schedule {
+        name: String,
+        /// The one it had, if that is another one.
+        before: Option<String>,
+        did: Put,
+        /// In words.
+        when: String,
+        /// Whether there is something to do then ([`Conversation::output`]).
+        output: bool,
+    },
+    /// The time of a schedule came, and the Bot began with it.
+    Scheduled {
+        name: String,
+        /// The time that it was for, on the clock of the user, as in `2026-12-30T09:00`.
+        due: String,
+        /// Whether there is something to do ([`Conversation::output`]).
+        output: bool,
+    },
     /// An MCP server asked the user something, and that is over.
     Server(OfServer),
     /// Claude Code could not go on, for the reason it gives.
@@ -142,7 +164,7 @@ impl What {
             } | What::Message {
                 did: Passed::Received | Passed::GotReply | Passed::Ended,
                 ..
-            }
+            } | What::Scheduled { .. }
         )
     }
 }
@@ -156,6 +178,51 @@ pub struct OfBot {
     pub before: Option<String>,
     pub created: bool,
     pub hunks: Vec<Hunk>,
+}
+
+/// What a Bot did with a schedule, kept in the same way.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OfSchedule {
+    name: String,
+    before: Option<String>,
+    did: Put,
+    when: messages::When,
+    prompt: String,
+}
+
+impl OfSchedule {
+    pub fn made(is: &Schedule) -> OfSchedule {
+        OfSchedule {
+            name: is.name.clone(),
+            before: None,
+            did: Put::Created,
+            when: is.when.clone(),
+            prompt: is.prompt.clone(),
+        }
+    }
+
+    pub fn changed(before: &Schedule, now: &Schedule) -> OfSchedule {
+        OfSchedule {
+            before: (before.name != now.name).then(|| before.name.clone()),
+            did: Put::Changed,
+            ..OfSchedule::made(now)
+        }
+    }
+
+    pub fn deleted(is: &Schedule) -> OfSchedule {
+        OfSchedule {
+            did: Put::Deleted,
+            ..OfSchedule::made(is)
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Put {
+    Created,
+    Changed,
+    Deleted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -652,6 +719,15 @@ impl Conversation {
                     let with = (of.bot, of.name);
                     self.passed(with, did, of.request, text, id, at.clone(), changes);
                 }
+                Of::Schedule(of) => {
+                    let output = (!report.text.trim().is_empty()).then_some(report.text);
+                    let what = What::Scheduled {
+                        name: of.name,
+                        due: of.at,
+                        output: output.is_some(),
+                    };
+                    self.did(id, at.clone(), what, output.map(Output::Text), changes);
+                }
             }
         }
     }
@@ -727,6 +803,24 @@ impl Conversation {
             output: output.shows(),
         };
         let output = Some(output).filter(Output::shows);
+        self.did(id, at, what, output, changes);
+    }
+
+    fn of_schedule(
+        &mut self,
+        of: OfSchedule,
+        id: String,
+        at: Option<String>,
+        changes: &mut Vec<Change>,
+    ) {
+        let output = (of.did != Put::Deleted).then_some(Output::Text(of.prompt));
+        let what = What::Schedule {
+            name: of.name,
+            before: of.before,
+            did: of.did,
+            when: words::when(&of.when),
+            output: output.is_some(),
+        };
         self.did(id, at, what, output, changes);
     }
 
@@ -1554,6 +1648,18 @@ impl Conversation {
                 }
                 None
             }
+            hako_runner::Tool::ListSchedules {}
+            | hako_runner::Tool::CreateSchedule(_)
+            | hako_runner::Tool::UpdateSchedule(_)
+            | hako_runner::Tool::DeleteSchedule(_) => {
+                // What it is to do can have anything in it.
+                let rest = result.content.as_ref().map(Content::rest);
+                answer = rest.unwrap_or_default();
+                if let Some(did) = tool::kept(line) {
+                    self.of_schedule(did, id.into(), at.clone(), changes);
+                }
+                None
+            }
             _ if result.is_error => None,
             hako_runner::Tool::Start(task) => {
                 hako_runner::started(&answer).map(|worker| (worker, Did::Started, task.prompt))
@@ -1700,10 +1806,13 @@ fn part_id(line: &str, at: usize, count: usize) -> String {
     }
 }
 
-/// Whether Hako said it: for a Bot to its worker or to another one, or to a Bot of its workers.
-/// Nothing else that no person says has this origin.
+/// Whether Hako said it: for a Bot to its worker or to another one, to a Bot of its workers, or
+/// as the time of a schedule came. Nothing else that no person says has the first origin, and
+/// what Claude Code does at set times itself has the second one too, but no words of Hako.
 fn is_of_no_person(origin: Option<&Origin>) -> bool {
-    origin.is_some_and(|origin| origin.kind == "unclassified")
+    origin.is_some_and(|Origin { kind, subkind }| {
+        kind == "unclassified" || subkind.as_deref() == Some("scheduled-trigger")
+    })
 }
 
 /// When Claude Code said a line.
@@ -1853,6 +1962,7 @@ mod tests {
     mod bots;
     mod hooks;
     mod messages;
+    mod schedules;
     mod unknown;
     mod workers;
 
@@ -2015,6 +2125,14 @@ mod tests {
                     removed,
                     ..
                 } => format!("{name} {before:?} {created} +{added} -{removed}"),
+                What::Schedule {
+                    name,
+                    before,
+                    did,
+                    when,
+                    ..
+                } => format!("{name} {before:?} {did:?} {when}"),
+                What::Scheduled { name, due, .. } => format!("{name} {due}"),
                 What::Printed { text } => {
                     format!("printed {}", text.lines().next().unwrap_or_default())
                 }

@@ -125,6 +125,8 @@ export type What =
   | { type: "worker"; worker: number; did: Did; output: boolean }
   | ({ type: "bot" } & OfBot)
   | ({ type: "message" } & Passed)
+  | ({ type: "schedule" } & OfSchedule)
+  | ({ type: "scheduled" } & Scheduled)
   | ({ type: "trouble" } & Trouble);
 
 // The Bot made a Bot, `bot` being its ID, or changed one. `before` is the name that it had,
@@ -149,6 +151,19 @@ export type Passed = {
   request: string;
   output: boolean;
 };
+
+// The Bot made a schedule, or changed or deleted one. `before` is the name that it had, if that
+// was another one, `when` is in words, and `output` is whether there is something to do then.
+export type OfSchedule = {
+  name: string;
+  before: string | null;
+  did: "created" | "changed" | "deleted";
+  when: string;
+  output: boolean;
+};
+
+// The time of a schedule came. `due` is the one that it was for, as in `2026-12-30T09:00`.
+export type Scheduled = { name: string; due: string; output: boolean };
 
 // What a Bot waits for another one to reply to, since when in milliseconds.
 export type Awaited = { request: string; since: number };
@@ -215,6 +230,8 @@ export type Question = {
     | { type: "plan"; text: string }
     // To another Bot, as it is.
     | { type: "message"; text: string }
+    // All of a schedule as it is to be.
+    | { type: "schedule"; renamed: [string, string] | null; when: string; text: string }
     | { type: "choices"; questions: ChoiceQuestion[] }
     // Of an MCP server. Without a field, it is only a yes or a no.
     | { type: "form"; server: string; fields: Field[] }

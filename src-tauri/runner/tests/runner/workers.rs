@@ -280,7 +280,11 @@ fn answers_for_the_tools_and_tells_nobody() {
             "list_bots",
             "create_bot",
             "update_bot",
-            "message_bot"
+            "message_bot",
+            "list_schedules",
+            "create_schedule",
+            "update_schedule",
+            "delete_schedule"
         ]
     );
     assert_eq!((&ping["id"], &ping["result"]), (&json!("p"), &json!({})));
@@ -321,12 +325,19 @@ fn starts_a_worker_with_what_the_bot_has_and_what_is_for_workers() {
         "{of_worker}"
     );
     let of_bot = host.written("arguments");
-    // What it does with the Bots besides listing them is for the check of auto mode.
-    assert!(
-        of_bot.trim_end().ends_with("--allowedTools mcp__hako__start_worker,mcp__hako__message_worker,mcp__hako__stop_worker,mcp__hako__list_bots"),
-        "{of_bot}"
-    );
-    assert!(!of_bot.contains("--disallowedTools"), "{of_bot}");
+    // What it does with the Bots besides listing them is for the check of auto mode, and so is
+    // what it is to do later.
+    let tools = [
+        "start_worker",
+        "message_worker",
+        "stop_worker",
+        "list_bots",
+        "list_schedules",
+        "delete_schedule",
+    ];
+    let tools = tools.map(|name| format!("mcp__hako__{name}")).join(",");
+    let ends = format!("--allowedTools {tools} --disallowedTools CronCreate");
+    assert!(of_bot.trim_end().ends_with(&ends), "{of_bot}");
 }
 
 #[test]

@@ -179,6 +179,7 @@ pub struct ErrorParams {
 #[derive(Debug, Deserialize)]
 pub struct Origin {
     pub kind: String,
+    pub subkind: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

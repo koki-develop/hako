@@ -26,6 +26,7 @@ use super::hako_bots;
 use super::notices::{self, Notices};
 use super::picture::asked_at;
 use super::said::Part;
+use super::schedules::{self, Awake};
 use super::talks::{Changes, Returned, Row, Setup, Taken, Talks, Told, bot_of};
 use crate::base::ai::AtWork;
 use crate::base::windows::Stood;
@@ -386,7 +387,19 @@ pub fn start(app: &AppHandle) {
         } else if let Err(error) = talks.tell_of_unfinished() {
             log::error!("failed to read the Bots for what broke off: {error}");
         }
+        follow_clock(&app, talks);
     });
+}
+
+/// Has the Bots do what they do at set times. A full minute is soon enough for all of them,
+/// and a Mac that slept through one looks once it is awake.
+fn follow_clock(app: &AppHandle, talks: &Talks) {
+    let mut awake = None;
+    while !app.state::<State>().handed_on.load(Ordering::Acquire) {
+        let is_needed = ai::is_on(app) && talks.look_at_clock();
+        awake = is_needed.then(|| awake.take().unwrap_or_else(Awake::new));
+        thread::sleep(schedules::to_next_minute());
+    }
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {

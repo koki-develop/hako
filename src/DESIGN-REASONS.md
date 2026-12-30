@@ -29,6 +29,7 @@ The parts there are, and what each is for. Take one of these before you make ano
 | say what failed                                      | one line in `--danger` where it happened; in a conversation `bots/conversation/Trouble.tsx`, above the box to write in `bots/composer/Held.tsx` |
 | say in a conversation what is no failure             | the quiet line of a step (`bots/conversation/Line.tsx`), which opens what it is about                                                           |
 | say what went between two Bots, or was told a worker | the same line with a picture of the other Bot (`bots/conversation/MessageLine.tsx`), which opens the message                                    |
+| say that something began at its time                 | the same line with a clock (`bots/conversation/ScheduleLine.tsx`), which opens what is to be done                                               |
 | warn of what may deceive the user                    | `AlertMark` and a line in `--danger`, below the question (`bots/asking/OfServer.tsx`)                                                           |
 | say that a list is empty                             | one quiet line in its place                                                                                                                     |
 | let something float                                  | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                                                                                             |
@@ -97,6 +98,13 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - While a Bot waits for a reply, the line of what it sent says so, with a spinner and the time, and says that it was sent once that is over. The Bot can be done with its answer by then or go on with something else, so a line at the end, as while it works, would be wrong. Its row in the list has the spinner too: with no sign it looks as if it were done.
 - The Bot that was asked has a line for its reply as well. Without it, the short answer after that reads as if it were for the user.
 - That no reply comes is a line which does not open, as there is no message.
+
+## What a Bot does at set times
+
+- That it began is a line, as with what another Bot asks: the user did not write it now, and wants what comes of it. A clock stands in the place of the face.
+- The line has the day and the time, as it can be read days later, and nothing else in a conversation says when it was. When it began five minutes late or more, as the Mac slept, the time that it was for stands behind it. Before that, the two would only look like a mistake.
+- What the Bot did with a schedule has its times behind it: they are what the user checks, and what the Bot can have got wrong.
+- The one that is asked about has the times and all that is to be done in the frame, also what stays as it was. A change of the time alone would not say what runs then.
 
 ## The bubble of what waits for an answer
 

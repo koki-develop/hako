@@ -13,3 +13,4 @@
 {"conversation":"b1","ask":"StopOne"}
 {"conversation":"","ask":{"Pause":{"number":1}}}
 {"conversation":"","ask":"GoOn"}
+{"conversation":"b1","ask":{"Due":[{"id":"6a1f0c52-3c0f-4c51-9d0a-0f1d2c3b4a50","text":"<schedule name=\"朝のまとめ\" at=\"2026-12-30T09:00\">\nまとめて\n</schedule>"}]}}

@@ -2,7 +2,7 @@
 // Nothing here draws or asks anything.
 
 import { decided, named as withSpace } from "../asking/asks";
-import type { End, Hunk, Item, OfBot, Output, Passed, Tool, What } from "../backend";
+import type { End, Hunk, Item, OfBot, OfSchedule, Output, Passed, Tool, What } from "../backend";
 import { type Code, fileName, firstLine, siteOf, time } from "./work";
 
 // One that has ended.
@@ -49,6 +49,20 @@ export function ofBot({ name, before, created }: OfBot): Words {
   if (created) return words("Bot「", name, "」を作成しました");
   if (before === null) return words("Bot「", name, "」を更新しました");
   return words("Bot「", before, "」の名前を「", name, "」に変更しました");
+}
+
+const PUT = { created: "作成", changed: "更新", deleted: "削除" };
+
+// What the Bot did with a schedule.
+export function ofSchedule({ name, before, did }: OfSchedule): Words {
+  const words = (...texts: string[]) => texts.map((text) => ({ text }));
+  if (before === null) return words("スケジュール「", name, `」を${PUT[did]}しました`);
+  return words("スケジュール「", before, "」の名前を「", name, "」に変更しました");
+}
+
+// That the Bot began with something as its time came.
+export function ofScheduled(name: string): Words {
+  return [{ text: withSpace(name) }, { text: "を開始しました" }];
 }
 
 const PASSED: Record<Passed["did"], string> = {

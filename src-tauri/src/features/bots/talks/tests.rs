@@ -29,6 +29,7 @@ mod listing;
 mod messages;
 mod running;
 mod saying;
+mod schedules;
 mod unfinished;
 mod workers;
 

@@ -31,8 +31,8 @@ const STOPPED: &str =
     r#"result '"is_error":true,"terminal_reason":"aborted_streaming"'; state idle"#;
 const USED_UP: &str = r#"result '"is_error":true,"api_error":"usage_limit_reached","api_error_status":429,"result":"used up"'; state idle"#;
 
-struct Bots {
-    host: Host,
+pub struct Bots {
+    pub host: Host,
     messages: RefCell<Vec<Message>>,
     /// How far it was looked, for each kind of thing.
     seen: RefCell<Vec<(String, usize)>>,
@@ -40,7 +40,7 @@ struct Bots {
 
 impl Bots {
     /// Starts these.
-    fn new(names: &[&str]) -> Bots {
+    pub fn new(names: &[&str]) -> Bots {
         let bots = Bots {
             host: Host::new(),
             messages: RefCell::default(),
@@ -52,11 +52,11 @@ impl Bots {
         bots
     }
 
-    fn start(&self, name: &str) {
+    pub fn start(&self, name: &str) {
         self.start_with(name, DOES);
     }
 
-    fn start_with(&self, name: &str, script: &str) {
+    pub fn start_with(&self, name: &str, script: &str) {
         let start = Start {
             folder: self.host.folder().join(name),
             workers: Some(Box::new(Workers {
@@ -73,7 +73,7 @@ impl Bots {
         self.host.ask_in(name, Ask::Start(start));
     }
 
-    fn does(&self, name: &str, time: usize, what: &str) {
+    pub fn does(&self, name: &str, time: usize, what: &str) {
         // The file is there at once with all that is in it.
         let to = self.host.folder().join(name);
         self.host
@@ -81,7 +81,7 @@ impl Bots {
         std::fs::rename(to.join("next"), to.join(time.to_string())).unwrap();
     }
 
-    fn say(&self, name: &str, text: &str) {
+    pub fn say(&self, name: &str, text: &str) {
         let id = format!("u-{text}");
         let line = json!({"type": "user", "message": {"role": "user", "content": text},
             "parent_tool_use_id": null, "uuid": id});
@@ -127,7 +127,7 @@ impl Bots {
         self.messages.borrow_mut().push(message);
     }
 
-    fn event<T>(&self, kind: &str, name: &str, is: impl Fn(&Event) -> Option<T>) -> T {
+    pub fn event<T>(&self, kind: &str, name: &str, is: impl Fn(&Event) -> Option<T>) -> T {
         self.next_of(&format!("{kind} {name}"), |message| match &message.what {
             What::Happened(numbered) if message.conversation == name => is(&numbered.event),
             _ => None,
@@ -141,7 +141,7 @@ impl Bots {
             let all = reports::read(line["message"]["content"].as_str()?).into_iter();
             let of_bots = all.filter_map(|report| match report.of {
                 Of::Bot(of) => Some((of, report.text)),
-                Of::Worker(..) => None,
+                Of::Worker(..) | Of::Schedule(_) => None,
             });
             let of_bots: Vec<_> = of_bots.collect();
             (!of_bots.is_empty()).then_some((of_bots, line["shouldQuery"] != false))
@@ -149,7 +149,7 @@ impl Bots {
     }
 
     /// The only thing that it is told next, with who it is of and the request.
-    fn hears(&self, name: &str) -> (String, Kind, String, String) {
+    pub fn hears(&self, name: &str) -> (String, Kind, String, String) {
         let (mut all, wakes) = self.told(name);
         assert!(wakes && all.len() == 1, "{all:?}");
         let (of, text) = all.remove(0);
@@ -158,21 +158,21 @@ impl Bots {
     }
 
     /// What came of the next tool that it used.
-    fn result(&self, name: &str) -> Value {
+    pub fn result(&self, name: &str) -> Value {
         self.event("result", name, |event| {
             let line = line(event).filter(|line| line["type"] == "told")?;
             Some(line["answer"]["response"]["response"]["mcp_response"]["result"].clone())
         })
     }
 
-    fn result_text(&self, name: &str) -> (String, bool) {
+    pub fn result_text(&self, name: &str) -> (String, bool) {
         let result = self.result(name);
         let text = result["content"][0]["text"].as_str().unwrap();
         (text.into(), result["isError"] == true)
     }
 
     /// What there is between it and the others now.
-    fn state(&self, name: &str) -> (Vec<String>, bool) {
+    pub fn state(&self, name: &str) -> (Vec<String>, bool) {
         self.event("state", name, |event| match event {
             Event::WithBots { awaits, next } => {
                 let of = |is: &Awaited| {
@@ -189,24 +189,30 @@ impl Bots {
         while self.state(name).0.len() != count {}
     }
 
-    fn is_idle(&self, name: &str) {
+    pub fn is_idle(&self, name: &str) {
         self.event("idle", name, |event| {
             line(event).filter(|line| line["state"] == "idle").map(drop)
         });
     }
 
-    fn ended(&self, name: &str) {
+    pub fn ended(&self, name: &str) {
         self.event("ended", name, |event| {
             matches!(event, Event::Ended(_)).then_some(())
         });
     }
 
     /// Waits until all that was asked is done.
-    fn is_heard(&self) {
+    pub fn is_heard(&self) {
         self.host.ask_in("nobody", Ask::CatchUp { after: 0 });
         self.next_of("heard", |message| {
             (message.what == What::NotRunning).then_some(())
         });
+    }
+
+    /// All that was said by now.
+    pub fn so_far(&self) -> Vec<Message> {
+        self.is_heard();
+        self.messages.borrow().clone()
     }
 
     /// How often it was told something by the others so far.

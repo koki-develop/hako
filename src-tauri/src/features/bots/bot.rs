@@ -21,6 +21,7 @@ use serde_json::{Map, Value};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::asked::{self, Asked};
+use super::schedules::Schedule;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bot {
@@ -61,6 +62,9 @@ pub struct Bot {
     /// Bot had any. Only once, or what the Bot deletes would come back.
     #[serde(default)]
     pub carried_over: bool,
+    /// What it does at set times. Hako has them here only for when it is opened again.
+    #[serde(default)]
+    pub schedules: Vec<Schedule>,
     /// What another part of Hako, or a newer Hako, has in the file.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -175,6 +179,7 @@ impl Bots {
             unanswered: Vec::new(),
             unfinished: BTreeMap::new(),
             carried_over: true,
+            schedules: Vec::new(),
             rest: Map::new(),
         };
         fs::create_dir_all(self.folder(&bot.id))?;
@@ -486,7 +491,7 @@ mod tests {
             serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap(),
             serde_json::json!({
                 "name": "ghasec", "mark": 2, "sessions": ["s1"], "unread": false,
-                "workers": [], "expanded": false, "runs": {"model": null, "effort": null}, "unanswered": [], "unfinished": {}, "carried_over": false, "others": [{"name": "w1"}], "later": null,
+                "workers": [], "expanded": false, "runs": {"model": null, "effort": null}, "unanswered": [], "unfinished": {}, "carried_over": false, "schedules": [], "others": [{"name": "w1"}], "later": null,
             })
         );
     }

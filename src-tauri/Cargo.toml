@@ -58,6 +58,7 @@ bots = [
   "dep:hako-runner",
   "dep:idna",
   "dep:imagesize",
+  "dep:jiff",
   "dep:objc2-user-notifications",
   "dep:reqwest",
   "dep:rustls",
@@ -123,6 +124,12 @@ serde-saphyr = { version = "=3.1.0", default-features = false, features = [
 ], optional = true }
 # The images that go to a Bot, which Claude Code takes and keeps in base64.
 base64 = { version = "=0.23.1", optional = true }
+# The next time of a schedule of a Bot, on the clock of the user.
+jiff = { version = "=1.1.1", default-features = false, features = [
+  "std",
+  "tz-system",
+  "tzdb-zoneinfo",
+], optional = true }
 # How wide and high they are, without looking at what is in them.
 imagesize = { version = "=0.15.0", default-features = false, features = [
   "gif",

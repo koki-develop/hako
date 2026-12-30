@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { Item, Passed, What } from "../backend";
-import { duration, firstLine, saying, workedFor, workOf } from "./work";
+import { beganAt, duration, firstLine, saying, workedFor, workOf } from "./work";
 
 const AT = "2026-12-24T00:00:00Z";
 const item = (id: string, what: What, at: string | null = AT): Item => ({ id, at, what });
@@ -162,4 +162,22 @@ test("what a Bot says to its worker begins something as what the user says does"
   }
   // The step goes on.
   expect(work([step("a", null), message("gotReply")])).toMatchObject({ id: "a", asked: false });
+});
+
+test("says when something of a schedule began, and which time it was for when it was late", () => {
+  const due = "2026-12-30T09:00";
+  // On the clock of the user, as the time that it was for.
+  const at = (time: string) => new Date(time).toISOString();
+  expect(beganAt(at("2026-12-30T09:00:41"), due)).toBe("12/30 9:00");
+  expect(beganAt(at("2026-12-30T09:04:59"), due)).toBe("12/30 9:00");
+  expect(beganAt(at("2026-12-30T09:05"), due)).toBe("12/30 9:05（9:00 の分）");
+  expect(beganAt(at("2026-12-31T00:03"), "2026-12-30T23:50")).toBe(
+    "12/31 0:03（12/30 23:50 の分）",
+  );
+  expect(beganAt(null, due)).toBe("12/30 9:00");
+});
+
+test("thinks of what a schedule had it begin with", () => {
+  const what: What = { type: "scheduled", name: "a", due: "2026-12-30T09:00", output: true };
+  expect(work([item("a", what)])?.asked).toBe(true);
 });

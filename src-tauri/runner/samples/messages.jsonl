@@ -16,3 +16,10 @@
 {"conversation":"b1","what":"NotRunning"}
 {"conversation":"","what":{"Paused":{"number":1}}}
 {"conversation":"b1","what":"Unknown"}
+{"conversation":"b1","what":{"Asks":{"question":"q5","what":"ListSchedules"}}}
+{"conversation":"b1","what":{"Asks":{"question":"q6","what":{"CreateSchedule":{"name":"朝のまとめ","prompt":"まとめて","when":{"repeat":"daily","time":"09:00"}}}}}}
+{"conversation":"b1","what":{"Asks":{"question":"q7","what":{"CreateSchedule":{"name":"週","prompt":"a","when":{"repeat":"weekly","days":["mon","sun"],"time":"09:00"}}}}}}
+{"conversation":"b1","what":{"Asks":{"question":"q8","what":{"CreateSchedule":{"name":"月","prompt":"a","when":{"repeat":"monthly","day":31,"time":"09:00"}}}}}}
+{"conversation":"b1","what":{"Asks":{"question":"q9","what":{"UpdateSchedule":{"schedule":"1a2b3c4d","name":null,"prompt":null,"when":{"repeat":"interval","minutes":30}}}}}}
+{"conversation":"b1","what":{"Asks":{"question":"q10","what":{"UpdateSchedule":{"schedule":"1a2b3c4d","name":"a","prompt":"b","when":{"repeat":"once","date":"2026-12-30","time":"09:00"}}}}}}
+{"conversation":"b1","what":{"Asks":{"question":"q11","what":{"DeleteSchedule":{"schedule":"1a2b3c4d"}}}}}

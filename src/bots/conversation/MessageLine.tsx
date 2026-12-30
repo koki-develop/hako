@@ -10,24 +10,24 @@ import { useText } from "./useText";
 import { workedFor } from "./work";
 
 type MessageLineProps = {
-  // Of the other Bot.
-  picture: ReactNode;
+  // The names of its classes. With `begins`, it starts something new, as what the user says does.
+  kind: "of-message" | "of-message begins" | "of-schedule";
+  // Of the other Bot, if it is about one.
+  picture?: ReactNode;
   words: Words;
-  // Whether it starts something new, as what the user says does.
-  begins: boolean;
   // While it is open.
   text: string | null;
   onToggle?: () => void;
   children?: ReactNode;
 };
 
-// That a message went between a Bot and another one, or a worker, which the user did not write.
-// It opens the message.
-function MessageLine({ picture, words, begins, text, onToggle, children }: MessageLineProps) {
+// That a Bot was told something that the user did not write, or had it for another one. It opens
+// the text.
+export function MessageLine({ kind, picture, words, text, onToggle, children }: MessageLineProps) {
   const place = useRef<HTMLDivElement>(null);
   useInSight(place, text !== null);
   return (
-    <div className={begins ? "steps of-message begins" : "steps of-message"} ref={place}>
+    <div className={`steps ${kind}`} ref={place}>
       <Line picture={picture} words={words} isOpen={text !== null} onToggle={onToggle}>
         {children}
       </Line>
@@ -57,9 +57,9 @@ export function ToldLine({ picture, name, text, onOpened }: ToldLineProps) {
   };
   return (
     <MessageLine
+      kind="of-message begins"
       picture={picture}
       words={ofMessage(name, "received")}
-      begins
       text={isOpen ? text : null}
       onToggle={toggle}
     />
@@ -83,9 +83,9 @@ export function PassedLine({ talk, id, of, picture, awaited, onOpened }: PassedL
   const [text, toggle] = useText(talk, id, onOpened);
   return (
     <MessageLine
+      kind={of.did === "received" ? "of-message begins" : "of-message"}
       picture={picture}
       words={ofMessage(of.name, of.did, awaited !== undefined)}
-      begins={of.did === "received"}
       text={text}
       onToggle={of.output ? toggle : undefined}
     >

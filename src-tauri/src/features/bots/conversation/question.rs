@@ -11,6 +11,7 @@ use super::form::{self, Asked, Done, Field, Page, Unknown, Wants};
 use super::line::Text;
 use super::tool::{PLAN, QUESTION, title};
 use crate::features::bots::asked::{Became, OfServer};
+use crate::features::bots::schedules::Schedule;
 use crate::features::bots::{bot, words};
 
 /// It asks whether it may use a tool, or what the user wants.
@@ -65,6 +66,10 @@ pub enum About {
     RenameBot(String),
     /// To send something to the Bot with this name.
     MessageBot(String),
+    /// To make a schedule with this name.
+    MakeSchedule(String),
+    /// To change the schedule with this name.
+    ChangeSchedule(String),
     /// To use the tool with this name.
     Use(String),
     /// To know this, and maybe more.
@@ -107,6 +112,15 @@ pub enum Shown {
     },
     /// To another Bot, as it is.
     Message {
+        text: String,
+    },
+    /// All of a schedule as it is to be.
+    Schedule {
+        /// The name that it has, and the one it is to get.
+        renamed: Option<(String, String)>,
+        /// In words.
+        when: String,
+        /// What the Bot is to do then.
         text: String,
     },
     Choices {
@@ -193,13 +207,18 @@ pub struct Unasked {
     pub what: Option<(String, OfServer)>,
 }
 
-type LookUp<'a> = dyn Fn(&str) -> Option<(String, String)> + 'a;
+/// What there is of what it wants to change.
+pub struct Known<'a> {
+    /// The name of the Bot with an ID, and what it is to do.
+    pub bot: &'a dyn Fn(&str) -> Option<(String, String)>,
+    /// Its own schedule with an ID.
+    pub schedule: &'a dyn Fn(&str) -> Option<Schedule>,
+}
 
 impl Question {
     /// Reads the `control_request` with this ID. When it is none for the user, this is
-    /// the line to answer it with, as Claude Code waits for that one too. `bot` gives the
-    /// name of the Bot with an ID, and what it is to do.
-    pub fn read(id: String, line: &str, bot: &LookUp) -> Result<Question, Box<Unasked>> {
+    /// the line to answer it with, as Claude Code waits for that one too.
+    pub fn read(id: String, line: &str, there: &Known) -> Result<Question, Box<Unasked>> {
         let Request {
             subtype,
             tool_name,
@@ -209,7 +228,7 @@ impl Question {
             .map_or_else(|_| Request::default(), |line| line.request);
         match (subtype.as_str(), tool_name, input) {
             ("can_use_tool", Some(tool), Some(input)) => {
-                Ok(Question::new(id, item, tool, input, bot))
+                Ok(Question::new(id, item, tool, input, there))
             }
             ("elicitation", ..) => match form::read(line) {
                 Ok(asked) => Ok(Question::of_server(id, asked)),
@@ -249,7 +268,7 @@ impl Question {
         item: Option<String>,
         tool: String,
         input: Box<RawValue>,
-        bot: &LookUp,
+        there: &Known,
     ) -> Question {
         let known: Input = serde_json::from_str(input.get()).unwrap_or_default();
         let (about, shown) = match (tool.as_str(), known.command, known.file_path, known.plan) {
@@ -276,7 +295,7 @@ impl Question {
             }
             // Its cells can also go, and move.
             ("NotebookEdit", ..) => (About::Edit, all_of(&input)),
-            _ => of_bot(&tool, &input, bot)
+            _ => of_hako(&tool, &input, there)
                 .unwrap_or_else(|| (About::Use(title(&tool)), all_of(&input))),
         };
         // Another tool can have something else by this name.
@@ -491,8 +510,8 @@ fn allowed(id: &str, input: &Value) -> String {
     response(id, json!({ "behavior": "allow", "updatedInput": input }))
 }
 
-/// What it wants to do with a Bot, if it is that.
-fn of_bot(tool: &str, input: &RawValue, bot: &LookUp) -> Option<(About, Shown)> {
+/// What it wants to do with a Bot or a schedule, if it is that.
+fn of_hako(tool: &str, input: &RawValue, there: &Known) -> Option<(About, Shown)> {
     let change = |renamed, lines| Shown::Change {
         path: None,
         renamed,
@@ -505,7 +524,7 @@ fn of_bot(tool: &str, input: &RawValue, bot: &LookUp) -> Option<(About, Shown)> 
             Some((about, change(None, lines)))
         }
         hako_runner::Tool::UpdateBot(changed) => {
-            let (name, task) = bot(&changed.bot)?;
+            let (name, task) = (there.bot)(&changed.bot)?;
             let new = changed.name.map(|name| bot::name(&name));
             let renamed = new
                 .filter(|new| *new != name)
@@ -518,9 +537,31 @@ fn of_bot(tool: &str, input: &RawValue, bot: &LookUp) -> Option<(About, Shown)> 
             Some((About::ChangeBot(name), change(renamed, lines)))
         }
         hako_runner::Tool::MessageBot(letter) => {
-            let (name, _) = bot(&letter.bot)?;
+            let (name, _) = (there.bot)(&letter.bot)?;
             let text = letter.message;
             Some((About::MessageBot(name), Shown::Message { text }))
+        }
+        hako_runner::Tool::CreateSchedule(new) => {
+            let shown = Shown::Schedule {
+                renamed: None,
+                when: words::when(&new.when),
+                text: new.prompt,
+            };
+            Some((About::MakeSchedule(bot::name(&new.name)), shown))
+        }
+        hako_runner::Tool::UpdateSchedule(changed) => {
+            let Schedule {
+                name, prompt, when, ..
+            } = (there.schedule)(&changed.schedule)?;
+            let new = changed.name.map(|name| bot::name(&name));
+            let shown = Shown::Schedule {
+                renamed: new
+                    .filter(|new| *new != name)
+                    .map(|new| (name.clone(), new)),
+                when: words::when(changed.when.as_ref().unwrap_or(&when)),
+                text: changed.prompt.unwrap_or(prompt),
+            };
+            Some((About::ChangeSchedule(name), shown))
         }
         _ => None,
     }
@@ -549,6 +590,8 @@ fn response(id: &str, response: serde_json::Value) -> String {
 
 #[cfg(test)]
 mod tests {
+    use hako_runner::messages::When;
+
     use super::*;
 
     fn asks(tool: &str, input: &str) -> Result<Question, Box<Unasked>> {
@@ -558,8 +601,22 @@ mod tests {
     }
 
     fn read(line: &str) -> Result<Question, Box<Unasked>> {
-        let bot = |id: &str| (id == "a1").then(|| ("レビュー".into(), "a\nb".into()));
-        Question::read("1".into(), line, &bot)
+        let schedule = Schedule {
+            id: "s1".into(),
+            name: "朝".into(),
+            prompt: "a\nb".into(),
+            when: When::Daily {
+                time: "09:00".into(),
+            },
+            paused: false,
+            since: 0,
+            due: None,
+        };
+        let known = Known {
+            bot: &|id| (id == "a1").then(|| ("レビュー".into(), "a\nb".into())),
+            schedule: &|id| (id == "s1").then(|| schedule.clone()),
+        };
+        Question::read("1".into(), line, &known)
     }
 
     fn json(line: &str) -> Value {
@@ -665,6 +722,40 @@ mod tests {
                 None,
                 Shown::Message {
                     text: "見て\n<b>".into(),
+                },
+            ),
+            (
+                "mcp__hako__create_schedule",
+                r#"{"name":" 朝の\nまとめ","prompt":"a\nb","when":{"repeat":"daily","time":"09:00"}}"#,
+                About::MakeSchedule("朝の まとめ".into()),
+                None,
+                Shown::Schedule {
+                    renamed: None,
+                    when: "毎日 9:00".into(),
+                    text: "a\nb".into(),
+                },
+            ),
+            // All that it is to be, also what stays.
+            (
+                "mcp__hako__update_schedule",
+                r#"{"schedule":"s1","name":"夜","when":{"repeat":"interval","minutes":30}}"#,
+                About::ChangeSchedule("朝".into()),
+                None,
+                Shown::Schedule {
+                    renamed: Some(("朝".into(), "夜".into())),
+                    when: "30分ごと".into(),
+                    text: "a\nb".into(),
+                },
+            ),
+            (
+                "mcp__hako__update_schedule",
+                r#"{"schedule":"s1","prompt":"c"}"#,
+                About::ChangeSchedule("朝".into()),
+                None,
+                Shown::Schedule {
+                    renamed: None,
+                    when: "毎日 9:00".into(),
+                    text: "c".into(),
                 },
             ),
             // One that is not there.

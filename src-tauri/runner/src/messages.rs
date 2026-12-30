@@ -137,6 +137,11 @@ pub enum Ask {
         question: String,
         names: Result<Names, String>,
     },
+    /// What came due for this Bot at set times and it has not read, all of it, the first to
+    /// begin with first. It is asked for again whenever that changes. The Bot gets each once,
+    /// when it is done with all else, and is told to be started for that as for what the others
+    /// have for it ([`Event::WithBots`]).
+    Due(Vec<Due>),
     /// This Bot cannot be started for what it is to hear ([`Event::WithBots`]). Who asked
     /// something of it is told so, and what else there is waits until it is started.
     NotReached,
@@ -185,6 +190,14 @@ pub enum Ask {
     /// Of [`NO_CONVERSATION`]. All that was kept back comes now, once and in order, and then
     /// what comes from now on. Does nothing when it was not paused.
     GoOn,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Due {
+    /// The UUID that it is said with.
+    pub id: String,
+    /// What the Bot is told ([`crate::reports::of_schedule`]).
+    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -344,6 +357,10 @@ pub enum OfBots {
     Update(ChangedBot),
     /// Only whether it may. Hako Bots gets it there itself, after [`Ask::MayMessage`].
     Message(ToBot),
+    ListSchedules,
+    CreateSchedule(NewSchedule),
+    UpdateSchedule(ChangedSchedule),
+    DeleteSchedule(OneSchedule),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -367,6 +384,67 @@ pub struct ToBot {
     pub bot: String,
     /// Whether it replies to something that this one asked for.
     pub reply: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NewSchedule {
+    pub name: String,
+    pub prompt: String,
+    pub when: When,
+}
+
+/// What is left out stays.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChangedSchedule {
+    /// Its ID.
+    pub schedule: String,
+    pub name: Option<String>,
+    pub prompt: Option<String>,
+    pub when: Option<When>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OneSchedule {
+    /// Its ID.
+    pub schedule: String,
+}
+
+/// When something is to be done, on the clock of the user, wherever they are then. A time is
+/// as in `09:00`, and a date as in `2026-12-30`. Hako keeps it in the file of the Bot.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "repeat", rename_all = "lowercase")]
+pub enum When {
+    Daily {
+        time: String,
+    },
+    Weekly {
+        days: Vec<Day>,
+        time: String,
+    },
+    /// The last day of a month that does not have this one.
+    Monthly {
+        day: i8,
+        time: String,
+    },
+    Interval {
+        minutes: u32,
+    },
+    Once {
+        date: String,
+        time: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Day {
+    Mon,
+    Tue,
+    Wed,
+    Thu,
+    Fri,
+    Sat,
+    Sun,
 }
 
 /// Of the Bot that has a message and of the one that is to get it.

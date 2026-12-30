@@ -31,6 +31,15 @@ const ENVIRONMENT: [(&str, &str); 4] = [
     ("CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS", "1"),
 ];
 
+/// Has it know what comes at a set time ([`say_at_time`]) as that. Without it, it takes that
+/// for something the user typed.
+const OF_BOTS: [(&str, &str); 1] = [("CLAUDE_CODE_HOST_SCHEDULED_RUN", "1")];
+
+/// It has the schedules of Hako in the place of this one, which ends after 30 days, comes up to
+/// half an hour late and does not make up for a time that it did not run at. The user would not
+/// see it either.
+const NOT_FOR_BOTS: &str = "CronCreate";
+
 /// The ID of the question about the settings. Those of the others that ask are
 /// UUIDs.
 const SETTINGS: &str = "hako-runner-settings";
@@ -66,12 +75,14 @@ pub fn arguments(start: &Start) -> Vec<String> {
     .into_iter()
     .map(String::from)
     // Nobody is asked whether a Bot may have workers.
-    .chain(
-        start
-            .workers
-            .iter()
-            .flat_map(|_| ["--allowedTools".into(), mcp::allowed()]),
-    )
+    .chain(start.workers.iter().flat_map(|_| {
+        [
+            "--allowedTools".into(),
+            mcp::allowed(),
+            "--disallowedTools".into(),
+            NOT_FOR_BOTS.into(),
+        ]
+    }))
     .chain(option_of("--model", start.runs.model.as_ref()))
     .chain(option_of("--effort", start.runs.effort.as_ref()))
     .chain(start.arguments.iter().cloned())
@@ -88,6 +99,7 @@ fn option_of(name: &str, value: Option<&String>) -> impl Iterator<Item = String>
 pub fn environment(start: &Start) -> impl Iterator<Item = (&str, &str)> {
     ENVIRONMENT
         .into_iter()
+        .chain(start.workers.iter().flat_map(|_| OF_BOTS))
         .chain([("PATH", start.path.as_str())])
 }
 
@@ -171,6 +183,24 @@ pub fn say(id: &str, text: &str, answer: bool) -> String {
         line["shouldQuery"] = json!(false);
     }
     line.to_string()
+}
+
+/// Has it do what is to be done at this time. Claude is told that nobody is there, and that
+/// this is no new permission for anything.
+pub fn say_at_time(id: &str, text: &str) -> String {
+    let origin = json!({
+        "kind": "task-notification",
+        "subkind": "scheduled-trigger",
+        "fireReason": "scheduled",
+    });
+    json!({
+        "type": "user",
+        "message": { "role": "user", "content": text },
+        "parent_tool_use_id": null,
+        "uuid": id,
+        "origin": origin,
+    })
+    .to_string()
 }
 
 /// What a line of Claude Code says of how it is doing.

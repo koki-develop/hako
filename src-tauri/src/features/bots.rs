@@ -21,6 +21,7 @@ mod notes;
 mod notices;
 pub mod picture;
 pub mod said;
+mod schedules;
 pub mod screen;
 pub mod talks;
 pub mod trouble;
