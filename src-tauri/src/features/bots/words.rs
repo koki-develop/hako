@@ -25,6 +25,11 @@ pub fn sentence(about: &About) -> String {
 
 /// When something is to be done, such as `毎週月曜 10:00`.
 pub fn when(when: &When) -> String {
+    when_in(when, jiff::ZonedDateTime::now().year())
+}
+
+/// A date of another year than this one has its year.
+fn when_in(when: &When, this_year: i16) -> String {
     use Day::{Fri, Mon, Sat, Sun, Thu, Tue, Wed};
     let short = |number: &str| number.trim_start_matches('0').to_string();
     // As in `9:00`, and `0:30`.
@@ -32,6 +37,9 @@ pub fn when(when: &When) -> String {
     match when {
         When::Daily { time } => format!("毎日 {}", clock(time)),
         When::Weekly { days, time } => {
+            // A Bot can give them in any order.
+            let mut days = days.clone();
+            days.sort();
             let days = match days.as_slice() {
                 [Mon, Tue, Wed, Thu, Fri] => "平日".into(),
                 [Mon, Tue, Wed, Thu, Fri, Sat, Sun] => "毎日".into(),
@@ -47,10 +55,12 @@ pub fn when(when: &When) -> String {
         When::Interval { minutes } if minutes % 60 == 0 => format!("{}時間ごと", minutes / 60),
         When::Interval { minutes } => format!("{minutes}分ごと"),
         When::Once { date, time } => {
-            let mut parts = date.splitn(3, '-').skip(1).map(short);
-            let (month, day) = (parts.next(), parts.next());
-            let (month, day) = (month.unwrap_or_default(), day.unwrap_or_default());
-            format!("{month}/{day} {}", clock(time))
+            let mut parts = date.splitn(3, '-').map(short);
+            let mut next = || parts.next().unwrap_or_default();
+            let (year, month, day) = (next(), next(), next());
+            let is_this = year == this_year.to_string();
+            let year = if is_this { String::new() } else { year + "/" };
+            format!("{year}{month}/{day} {}", clock(time))
         }
     }
 }
@@ -178,9 +188,17 @@ mod tests {
                 json!({"repeat": "once", "date": "2027-01-05", "time": "09:00"}),
                 "1/5 9:00",
             ),
+            (
+                json!({"repeat": "once", "date": "2028-01-05", "time": "09:00"}),
+                "2028/1/5 9:00",
+            ),
+            (
+                json!({"repeat": "weekly", "days": ["fri", "mon"], "time": "10:00"}),
+                "毎週月金 10:00",
+            ),
         ] {
             let is: When = serde_json::from_value(is).unwrap();
-            assert_eq!(when(&is), expected);
+            assert_eq!(when_in(&is, 2027), expected);
         }
     }
 

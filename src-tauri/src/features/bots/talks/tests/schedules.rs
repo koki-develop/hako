@@ -420,3 +420,64 @@ fn a_time_that_comes_starts_no_other_bot() {
     hako.due();
     hako.asks_nothing();
 }
+
+#[test]
+fn a_deleted_one_is_not_due_any_more() {
+    let hako = has(&[("a", every(10))]);
+    hako.after(10);
+    let (hear, _) = hako.begins();
+    let which = OneSchedule {
+        schedule: "a".into(),
+    };
+    let (_, _, due) = hako.wants_of(&hear, OfBots::DeleteSchedule(which));
+    assert_eq!(due.unwrap(), []);
+    assert!(!hako.after(20));
+}
+
+/// It could come twice, as the next Hako would not know of it.
+#[test]
+fn hands_on_nothing_that_it_could_not_keep() {
+    let hako = has(&[("a", every(10))]);
+    let file = hako.folder.join(format!("bots/{}.json", hako.bot.id));
+    let kept = fs::read(&file).unwrap();
+    fs::write(&file, "").unwrap();
+    hako.after(10);
+    hako.asks_nothing();
+    fs::write(&file, kept).unwrap();
+    hako.after(11);
+    hako.start();
+    assert_eq!(hako.due().len(), 1);
+}
+
+/// It broke off in the middle of something, which the user is to have go on first.
+#[test]
+fn waits_with_what_broke_off() {
+    let hako = has(&[("a", every(10))]);
+    let (hear, _) = busy(&hako, &["やあ"]);
+    hako.happens(&hear, cut_off());
+    hako.after(10);
+    let due = hako.due();
+    assert_eq!(due.len(), 1);
+    hako.asks_nothing();
+    hako.talks.go_on(&hako.bot.id).unwrap();
+    hako.start();
+    assert_eq!(hako.due(), due);
+}
+
+/// The time after that comes as ever.
+#[test]
+fn is_done_also_when_the_bot_could_not_answer() {
+    let hako = has(&[("a", every(10))]);
+    hako.after(10);
+    let (hear, due) = hako.begins();
+    hako.line(&hear, &began(&due[0].id));
+    hako.due();
+    hako.line(&hear, SIGNED_OUT);
+    hako.state(&hear, "idle", SESSION);
+    hako.after(11);
+    hako.asks_nothing();
+    // Once the user signed in, only another Claude Code knows of it.
+    hako.after(20);
+    assert_eq!(hako.asked(), Ask::StopOne);
+    assert_ne!(hako.due()[0].id, due[0].id);
+}

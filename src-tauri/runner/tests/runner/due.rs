@@ -4,7 +4,7 @@
 use hako_runner::messages::{Ask, Due, Event, What};
 use serde_json::Value;
 
-use crate::between::Bots;
+use crate::between::{Bots, USED_UP};
 use crate::workers::line;
 
 /// It gets the first thing that is said to it, and never begins with it.
@@ -172,9 +172,9 @@ fn does_not_come_again_when_the_user_stopped_it_before_the_bot_began() {
     assert_eq!(bots.all_told("a"), ["x"]);
 }
 
-/// The ones that all of them have together can be used up by then, and stay so.
+/// Nobody says anything for days, and what the Bots sent for the time before does not count.
 #[test]
-fn has_messages_of_its_own_for_each_time() {
+fn has_messages_again_for_each_time() {
     let bots = Bots::new(&["a", "b"]);
     let ten = "for i in 1 2 3 4 5 6 7 8 9 10; do tells b $i; done; tells b more; answers ok";
     bots.say("a", "go");
@@ -191,4 +191,18 @@ fn has_messages_of_its_own_for_each_time() {
         assert_eq!(bots.is_told("a"), id);
         sends_ten(time);
     }
+}
+
+/// It can be over by the next time, and nobody has to say anything for that.
+#[test]
+fn hears_what_comes_of_it_also_when_the_plan_was_used_up_the_time_before() {
+    let bots = Bots::new(&["a", "b"]);
+    bots.are_due("a", &["x"]);
+    bots.does("a", 1, USED_UP);
+    bots.is_idle("a");
+    bots.are_due("a", &["y"]);
+    bots.does("a", 2, "tells b look; answers ok");
+    bots.hears("b");
+    bots.does("b", 1, "replies seen; answers ok");
+    assert_eq!(bots.hears("a").2, "seen");
 }

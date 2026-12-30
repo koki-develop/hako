@@ -1055,6 +1055,7 @@ fn does_what_it_made_a_schedule_for_also_after_hako_quit() {
     let (folder, questions, bots, bot, claude_code) = ready();
     let allow = ["create_schedule", "delete_schedule"].map(|tool| format!("mcp__hako__{tool}"));
     settings(&folder, &json!({ "permissions": { "allow": allow } }));
+    let last = || questions.lock().unwrap().last().unwrap().clone();
     let was_asked = |text: &str| {
         let questions = questions.lock().unwrap();
         questions.iter().any(|question| question.contains(text))
@@ -1083,6 +1084,12 @@ fn does_what_it_made_a_schedule_for_also_after_hako_quit() {
     hako.until_idle();
     assert!(was_asked("まとめて\\n</schedule>"));
     assert_eq!(one(&bots, &bot).schedules[0].due, None);
+    // Claude Code tells the model so, but not of what the user says.
+    let starts_itself = || last().matches("started automatically").count();
+    assert_eq!(starts_itself(), 1);
+    hako.say("いち");
+    assert_eq!(starts_itself(), 1);
+    assert!(last().contains(r#""name":"ScheduleWakeup""#));
     let shown = hako.shown();
     drop(hako.quit());
 

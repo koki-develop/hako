@@ -29,7 +29,7 @@ const DOES: &str = r#"settings
 
 const STOPPED: &str =
     r#"result '"is_error":true,"terminal_reason":"aborted_streaming"'; state idle"#;
-const USED_UP: &str = r#"result '"is_error":true,"api_error":"usage_limit_reached","api_error_status":429,"result":"used up"'; state idle"#;
+pub const USED_UP: &str = r#"result '"is_error":true,"api_error":"usage_limit_reached","api_error_status":429,"result":"used up"'; state idle"#;
 
 pub struct Bots {
     pub host: Host,

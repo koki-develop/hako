@@ -65,8 +65,7 @@ impl Talks {
             log::error!("a Bot cannot do what is due: {error}");
             return;
         }
-        let due = self.due(id);
-        if due.is_empty() {
+        if self.due(id).is_empty() {
             return;
         }
         let look = self.look(id);
@@ -76,7 +75,8 @@ impl Talks {
                 talk.make_way(ask);
             }
             is_off = talk.stage == Stage::Off && talk.failure.is_none();
-            ask(Ask::Due(due));
+            // As it is by now: the Bot can have got to it since.
+            ask(Ask::Due(self.due(id)));
             Vec::new()
         });
         // Hako Bots asks for that itself once it knows of them, if it runs at all.

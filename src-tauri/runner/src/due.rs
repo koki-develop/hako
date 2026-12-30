@@ -12,9 +12,6 @@ use crate::messages::Due;
 pub struct Dues {
     /// The ones that Hako last said there are, by the Bots, in the order it has them.
     of: HashMap<String, Vec<(Due, State)>>,
-    /// How many messages each Bot that is at one of these sent to others for it, besides
-    /// first replies.
-    sent: HashMap<String, usize>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -63,20 +60,15 @@ impl Dues {
         Some(due.clone())
     }
 
-    pub fn hear(&mut self, bot: &str, news: &News) {
+    /// Whether the Bot began with one of these.
+    pub fn hear(&mut self, bot: &str, news: &News) -> bool {
         match news {
-            News::Says(Says::Began(id)) if self.is_over(bot, id) => {
-                self.sent.insert(bot.into(), 0);
-            }
+            News::Says(Says::Began(id)) => return self.is_over(bot, id),
             // The user stopped it before that.
             News::Says(Says::Dropped(id)) => {
                 self.is_over(bot, id);
             }
-            News::Says(Says::Answered(_) | Says::MakesWay) => {
-                self.sent.remove(bot);
-            }
             News::Over(_) => {
-                self.sent.remove(bot);
                 for (_, state) in self.of.get_mut(bot).into_iter().flatten() {
                     if *state == State::Handed {
                         *state = State::Waits;
@@ -85,6 +77,7 @@ impl Dues {
             }
             _ => {}
         }
+        false
     }
 
     /// Whether the Bot had this one, and was not done with it.
@@ -97,13 +90,7 @@ impl Dues {
         })
     }
 
-    /// How many messages the Bot sent for the one that it is at, if it is at one.
-    pub fn sent(&mut self, bot: &str) -> Option<&mut usize> {
-        self.sent.get_mut(bot)
-    }
-
     pub fn delete(&mut self, bot: &str) {
         self.of.remove(bot);
-        self.sent.remove(bot);
     }
 }

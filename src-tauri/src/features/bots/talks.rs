@@ -148,8 +148,8 @@ struct Inner {
     notify: Notify,
     pictures: Pictures,
     drafts: Drafts,
-    /// What the Bots do at set times, by their IDs. Nothing else is waited for while this is
-    /// held.
+    /// What the Bots do at set times, by their IDs. It is taken after `all`, never before, and
+    /// only the files of the Bots are waited for while it is held.
     schedules: Mutex<HashMap<String, Vec<Schedule>>>,
     /// Nothing else waits for it, unlike for `all`.
     preparing_notes: Mutex<()>,
@@ -276,7 +276,8 @@ struct Talk {
     /// What a Bot waits for others to reply to.
     #[serde(default)]
     awaits: Vec<Awaited>,
-    /// Whether others have something for a Bot that it is to begin with.
+    /// Whether there is something for a Bot that it is to begin with, of others or as its time
+    /// came.
     #[serde(default)]
     is_next: bool,
     /// What Hako Bots said to it and Claude Code may not have kept yet. What it never gets

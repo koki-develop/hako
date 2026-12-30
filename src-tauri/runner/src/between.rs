@@ -28,10 +28,9 @@ use crate::messages::{Awaited, Due, Event, Names, OfBots, ToBot, What};
 use crate::reports::{self, Kind, OfBot};
 use crate::workers::{Team, uuid};
 
-/// How many messages all of the Bots get to send until the user says something, besides the
-/// first reply to each request. Two that go on answering each other use up the plan of the
-/// user, and nothing else ends that. What a Bot does as its time came has as many of its own,
-/// or that would stop when the user says nothing for days.
+/// How many messages all of the Bots get to send until the user says something or a Bot begins
+/// with something as its time came, besides the first reply to each request. Two that go on
+/// answering each other use up the plan of the user, and nothing else ends that.
 const MOST: usize = 10;
 
 const NO_REPLY: &str = "It is done with this and did not reply. Its conversation with the \
@@ -144,12 +143,7 @@ impl Between {
         self.asked.insert(question, (from.into(), letter));
     }
 
-    /// How many the Bot sent, or all of them did, which there is a limit to.
-    fn count(&mut self, from: &str) -> &mut usize {
-        self.due.sent(from).unwrap_or(&mut self.count)
-    }
-
-    fn may_send(&mut self, from: &str, letter: &Letter) -> Result<(), String> {
+    fn may_send(&self, from: &str, letter: &Letter) -> Result<(), String> {
         let mut counts = true;
         if letter.message.trim().is_empty() {
             return Err("The message is empty.".into());
@@ -168,9 +162,10 @@ impl Between {
             }
             counts = request.is_replied;
         }
-        if counts && *self.count(from) >= MOST {
+        if counts && self.count >= MOST {
             return Err(format!(
-                "Not sent. The Bots sent each other {MOST} messages since the user last wrote, \
+                "Not sent. The Bots sent each other {MOST} messages since the user last wrote \
+                 or a schedule began, \
                  which is the most there can be. Tell the user how it stands."
             ));
         }
@@ -220,7 +215,7 @@ impl Between {
         } = letter;
         let is_it = |request: &&mut Request| Some(&request.id) == reply_to.as_ref();
         let Some(request) = self.requests.iter_mut().find(is_it) else {
-            *self.count(&from) += 1;
+            self.count += 1;
             let id = uuid()[..8].to_string();
             self.requests.push(Request {
                 id: id.clone(),
@@ -245,12 +240,11 @@ impl Between {
                 request: id,
             };
         };
-        let counts = mem::replace(&mut request.is_replied, true);
+        self.count += usize::from(mem::replace(&mut request.is_replied, true));
         request.waits = false;
         request.names.to = names.from;
         let id = request.id.clone();
         let wakes = !request.is_cleared && !is_refused(teams, &bot);
-        *self.count(&from) += usize::from(counts);
         self.is_to_hear(&bot, Kind::Reply, id.clone(), text, wakes);
         Sent {
             bot,
@@ -279,7 +273,9 @@ impl Between {
     }
 
     pub fn hear(&mut self, teams: &Teams, conversations: &Conversations, bot: &str, news: &News) {
-        self.due.hear(bot, news);
+        if self.due.hear(bot, news) {
+            self.count = 0;
+        }
         match news {
             News::Says(Says::Began(id)) => {
                 let is_it = |letter: &mut Written| letter.id == *id;
