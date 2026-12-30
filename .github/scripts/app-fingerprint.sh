@@ -23,7 +23,9 @@ files="$(git ls-files --stage -- . "${without_documents[@]}" \
   ':(exclude).github/scripts/cask.sh' \
   ':(exclude).github/scripts/delete-stale-branches.sh' \
   ':(exclude).github/scripts/find-app.sh' \
+  ':(exclude).github/scripts/compare-load.sh' \
   ':(exclude).github/scripts/macos-plan.sh' \
+  ':(exclude).github/scripts/measure-load.sh' \
   ':(exclude).github/scripts/only-docs.sh' \
   ':(exclude).github/scripts/passed-before-release.sh' \
   ':(exclude).github/scripts/passed-in-pull-request.sh' \
@@ -39,6 +41,7 @@ files="$(git ls-files --stage -- . "${without_documents[@]}" \
   ':(exclude).github/workflows/ci.yml' \
   ':(exclude).github/workflows/daily.yml' \
   ':(exclude).github/workflows/delete-stale-branches.yml' \
+  ':(exclude).github/workflows/load.yml' \
   ':(exclude).github/workflows/pages.yml' \
   ':(exclude).github/workflows/release.yml' \
   ':(exclude).github/workflows/stop-older-ci.yml')"
