@@ -107,9 +107,7 @@ impl Talks {
                 Vec::new()
             };
             // What is said in the middle of something is for the one that is at it.
-            let goes_by_another = look.is_some() && talk.goes_by.is_some() && talk.goes_by != look;
-            let is_outdated = goes_by_another && !talk.has_next() && answered.is_empty();
-            if is_outdated || talk.is_signed_out(talk.conversation.as_ref()) {
+            if answered.is_empty() && talk.is_outdated(look.as_ref()) {
                 talk.make_way(ask);
             }
             let waits = talk.is_at_work() && answered.is_empty();

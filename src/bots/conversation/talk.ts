@@ -185,7 +185,8 @@ function isSaid({ what }: Item): boolean {
   return ["printed", "unknown", "trouble"].includes(what.type);
 }
 
-// The last one but for what came from the workers and other Bots, which can be at any time.
+// The last one but for what came from the workers, other Bots and schedules, which can be at any
+// time.
 export function lastItem(items: Item[]): Item | undefined {
   let at = items.length - 1;
   while (at >= 0 && isAside(items[at])) at--;
@@ -193,6 +194,7 @@ export function lastItem(items: Item[]): Item | undefined {
 }
 
 function isAside({ what }: Item): boolean {
+  if (what.type === "scheduled") return true;
   if (what.type === "message") return ["received", "gotReply", "ended"].includes(what.did);
   return what.type === "worker" && ["done", "failed", "notAllowed"].includes(what.did);
 }

@@ -28,6 +28,7 @@ use serde_json::{Value, json};
 use super::super::attach::Found;
 use super::super::conversation::question::Answer;
 use super::super::said::{self, Part};
+use super::super::schedules::Clock;
 use super::super::waiting::Text;
 use super::*;
 use crate::features::bots::conversation::What as Shown;
@@ -471,6 +472,10 @@ impl Hako {
             } => format!("{name} {before:?} +{added} -{removed}"),
             Shown::Server(of) => format!("{:?}", of.became),
             Shown::Message { name, did, .. } => format!("{name} {did:?}"),
+            Shown::Schedule {
+                name, did, when, ..
+            } => format!("{name} {did:?} {when}"),
+            Shown::Scheduled { name, due, .. } => format!("{name} {due}"),
             other => panic!("{other:?}"),
         };
         self.items.iter().map(words).collect()
@@ -1041,6 +1046,66 @@ fn asks_another_bot_and_is_told_what_it_replied_or_that_it_did_not() {
             "fine"
         ]
     );
+}
+
+/// The user has Claude Code not look into it, as nobody does so here.
+#[test]
+#[ignore = "needs Claude Code"]
+fn does_what_it_made_a_schedule_for_also_after_hako_quit() {
+    let (folder, questions, bots, bot, claude_code) = ready();
+    let allow = ["create_schedule", "delete_schedule"].map(|tool| format!("mcp__hako__{tool}"));
+    settings(&folder, &json!({ "permissions": { "allow": allow } }));
+    let last = || questions.lock().unwrap().last().unwrap().clone();
+    let was_asked = |text: &str| {
+        let questions = questions.lock().unwrap();
+        questions.iter().any(|question| question.contains(text))
+    };
+    let later = |minutes: i64| {
+        let mut clock = Clock::now();
+        clock.now += minutes * 60_000;
+        clock
+    };
+
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let new =
+        json!({"name": "朝", "prompt": "まとめて", "when": {"repeat": "interval", "minutes": 10}});
+    hako.say(&format!("use mcp__hako__create_schedule {new}"));
+    // Its own way for that would be a second one, which ends with it.
+    assert!(!was_asked(r#""name":"CronCreate""#));
+    let id = one(&bots, &bot).schedules[0].id.clone();
+    let began = |hako: &Hako| {
+        hako.shown()
+            .iter()
+            .filter(|is| is.starts_with("朝 2"))
+            .count()
+    };
+    hako.talks.look_at(&later(10));
+    hako.until(|hako| began(hako) == 1);
+    hako.until_idle();
+    assert!(was_asked("まとめて\\n</schedule>"));
+    assert_eq!(one(&bots, &bot).schedules[0].due, None);
+    // Claude Code tells the model so, but not of what the user says.
+    let starts_itself = || last().matches("started automatically").count();
+    assert_eq!(starts_itself(), 1);
+    hako.say("いち");
+    assert_eq!(starts_itself(), 1);
+    assert!(last().contains(r#""name":"ScheduleWakeup""#));
+    let shown = hako.shown();
+    drop(hako.quit());
+
+    // Nothing runs, and nobody opened its conversation.
+    let mut hako = started(&folder, &bot, &claude_code);
+    hako.talks.look_at(&later(20));
+    hako.open(&bot);
+    hako.until(|hako| began(hako) == 2 && hako.shown().ends_with(&["fine".into()]));
+    hako.until_idle();
+    assert_eq!(hako.shown()[..shown.len()], shown);
+    let said = format!("use mcp__hako__delete_schedule {}", json!({"schedule": id}));
+    hako.say(&said);
+    assert!(one(&bots, &bot).schedules.is_empty());
+    let shown = hako.shown();
+    drop(hako.quit());
+    assert_eq!(self::hako(&folder, &bot, &claude_code).shown(), shown);
 }
 
 /// Without it, the one that asked hears so too.

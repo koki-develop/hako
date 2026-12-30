@@ -45,7 +45,7 @@ export function workOf(talk: Talk, atWork: boolean, writes: boolean): Work | nul
 }
 
 function isRequest(what: What): boolean {
-  return what.type === "message" && what.did === "received";
+  return what.type === "scheduled" || (what.type === "message" && what.did === "received");
 }
 
 // Claude Code writes over a file only once Claude has read it.
@@ -62,6 +62,28 @@ function known(tool: Tool, before: Item[]): Tool {
 export function time(at: string | null): number | null {
   const read = at === null ? NaN : Date.parse(at);
   return Number.isNaN(read) ? null : read;
+}
+
+// How much later than its time something began for that to be said, in milliseconds.
+const LATE = 5 * 60 * 1000;
+
+// When something of a schedule began, and which time it was for when it was late. `due` is on
+// the clock of the user.
+export function beganAt(at: string | null, due: string): string {
+  const itsTime = new Date(due);
+  const began = new Date(time(at) ?? itsTime);
+  if (began.getTime() - itsTime.getTime() < LATE) return `${day(itsTime)} ${clock(itsTime)}`;
+  const isSameDay = began.toDateString() === itsTime.toDateString();
+  const missed = isSameDay ? clock(itsTime) : `${day(itsTime)} ${clock(itsTime)}`;
+  return `${day(began)} ${clock(began)}（${missed} の分）`;
+}
+
+function day(of: Date): string {
+  return `${of.getMonth() + 1}/${of.getDate()}`;
+}
+
+function clock(of: Date): string {
+  return `${of.getHours()}:${`${of.getMinutes()}`.padStart(2, "0")}`;
 }
 
 // How long something took, or nothing when it was short.

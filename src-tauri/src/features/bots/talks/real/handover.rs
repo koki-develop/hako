@@ -266,12 +266,33 @@ fn has_its_own_hako_bots_once_the_timer_was_stopped() {
     assert_ne!(pid(&folder), runs);
 }
 
+/// The one of a Hako that did not have schedules of its own yet, which let a Bot make those of
+/// Claude Code.
+fn with_its_own_schedules(folder: &Folder, claude_code: &Path) -> PathBuf {
+    let script = format!(
+        r#"#!/bin/sh
+for each; do
+  [ "$each" = CronCreate ] && each=None
+  set -- "$@" "$each"
+  shift
+done
+exec '{}' "$@"
+"#,
+        claude_code.display()
+    );
+    let file = folder.join("claude-before");
+    fs::write(&file, script).unwrap();
+    fs::set_permissions(&file, Permissions::from_mode(0o755)).unwrap();
+    file
+}
+
 /// Whether the user talks to that Bot or to another one.
 #[test]
 #[ignore = "needs Claude Code"]
 fn a_bot_does_what_it_does_at_set_times_with_the_next_hako_bots_too() {
     for is_other in [true, false] {
         let (folder, questions, bots, bot, claude_code) = ready();
+        let claude_code = with_its_own_schedules(&folder, &claude_code);
         asks_before_later(&folder);
         let mut hako = hako(&folder, &bot, &claude_code);
         let each_year = json!({"cron": "7 3 1 2 *", "prompt": "a", "recurring": true});
@@ -301,6 +322,7 @@ fn a_bot_does_what_it_does_at_set_times_with_the_next_hako_bots_too() {
 #[ignore = "needs Claude Code"]
 fn keeps_the_hako_bots_with_what_a_bot_does_at_set_times_since_before_a_clear() {
     let (folder, _, _, bot, claude_code) = ready();
+    let claude_code = with_its_own_schedules(&folder, &claude_code);
     asks_before_later(&folder);
     let mut hako = hako(&folder, &bot, &claude_code);
     let each_year = json!({"cron": "7 3 1 2 *", "prompt": "a", "recurring": true});

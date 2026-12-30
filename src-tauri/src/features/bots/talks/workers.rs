@@ -417,7 +417,9 @@ impl Talks {
         };
         if mem::take(&mut talk.is_taken) {
             let known = unanswered.into_iter().filter(|it| it.number <= talk.last);
-            talk.asks = known.filter_map(|it| self.question(&it.event)).collect();
+            talk.asks = known
+                .filter_map(|it| self.question(id, &it.event))
+                .collect();
             for so_far in all.so_far.remove(id).unwrap_or_default() {
                 let mut asks = talk.asks.iter_mut();
                 if let Some(asks) = asks.find(|asks| asks.id == so_far.question) {

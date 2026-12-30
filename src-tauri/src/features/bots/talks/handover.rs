@@ -333,14 +333,14 @@ impl Talks {
     }
 
     /// The question in this event, if there is one that can be read.
-    pub(super) fn question(&self, event: &Event) -> Option<Question> {
+    pub(super) fn question(&self, of: &str, event: &Event) -> Option<Question> {
         let Event::Output { line } = event else {
             return None;
         };
         let Some(Says::Asks(id, _)) = Says::read(line) else {
             return None;
         };
-        Question::read(id, line, &|id| self.look_of(id)).ok()
+        self.read_question(of, id, line).ok()
     }
 }
 

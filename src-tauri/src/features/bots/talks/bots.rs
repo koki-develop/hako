@@ -52,16 +52,24 @@ pub(super) struct Put<T> {
 
 impl Talks {
     /// Does it for the Bot with the ID `asker`, and says what its conversation is to show.
-    pub(super) fn do_for(&self, asker: &str, what: OfBots) -> (Done, Option<OfBot>) {
+    pub(super) fn do_for(&self, asker: &str, what: OfBots) -> (Done, Option<Value>) {
+        /// What its conversation shows of it.
+        fn shown<T: Serialize>((done, did): (Done, Option<T>)) -> (Done, Option<Value>) {
+            (done, did.map(|did| json!(did)))
+        }
         let done = match what {
             OfBots::List => self.list_for(asker).map(|list| (Ok(list), None)),
-            OfBots::Create(new) => self.make_for(asker, new),
-            OfBots::Update(changed) => self.change_for(asker, changed),
+            OfBots::Create(new) => self.make_for(asker, new).map(shown),
+            OfBots::Update(changed) => self.change_for(asker, changed).map(shown),
+            OfBots::ListSchedules => Ok((self.list_schedules(asker), None)),
+            OfBots::CreateSchedule(new) => self.make_schedule(asker, new).map(shown),
+            OfBots::UpdateSchedule(changed) => self.update_schedule(asker, changed).map(shown),
+            OfBots::DeleteSchedule(which) => self.delete_schedule(asker, &which).map(shown),
             // It is asked for elsewhere ([`Talks::may_message`]).
             OfBots::Message(_) => Ok((Err(NO_BOT.into()), None)),
         };
         done.unwrap_or_else(|error| {
-            log::error!("failed to do what a Bot wants with the Bots: {error}");
+            log::error!("failed to do what a Bot wants: {error}");
             (Err(error.to_string()), None)
         })
     }

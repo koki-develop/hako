@@ -15,7 +15,7 @@ use super::super::said::{self, Part};
 use super::super::trouble::Trouble;
 use super::super::waiting::{Back, Waiting};
 use super::workers::Heard;
-use super::{Now, Returned, Runs, Stage, State, Talk, Whys};
+use super::{Look, Now, Returned, Runs, Stage, State, Talk, Whys};
 
 impl Whys {
     /// Another one each time, also among the workers of a Bot.
@@ -146,6 +146,14 @@ impl Talk {
     pub(super) fn is_signed_out(&self, conversation: Option<&Conversation>) -> bool {
         let trouble = conversation.and_then(Conversation::trouble);
         !self.is_at_work() && trouble.is_some_and(Trouble::is_signed_out)
+    }
+
+    /// Whether a new Claude Code is to have what comes next: the user changed what the Bot
+    /// goes by, or it waits for them to sign in. Not in the middle of something.
+    pub(super) fn is_outdated(&self, look: Option<&Look>) -> bool {
+        let goes_by_another =
+            look.is_some() && self.goes_by.is_some() && self.goes_by.as_ref() != look;
+        goes_by_another && !self.has_next() || self.is_signed_out(self.conversation.as_ref())
     }
 
     /// Has the Claude Code of one that does nothing stop, for the next one to get what

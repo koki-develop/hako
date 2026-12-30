@@ -20,6 +20,7 @@ import type {
   OfBot,
   Output,
   Part,
+  OfSchedule,
   Passed,
   Question,
   Row,
@@ -3824,6 +3825,65 @@ test("what goes between two Bots is a line each, which opens the message", async
   await settle();
   expect(ofBots()).toHaveLength(5);
   expect(document.querySelector(".of-message .bot-mark")).toBeNull();
+});
+
+test("what a Bot does at set times is a line each, which opens what is to be done", async () => {
+  const schedule = (id: string, of: Partial<OfSchedule>): Item => ({
+    id,
+    at: null,
+    what: {
+      type: "schedule",
+      name: "朝のまとめ",
+      before: null,
+      did: "created",
+      when: "毎日 9:00",
+      output: true,
+      ...of,
+    },
+  });
+  const what = { type: "scheduled", name: "daily", due: "2026-12-30T09:00", output: true } as const;
+  kept.a = [
+    schedule("1", {}),
+    schedule("2", { did: "changed", when: "平日 9:00" }),
+    schedule("3", { did: "changed", before: "朝" }),
+    schedule("4", { did: "deleted", output: false }),
+    { id: "5", at: null, what },
+  ];
+  outputs["5"] = { type: "text", value: "昨日のコミットを\n見て" };
+  await start();
+  const lines = [...document.querySelectorAll(".steps .line")];
+  expect(lines.map((line) => line.textContent)).toEqual([
+    "スケジュール「朝のまとめ」を作成しました毎日 9:00",
+    "スケジュール「朝のまとめ」を更新しました平日 9:00",
+    "スケジュール「朝」の名前を「朝のまとめ」に変更しました毎日 9:00",
+    "スケジュール「朝のまとめ」を削除しました",
+    "daily を開始しました12/30 9:00",
+  ]);
+  expect(lines.map((line) => line.tagName === "BUTTON")).toEqual([true, true, true, false, true]);
+  // Only what begins has the mark, and starts something new.
+  expect(document.querySelectorAll(".clock")).toHaveLength(1);
+  expect(lines[4].closest(".begins")?.querySelector(".clock")).toBeTruthy();
+
+  fireEvent.click(lines[4]);
+  await settle();
+  expect(document.querySelector(".answer")?.textContent).toContain("昨日のコミットを");
+});
+
+test("asks whether a Bot may make a schedule with all that it is to be", async () => {
+  await start();
+  const question: Question = {
+    id: "q",
+    item: "i",
+    filled: null,
+    sentence: "スケジュール「夜」の更新を許可しますか？",
+    description: null,
+    shown: { type: "schedule", renamed: ["夜", "朝"], when: "毎日 9:00", text: "見て\n出して" },
+  };
+  await now({ type: "asks", value: question }, false);
+  const form = screen.getByRole("form", { name: question.sentence });
+  const said = [...form.querySelectorAll(".for")].map((line) => line.textContent);
+  expect(said).toEqual(["夜 → 朝", "毎日 9:00"]);
+  expect(form.textContent).toContain("見て出して");
 });
 
 test("a line says that the Bot waits for the reply, and since when", async () => {

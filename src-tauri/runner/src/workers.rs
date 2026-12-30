@@ -565,6 +565,16 @@ impl Team {
             Tool::ListBots {} => self.ask(conversations, call, OfBots::List),
             Tool::CreateBot(bot) => self.ask(conversations, call, OfBots::Create(bot)),
             Tool::UpdateBot(bot) => self.ask(conversations, call, OfBots::Update(bot)),
+            Tool::ListSchedules {} => self.ask(conversations, call, OfBots::ListSchedules),
+            Tool::CreateSchedule(new) => {
+                self.ask(conversations, call, OfBots::CreateSchedule(new));
+            }
+            Tool::UpdateSchedule(changed) => {
+                self.ask(conversations, call, OfBots::UpdateSchedule(changed));
+            }
+            Tool::DeleteSchedule(which) => {
+                self.ask(conversations, call, OfBots::DeleteSchedule(which));
+            }
             Tool::MessageBot(letter) => {
                 self.to_bots.push((call.question.clone(), letter));
                 self.asked.push(call);

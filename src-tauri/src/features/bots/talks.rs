@@ -37,6 +37,7 @@ use super::news::News;
 use super::notes::{self, Note};
 use super::notices::{self, Notice};
 use super::picture::Pictures;
+use super::schedules::Schedule;
 use super::trouble::Trouble;
 use super::waiting::Waiting;
 use super::{hako_bots, login_shell, words};
@@ -57,6 +58,7 @@ mod handover;
 mod listing;
 mod running;
 mod saying;
+mod schedules;
 mod talk;
 mod told;
 mod workers;
@@ -146,6 +148,9 @@ struct Inner {
     notify: Notify,
     pictures: Pictures,
     drafts: Drafts,
+    /// What the Bots do at set times, by their IDs. It is taken after `all`, never before, and
+    /// only the files of the Bots are waited for while it is held.
+    schedules: Mutex<HashMap<String, Vec<Schedule>>>,
     /// Nothing else waits for it, unlike for `all`.
     preparing_notes: Mutex<()>,
     all: Mutex<All>,
@@ -271,7 +276,8 @@ struct Talk {
     /// What a Bot waits for others to reply to.
     #[serde(default)]
     awaits: Vec<Awaited>,
-    /// Whether others have something for a Bot that it is to begin with.
+    /// Whether there is something for a Bot that it is to begin with, of others or as its time
+    /// came.
     #[serde(default)]
     is_next: bool,
     /// What Hako Bots said to it and Claude Code may not have kept yet. What it never gets
@@ -383,8 +389,14 @@ impl Talks {
 
     fn with(data: &Path, means: Means, tell: Tell, notify: Notify) -> Talks {
         let drafts = Drafts::new(data.join(DRAFTS));
+        let bots = Bots::new(data);
+        let all = bots.all();
+        let all = all.inspect_err(|error| log::error!("failed to read the schedules: {error}"));
+        let all = all.ok().flatten().unwrap_or_default().into_iter();
+        let schedules = all.map(|bot| (bot.id, bot.schedules)).collect();
         Talks(Arc::new(Inner {
-            bots: Bots::new(data),
+            bots,
+            schedules: Mutex::new(schedules),
             means,
             tell,
             notify,
@@ -729,6 +741,11 @@ impl Talks {
         self.0.all.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn schedules(&self) -> MutexGuard<'_, HashMap<String, Vec<Schedule>>> {
+        let schedules = &self.0.schedules;
+        schedules.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Reads the conversation with a Bot, unless it was. It takes a moment when it
     /// is long, and nothing waits for it.
     fn read(&self, id: &str) -> io::Result<()> {
@@ -749,6 +766,7 @@ impl Talks {
         let own: Vec<_> = asked.extract_if(.., |asked| asked.of == id).collect();
         conversation.put_in(&own);
         self.0.pictures.add(conversation.take_pictures());
+        self.are_done(id, &conversation);
         let words = conversation.words();
         let talk = Talk {
             sessions: bot.sessions,

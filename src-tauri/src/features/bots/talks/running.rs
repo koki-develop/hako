@@ -18,7 +18,7 @@ use serde_json::json;
 
 use super::super::asked::Became;
 use super::super::commands::Commands;
-use super::super::conversation::question::{Answer, Question, Unasked};
+use super::super::conversation::question::{Answer, Known, Question, Unasked};
 use super::super::conversation::{Change, Conversation, said_at};
 use super::super::holdup::Holdup;
 use super::super::instructions;
@@ -338,6 +338,11 @@ impl Talks {
         if let Some(talk) = talks.get_mut(id) {
             talk.goes_by = goes_by;
         }
+        let due = self.due(id);
+        if !due.is_empty() {
+            // It can be another Hako Bots than the one that knew of it.
+            ask.ask(request(id, Ask::Due(due)));
+        }
         // What the Bot is told of its workers comes before what it gets.
         let mut ids = workers::with(id, &all.talks);
         ids.sort_by_key(|each| each == id);
@@ -430,8 +435,7 @@ impl Talks {
                 what: What::Asks { question, what },
             }) => {
                 drop(all);
-                let (done, did) = self.do_for(&id, what);
-                let meta = did.map(|did| json!(did));
+                let (done, meta) = self.do_for(&id, what);
                 let all = self.lock();
                 if let Some((_, ask)) = all.hako_bots.as_ref().filter(|bots| is_it(bots)) {
                     let answer = Ask::Answer {
@@ -667,27 +671,29 @@ impl Talks {
                     Some(Says::Began(said)) => {
                         talk.stopped = false;
                         talk.is_signed_in = false;
+                        self.is_over(id, talk, &said, ask);
                         changes.extend(match talk.waiting.began(&said) {
                             Some(text) => talk.says(&text.id, &text.parts),
                             None => talk.began(&said, said_at(&line)),
                         });
                     }
-                    Some(Says::Dropped(said)) => changes.extend(talk.never_began(Some(&said))),
+                    Some(Says::Dropped(said)) => {
+                        self.is_over(id, talk, &said, ask);
+                        changes.extend(talk.never_began(Some(&said)));
+                    }
                     Some(Says::Answered(Answered::Halted)) => {
                         changes.extend(self.halted(id, talk, &line));
                     }
-                    Some(Says::Asks(id, _)) => {
-                        match Question::read(id, &line, &|id| self.look_of(id)) {
-                            Ok(question) => talk.asks.push(question),
-                            Err(unasked) => {
-                                let Unasked { line, what } = *unasked;
-                                ask(Ask::Send { line });
-                                if let Some((id, what)) = what {
-                                    changes = talk.became(&id, what);
-                                }
+                    Some(Says::Asks(id, _)) => match self.read_question(&talk.id, id, &line) {
+                        Ok(question) => talk.asks.push(question),
+                        Err(unasked) => {
+                            let Unasked { line, what } = *unasked;
+                            ask(Ask::Send { line });
+                            if let Some((id, what)) = what {
+                                changes = talk.became(&id, what);
                             }
                         }
-                    }
+                    },
                     Some(Says::TakesBack(id)) => {
                         if let Some(at) = talk.asks.iter().position(|asks| asks.id == id) {
                             let question = talk.asks.remove(at);
@@ -750,6 +756,13 @@ impl Talks {
         }
     }
 
+    /// The Bot got to what was said with this ID, or never will.
+    fn is_over(&self, id: &str, talk: &Talk, said: &str, ask: &dyn Fn(Ask)) {
+        if talk.worker.is_none() && self.is_done_with(id, said) {
+            ask(Ask::Due(self.due(id)));
+        }
+    }
+
     /// A hook of the user stopped it in the middle of an answer. Claude Code has kept why by
     /// now, and does not say it. A conversation that is not here is read with that in it.
     fn halted(&self, id: &str, talk: &mut Talk, line: &str) -> Vec<Change> {
@@ -772,9 +785,18 @@ impl Talks {
         }
     }
 
-    /// The name of the Bot with this ID, and what it is to do.
-    pub(super) fn look_of(&self, id: &str) -> Option<(String, String)> {
-        Some((self.bot(id).ok()?.name, self.0.bots.task(id).ok()?))
+    /// What the Bot or worker `of` asks with this ID.
+    pub(super) fn read_question(
+        &self,
+        of: &str,
+        id: String,
+        line: &str,
+    ) -> Result<Question, Box<Unasked>> {
+        let known = Known {
+            bot: &|id| Some((self.bot(id).ok()?.name, self.0.bots.task(id).ok()?)),
+            schedule: &|id| self.schedule(bot_of(of), id),
+        };
+        Question::read(id, line, &known)
     }
 
     /// Whether a worker has a conversation, and Claude Code did not keep it.

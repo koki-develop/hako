@@ -19,6 +19,7 @@ mod between;
 pub mod claude;
 mod conversation;
 mod conversations;
+mod due;
 pub mod hooks;
 pub mod keep;
 mod kept;
@@ -169,7 +170,8 @@ impl All {
             if let Some((team, _)) = team_of(&mut self.teams, &conversation) {
                 team.settle(&mut self.conversations);
             }
-            self.between.settle(&self.teams, &mut self.conversations);
+            self.between
+                .settle(&mut self.teams, &mut self.conversations);
         }
     }
 
@@ -228,6 +230,10 @@ impl All {
                 let (teams, conversations) = (&mut self.teams, &mut self.conversations);
                 self.between
                     .may_message(teams, conversations, &question, names);
+                true
+            }
+            Ask::Due(all) => {
+                self.between.are_due(name, all);
                 true
             }
             Ask::NotReached => {

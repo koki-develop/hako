@@ -34,6 +34,7 @@ import { PassedLine, ToldLine } from "./MessageLine";
 import { Outcome } from "./Outcome";
 import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";
 import { Bubble } from "./Said";
+import { ScheduleLine } from "./ScheduleLine";
 import { Steps } from "./Steps";
 import { lastAnswer, lastItem, lastTrouble, saidIn, type Talk } from "./talk";
 import { Trouble } from "./Trouble";
@@ -265,6 +266,12 @@ export function Conversation({
               />
             );
           }
+          if (what.type === "schedule" || what.type === "scheduled") {
+            const { at } = part.item;
+            return (
+              <ScheduleLine key={id} talk={talk.bot} id={id} at={at} what={what} onOpened={stay} />
+            );
+          }
           const came = talk.came[id];
           if (came !== undefined && what.type === "answer") {
             const isComing = coming?.item === id;
@@ -412,7 +419,7 @@ type ShownProps = {
   // The ID of the conversation.
   talk: string;
   id: string;
-  what: Exclude<What, { type: "worker" | "bot" | "message" }>;
+  what: Exclude<What, { type: "worker" | "bot" | "message" | "schedule" | "scheduled" }>;
   name: string;
   // The Bot.
   by: string;

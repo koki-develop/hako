@@ -1268,6 +1268,29 @@ code[data-goes-on]::after {
   white-space: pre;
 }
 
+.of-message .clock {
+  width: 16px;
+  height: 16px;
+  margin-right: -2px;
+}
+
+.of-schedule .did {
+  gap: 0;
+}
+
+/* The names in it. */
+.of-schedule .did > span:nth-child(even) {
+  flex: 0 1 auto;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+
+.when {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
 .waits {
   display: flex;
   align-items: center;

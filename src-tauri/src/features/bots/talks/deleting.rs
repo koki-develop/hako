@@ -76,6 +76,7 @@ impl Talks {
             all.view.open.take_if(|open| bot_of(open) == id);
             (self.0.tell)(id, Told::Gone);
         }
+        self.schedules().remove(id);
         let deleted = self
             .stop_all(id)
             .and_then(|workers| self.delete_files(id, &workers));
@@ -89,6 +90,7 @@ impl Talks {
                 log::error!("failed to read what is left of a Bot: {error}");
             }
             if let Ok(bot) = self.bot(id) {
+                self.schedules().insert(id.into(), bot.schedules.clone());
                 let all = self.lock();
                 let row = all
                     .list

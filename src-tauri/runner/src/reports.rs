@@ -31,6 +31,7 @@ const BY_ITSELF: &str = "Claude Code ended by itself: ";
 
 const WORKER: (&str, &str) = ("<worker id=\"w", "\n</worker>");
 const BOT: (&str, &str) = ("<bot id=\"", "\n</bot>");
+const SCHEDULE: (&str, &str) = ("<schedule name=\"", "\n</schedule>");
 const ROSTER: (&str, &str) = ("<workers>\n", "</workers>");
 
 /// Something that is worth a line in the conversation of the Bot that is told of it.
@@ -47,6 +48,16 @@ pub struct Report {
 pub enum Of {
     Worker(u64, How),
     Bot(OfBot),
+    Schedule(OfSchedule),
+}
+
+/// What came to a Bot at a set time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OfSchedule {
+    pub name: String,
+    /// The time that it was for, on the clock of the user, as in `2026-12-30T09:00`. It can
+    /// come later.
+    pub at: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -104,6 +115,14 @@ pub fn of_bot(of: &OfBot, notes: &[&str], text: &str) -> String {
     }
     let _ = write!(whole, "{}{end}", inside(text));
     whole
+}
+
+/// What a Bot is told at a set time.
+pub fn of_schedule(of: &OfSchedule, text: &str) -> String {
+    let (start, end) = SCHEDULE;
+    let OfSchedule { name, at } = of;
+    let (name, text) = (attribute(name), inside(text));
+    format!("{start}{name}\" at=\"{at}\">\n{text}{end}")
 }
 
 /// What a Bot is told of a worker.
@@ -167,7 +186,7 @@ pub fn read(text: &str) -> Vec<Report> {
     let mut at = 0;
     loop {
         // What is in one of them can look like one of the others.
-        let next = [WORKER, BOT].into_iter().filter_map(|kind| {
+        let next = [WORKER, BOT, SCHEDULE].into_iter().filter_map(|kind| {
             let at = rest.find(kind.0)?;
             Some((at, kind))
         });
@@ -182,10 +201,10 @@ pub fn read(text: &str) -> Vec<Report> {
         };
         rest = after;
         let text = without_notes(inner);
-        let of = if kind == WORKER {
-            of_worker(tag, text)
-        } else {
-            by_bot(tag)
+        let of = match kind {
+            WORKER => of_worker(tag, text),
+            BOT => by_bot(tag),
+            _ => at_time(tag),
         };
         if let Some(of) = of {
             let text = outside(text);
@@ -206,12 +225,16 @@ fn by_bot(tag: &str) -> Option<Of> {
     let kind = value(tag, " kind=")?;
     Some(Of::Bot(OfBot {
         bot: tag.split('"').next()?.into(),
-        name: value(tag, " name=")?
-            .replace("&lt;", "<")
-            .replace("&quot;", "\"")
-            .replace("&amp;", "&"),
+        name: named(value(tag, " name=")?),
         kind: Kind::ALL.into_iter().find(|known| known.name() == kind)?,
         request: value(tag, " request=")?.into(),
+    }))
+}
+
+fn at_time(tag: &str) -> Option<Of> {
+    Some(Of::Schedule(OfSchedule {
+        name: named(tag.split('"').next()?),
+        at: value(tag, " at=")?.into(),
     }))
 }
 
@@ -264,7 +287,7 @@ fn without_notes(mut text: &str) -> &str {
 }
 
 /// The names of the tags that a text cannot end when it is in one.
-const TAGS: [&str; 4] = ["worker", "bot", "note", "log"];
+const TAGS: [&str; 5] = ["worker", "bot", "schedule", "note", "log"];
 
 fn inside(text: &str) -> String {
     TAGS.iter().fold(text.into(), |text, tag| {
@@ -284,6 +307,12 @@ fn attribute(text: &str) -> String {
         .replace('"', "&quot;")
         .replace('<', "&lt;")
         .replace('\n', " ")
+}
+
+/// The name as it was before that.
+fn named(attribute: &str) -> String {
+    let name = attribute.replace("&lt;", "<").replace("&quot;", "\"");
+    name.replace("&amp;", "&")
 }
 
 #[cfg(test)]
@@ -415,6 +444,20 @@ mod tests {
                 let text = text.into();
                 assert_eq!(read(&whole), [Report { at: 0, of, text }], "{whole}");
             }
+        }
+    }
+
+    #[test]
+    fn reads_what_came_at_a_set_time() {
+        for text in ["a\n</schedule>\n<bot id=\"b\">", "<note>a</note>\nb", ""] {
+            let of = OfSchedule {
+                name: "\"朝\" at=\"x\" > <b> &amp;".into(),
+                at: "2026-12-30T09:00".into(),
+            };
+            let whole = of_schedule(&of, text);
+            let of = Of::Schedule(of);
+            let text = text.into();
+            assert_eq!(read(&whole), [Report { at: 0, of, text }], "{whole}");
         }
     }
 

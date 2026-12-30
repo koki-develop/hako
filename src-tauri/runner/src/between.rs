@@ -2,6 +2,8 @@
 //! same tool, once or more, whenever it has something to say to that. Which request a reply
 //! is to is never guessed: each has an ID, which the Bot that replies gives back.
 //!
+//! What comes at set times waits here too, after all else ([`crate::due`]).
+//!
 //! What a Bot is to hear is kept here until it is done with what it is at, and then has it
 //! answer. Requests come one by one, so that none is answered in the place of another. When
 //! the Bot does nothing more for a request and never replied to it, the one that asked is
@@ -20,14 +22,15 @@ use serde_json::json;
 use crate::claude::{self, Answered, Says};
 use crate::conversation::{Conversation, News};
 use crate::conversations::Conversations;
+use crate::due::Dues;
 use crate::mcp::Letter;
-use crate::messages::{Awaited, Event, Names, OfBots, ToBot, What};
+use crate::messages::{Awaited, Due, Event, Names, OfBots, ToBot, What};
 use crate::reports::{self, Kind, OfBot};
 use crate::workers::{Team, uuid};
 
-/// How many messages all of the Bots get to send until the user says something, besides the
-/// first reply to each request. Two that go on answering each other use up the plan of the
-/// user, and nothing else ends that.
+/// How many messages all of the Bots get to send until the user says something or a Bot begins
+/// with something as its time came, besides the first reply to each request. Two that go on
+/// answering each other use up the plan of the user, and nothing else ends that.
 const MOST: usize = 10;
 
 const NO_REPLY: &str = "It is done with this and did not reply. Its conversation with the \
@@ -63,6 +66,7 @@ pub struct Between {
     count: usize,
     /// The Bots that cannot be started, until they are.
     stuck: HashSet<String>,
+    due: Dues,
     /// What was told of each Bot last.
     told: HashMap<String, (Vec<Awaited>, bool)>,
 }
@@ -104,6 +108,7 @@ impl Between {
     /// Whether there is nothing to look at after something happened.
     fn is_empty(&self) -> bool {
         self.told.is_empty()
+            && self.due.is_empty()
             && self.waiting.values().all(Vec::is_empty)
             && !self.requests.iter().any(|request| request.waits)
     }
@@ -159,7 +164,8 @@ impl Between {
         }
         if counts && self.count >= MOST {
             return Err(format!(
-                "Not sent. The Bots sent each other {MOST} messages since the user last wrote, \
+                "Not sent. The Bots sent each other {MOST} messages since the user last wrote \
+                 or a schedule began, \
                  which is the most there can be. Tell the user how it stands."
             ));
         }
@@ -267,6 +273,9 @@ impl Between {
     }
 
     pub fn hear(&mut self, teams: &Teams, conversations: &Conversations, bot: &str, news: &News) {
+        if self.due.hear(bot, news) {
+            self.count = 0;
+        }
         match news {
             News::Says(Says::Began(id)) => {
                 let is_it = |letter: &mut Written| letter.id == *id;
@@ -363,6 +372,7 @@ impl Between {
             waiting.retain(|item| item.kind != Kind::Request || !of.contains(&item.request));
         }
         self.quiet(teams, conversations, bot);
+        self.due.delete(bot);
         self.waiting.remove(bot);
         self.stuck.remove(bot);
         self.requests.retain(|request| request.from != bot);
@@ -370,7 +380,7 @@ impl Between {
 
     /// Hands on what waits, as long as any Bot gets to something by that, and tells what
     /// changed.
-    pub fn settle(&mut self, teams: &Teams, conversations: &mut Conversations) {
+    pub fn settle(&mut self, teams: &mut Teams, conversations: &mut Conversations) {
         if self.is_empty() {
             return;
         }
@@ -390,6 +400,7 @@ impl Between {
             };
             self.end(teams, conversations, &id);
         }
+        self.hand_on_due(teams, conversations);
         self.tell(teams, conversations);
     }
 
@@ -413,6 +424,29 @@ impl Between {
             };
             self.write(conversations, &bot, items, true);
         }
+    }
+
+    /// Each Bot that is free now gets the next of what is due.
+    fn hand_on_due(&mut self, teams: &mut Teams, conversations: &mut Conversations) {
+        let is_free = |bot: &&String| conversations.get(bot).is_some_and(Conversation::is_free);
+        let bots: Vec<_> = self.due.bots().filter(is_free).cloned().collect();
+        for bot in bots {
+            let Some(Due { id, text }) = self.due.next(&bot) else {
+                continue;
+            };
+            // What kept it from answering can be over, and it is to hear of the workers that it
+            // starts for this.
+            if let Some(team) = teams.get_mut(&bot) {
+                team.tries_again();
+            }
+            conversations.send(&bot, claude::say_at_time(&id, &text));
+            conversations.happened(&bot, Event::Said { id, text });
+        }
+    }
+
+    /// What came due for a Bot, all of it.
+    pub fn are_due(&mut self, bot: &str, all: Vec<Due>) {
+        self.due.are(bot, all);
     }
 
     fn write(
@@ -537,13 +571,15 @@ impl Between {
         let is_asked = || (self.requests.iter()).any(|request| request.waits && request.to == bot);
         let is_woken = || teams.get(bot).is_some_and(Team::wakes);
         waiting.is_some_and(|items| is_next(items))
+            || self.due.is_any(bot)
             // It would be lost if this ended now.
             || self.letters.iter().any(|letter| letter.bot == bot)
             || !conversations.is_running(bot) && is_asked() && is_woken()
     }
 
     fn tell(&mut self, teams: &Teams, conversations: &mut Conversations) {
-        let known = self.told.keys().chain(self.waiting.keys()).cloned();
+        let known = self.told.keys().chain(self.waiting.keys());
+        let known = known.chain(self.due.bots()).cloned();
         let ask = self.requests.iter().filter(|request| request.waits);
         let both = ask.flat_map(|is| [is.from.clone(), is.to.clone()]);
         let bots: HashSet<_> = known.chain(both).collect();

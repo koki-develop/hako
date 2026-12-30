@@ -123,6 +123,14 @@ function Shown({ shown }: { shown: Question["shown"] }): ReactNode {
       );
     case "message":
       return <Whole text={shown.text} isProse />;
+    case "schedule":
+      return (
+        <>
+          {shown.renamed && <p className="for">{shown.renamed.join(" → ")}</p>}
+          <p className="for">{shown.when}</p>
+          <Whole text={shown.text} isProse />
+        </>
+      );
     case "choices":
     case "form":
     case "link":
