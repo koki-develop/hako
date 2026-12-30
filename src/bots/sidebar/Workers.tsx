@@ -1,8 +1,8 @@
 import { RowButton } from "../../shared/ui/buttons";
-import { named } from "../asking/asks";
 import type { Row, WorkerRow } from "../backend";
 import { keepKeyboard } from "../keyboard";
 import { AskMark, Chevron, RestMark, Spinner } from "../marks/marks";
+import { named } from "../who";
 
 type FoldProps = { row: Row; onExpand: (expanded: boolean) => void };
 
