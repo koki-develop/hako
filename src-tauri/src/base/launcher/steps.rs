@@ -38,7 +38,8 @@ pub fn hide(steps: &impl Steps) -> Result<(), String> {
     if let Some(turn) = back {
         self::turn(steps, turn);
     }
-    // Last, as one of them can have the launcher show again.
+    // After the page turned back, for which a feature lets go of what it has: one of them
+    // puts there now what the launcher is to show next.
     steps.tell_the_features_it_is_hidden();
     Ok(())
 }
@@ -164,7 +165,7 @@ mod tests {
     }
 
     #[test]
-    fn a_launcher_that_could_not_be_hidden_stays_as_it_is() {
+    fn nothing_more_is_done_when_the_panel_could_not_be_hidden() {
         let taken = Taken {
             stays: true,
             ..Taken::default()
