@@ -10,7 +10,8 @@ set -euo pipefail
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
 workdir="$(mktemp -d)"
-trap 'rm -rf "$workdir"' EXIT
+# measure-load.sh leaves the folder of an app read-only.
+trap 'chmod -R u+w "$workdir"; rm -rf "$workdir"' EXIT
 export WORKDIR="$workdir" TMPDIR="$workdir" RUNNER_TEMP="$workdir" PATH="$workdir/bin:$PATH"
 export GITHUB_STEP_SUMMARY="$workdir/summary"
 
