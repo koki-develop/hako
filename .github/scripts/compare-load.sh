@@ -11,6 +11,11 @@
 # share and by the least amount below in every round but one at most: once in a while
 # something else on the Mac gets in the way.
 #
+# The shares are from what the same Hako took on two Macs of CI, nine times each: the
+# processor differed by a tenth from one time to the next, the wakeups by 2% and the memory
+# by 1%. With them, chance alone calls out in about one of 45 nights. A fifth more of the
+# processor shows in one of two nights, and half as much again in each.
+#
 # usage: compare-load.sh <what was measured>
 set -euo pipefail
 
@@ -18,11 +23,11 @@ jq -rs '
   # What is more: the share of the old one, and the least amount, as twice next to
   # nothing is nothing yet.
   {
-    cpu: {share: 1.2, least: 0.3, unit: "%", what: "processor"},
-    start: {share: 1.2, least: 100, unit: "ms", what: "processor until ready"},
-    each: {share: 1.2, least: 3, unit: "ms", what: "processor each time"},
-    wakeups: {share: 1.2, least: 5, unit: "/s", what: "wakeups"},
-    memory: {share: 1.1, least: 5, unit: "MB", what: "memory"}
+    cpu: {share: 1.15, least: 0.3, unit: "%", what: "processor"},
+    start: {share: 1.15, least: 100, unit: "ms", what: "processor until ready"},
+    each: {share: 1.15, least: 3, unit: "ms", what: "processor each time"},
+    wakeups: {share: 1.1, least: 5, unit: "/s", what: "wakeups"},
+    memory: {share: 1.05, least: 3, unit: "MB", what: "memory"}
   } as $kinds
   | def median: sort | (.[(length - 1) / 2 | floor] + .[length / 2 | floor]) / 2;
     def shown: . * 10 | round / 10;
@@ -46,7 +51,7 @@ jq -rs '
       | {
           name: "\($first.scene) | \($first.part) | \($kind.what)", unit: $kind.unit,
           base: (map(.base) | median), new: (map(.new) | median),
-          more: ((map(select(.more | not)) | length) <= 1 and any(.more))
+          more: ((map(select(.more | not)) | length) <= 1)
         })
   | "| scene | part | what | old | new | |",
     "| - | - | - | -: | -: | - |",

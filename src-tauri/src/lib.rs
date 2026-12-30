@@ -345,19 +345,6 @@ pub fn run() {
             // First, so that what follows is recorded.
             support::logging::start(app);
             base::launcher::record_a_slow_start(app);
-            // For a trial alone: known amounts of processor and memory, on top.
-            std::thread::spawn(|| {
-                let kept: Vec<u8> = (0..8_000_000u32)
-                    .map(|n| (n.wrapping_mul(2_654_435_761) >> 13) as u8)
-                    .collect();
-                loop {
-                    let from = std::time::Instant::now();
-                    while from.elapsed() < std::time::Duration::from_millis(3) {
-                        std::hint::black_box(&kept);
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(500));
-                }
-            });
             let at_login = app::autostart::launched_at_login(std::env::args());
             log::info!(
                 "Hako {} started (commit {}, at login: {at_login})",

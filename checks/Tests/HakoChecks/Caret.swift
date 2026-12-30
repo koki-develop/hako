@@ -16,6 +16,10 @@ extension Checks {
                 talked = try TalkedBefore(["Before."], did: [], server: server)
             }
             try await withHako(japanese + ["--login"], look: Load.look, before: start) { hako in
+                try await Record.wait(
+                    for: "Hako listens for Option+Space", in: hako,
+                    lines: "registered the global hotkeys")
+                try await pause(.seconds(10))
                 try await openBots(hako)
                 try await waitText("Before.", hako, "it shows what was said before")
                 try await pause(.seconds(8))

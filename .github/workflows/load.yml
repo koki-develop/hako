@@ -3,8 +3,8 @@
 # a little more in each release would never show against that. How the two are compared
 # is in compare-load.sh, and what to do when it fails in checks/AGENTS.md.
 #
-# It holds up no pull request and no release. It is on one Mac for about 40 minutes, or
-# 75 when it measures again, at an hour when nothing else asks for the Macs.
+# It holds up no pull request and no release. It is on one Mac for about 40 minutes, at
+# an hour when nothing else asks for the Macs.
 #
 # To compare two releases, as to find the one that takes more:
 #
@@ -91,7 +91,7 @@ jobs:
       contents: read
       actions: read # for the app of another run
     runs-on: macos-latest
-    timeout-minutes: 110
+    timeout-minutes: 70
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -119,7 +119,7 @@ jobs:
       # can update to it, which the new one does not. Without an answer both do the same.
       - run: echo "127.0.0.1 github.com" | sudo tee -a /etc/hosts
       - run: .github/scripts/measure-load.sh old/*.dmg new/*.dmg measured.jsonl
-        timeout-minutes: 100
+        timeout-minutes: 60
       - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
         with:

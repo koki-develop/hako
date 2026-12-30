@@ -34,6 +34,7 @@ gh api repos/koki-develop/hako/actions/workflows/check-named.yml/dispatches \
 
 The suite `Load` measures, and `load.yml` compares main with the release in `load-base.txt` every night. When it says that something is more:
 
+- One night alone can be chance, which is so about once in six weeks. The next one tells.
 - Find the release that brought it: `load.yml` takes any two that `Load` still works in.
 - When only `claude` is more, see first whether Hako took a newer Claude Code since the old release.
 - Make it lighter. Where a feature is worth it, put the first release that has it in `load-base.txt`, once that is out, and say in the pull request what is more and why.
