@@ -41,10 +41,11 @@ public enum Load {
 
     /// What each part takes for as long as that: of the processor, in percent of one core,
     /// how often it wakes that up, a second, and the memory it has at the end, in megabytes.
+    /// `withClaude` is whether a Bot has to be there to be measured too.
     public static func measure(
-        _ scene: String, _ hako: Hako, for duration: Duration
+        _ scene: String, _ hako: Hako, withClaude: Bool = false, for duration: Duration
     ) async throws {
-        let (taken, seconds) = try await take(hako) {
+        let (taken, seconds) = try await take(hako, withClaude: withClaude) {
             try await pause(duration, while: "what \(scene) takes")
         }
         for part in Part.allCases {
@@ -78,10 +79,10 @@ public enum Load {
     /// What each part took while `body` went on, and how many seconds that was. A process
     /// that started meanwhile counts from its start, and one that ended does not count.
     private static func take(
-        _ hako: Hako, _ body: () async throws -> Void
+        _ hako: Hako, withClaude: Bool = false, _ body: () async throws -> Void
     ) async throws -> ([Part: Taken], Double) {
         let clock = ContinuousClock()
-        let before = try processes(of: hako)
+        let before = try processes(of: hako, withClaude: withClaude)
         let start = clock.now
         try await body()
         let seconds = (clock.now - start) / .seconds(1)
@@ -90,7 +91,7 @@ public enum Load {
             uniqueKeysWithValues: Part.allCases.map {
                 ($0, Taken(part: $0, time: 0, wakeups: 0, memory: 0))
             })
-        for (pid, now) in try processes(of: hako) {
+        for (pid, now) in try processes(of: hako, withClaude: withClaude) {
             let then = before[pid]
             all[now.part]!.time += now.time - (then?.time ?? 0)
             all[now.part]!.wakeups += now.wakeups - (then?.wakeups ?? 0)
@@ -102,7 +103,9 @@ public enum Load {
     /// The processes that work for Hako now. The time is the one ps gives, which can ask
     /// for that of WindowServer too: what `proc_pid_rusage` gives is in another unit on
     /// each kind of processor.
-    private static func processes(of hako: Hako) throws -> [pid_t: Taken] {
+    private static func processes(
+        of hako: Hako, withClaude: Bool = false
+    ) throws -> [pid_t: Taken] {
         let lines = try run("/bin/ps", ["-axo", "pid=,ppid=,time=,comm="]).split(separator: "\n")
             .map { $0.split(separator: " ", maxSplits: 3) }
         var parents: [pid_t: pid_t] = [:]
@@ -131,7 +134,7 @@ public enum Load {
             }
             found[pid] = taken
         }
-        for part in [Part.hako, .pages, .screen] {
+        for part in [Part.hako, .pages, .screen] + (withClaude ? [.bots, .claude] : []) {
             try check(
                 found.values.contains { $0.part == part },
                 "there is no process of the part \(part) to measure")

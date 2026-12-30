@@ -64,7 +64,10 @@ measure() {
     fi
     echo "try $try of the $version one failed"
   done
-  fail "the $version one could not be measured. When what the tests do no longer works in the old one, name a newer version in checks/load-base.txt"
+  if [[ "$version" == base ]]; then
+    fail "the old one could not be measured. When what the tests do no longer works in it, name a newer version in checks/load-base.txt"
+  fi
+  fail "the new one could not be measured"
 }
 
 restart_finder

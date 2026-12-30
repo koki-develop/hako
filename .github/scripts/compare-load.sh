@@ -11,10 +11,11 @@
 # share and by the least amount below in every round but one at most: once in a while
 # something else on the Mac gets in the way.
 #
-# The shares are from what the same Hako took on two Macs of CI, nine times each: the
-# processor differed by a tenth from one time to the next, the wakeups by 2% and the memory
-# by 1%. With them, chance alone calls out in about one of 45 nights. A fifth more of the
-# processor shows in one of two nights, and half as much again in each.
+# The shares are from 14 pairs of the same Hako, or of what was the same in two, on three
+# Macs of CI. From one time to the next the processor differed by a tenth, that of
+# WindowServer by more, the wakeups by 2% and the memory by 1%. Drawn at random from those,
+# chance alone calls out in a few of 100 nights. A fifth more of the processor shows in
+# one of two nights, and half as much again in nearly each.
 #
 # usage: compare-load.sh <what was measured>
 set -euo pipefail
@@ -27,7 +28,7 @@ jq -rs '
     start: {share: 1.15, least: 100, unit: "ms", what: "processor until ready"},
     each: {share: 1.15, least: 3, unit: "ms", what: "processor each time"},
     wakeups: {share: 1.1, least: 5, unit: "/s", what: "wakeups"},
-    memory: {share: 1.05, least: 3, unit: "MB", what: "memory"}
+    memory: {share: 1.07, least: 3, unit: "MB", what: "memory"}
   } as $kinds
   | def median: sort | (.[(length - 1) / 2 | floor] + .[length / 2 | floor]) / 2;
     def shown: . * 10 | round / 10;
@@ -37,6 +38,8 @@ jq -rs '
       .[0] as $first
       | "\($first.scene) \($first.part) \($first.measure)" as $name
       | ($kinds[$first.measure] // error("nothing is known of \($first.measure)")) as $kind
+      # That of WindowServer differs more by itself.
+      | (if $first.part == "screen" then 1.2 else $kind.share end) as $share
       | group_by(.round)
       | map(
           (map(select(.version == "base").value)) as $base
@@ -46,7 +49,7 @@ jq -rs '
             else . end
           | {
               base: $base[0], new: $new[0],
-              more: ($new[0] >= $base[0] * $kind.share and $new[0] - $base[0] >= $kind.least)
+              more: ($new[0] >= $base[0] * $share and $new[0] - $base[0] >= $kind.least)
             })
       | {
           name: "\($first.scene) | \($first.part) | \($kind.what)", unit: $kind.unit,

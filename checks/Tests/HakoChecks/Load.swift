@@ -59,15 +59,18 @@ extension Checks {
                 // Claude Code is downloaded first.
                 try await waitText(
                     lines[0], hako, "the answer has begun", timeout: .seconds(80))
-                try await HakoDriver.Load.measure("answer", hako, for: .seconds(15))
+                try await HakoDriver.Load.measure(
+                    "answer", hako, withClaude: true, for: .seconds(15))
                 try await waitText(lines[59], hako, "all of it arrives", timeout: .seconds(60))
 
                 try await pause(.seconds(5))
-                try await HakoDriver.Load.measure("bots", hako, for: .seconds(15))
+                try await HakoDriver.Load.measure(
+                    "bots", hako, withClaude: true, for: .seconds(15))
                 try Desktop.activateFinder()
                 try await wait(for: "the Finder is in front") { Desktop.isInFront("Finder") }
                 try await pause(.seconds(2))
-                try await HakoDriver.Load.measure("behind", hako, for: .seconds(10))
+                try await HakoDriver.Load.measure(
+                    "behind", hako, withClaude: true, for: .seconds(10))
             }
         }
     }

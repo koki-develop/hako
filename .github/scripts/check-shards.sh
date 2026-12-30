@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Checks that check-app.sh, run once for each Mac, has every test of the app run
 # on one of them and on one alone, and leaves those of the suites Update and Load
-# to check-update.sh and measure-load.sh. Each Mac works out the shares by itself and runs only its own,
-# so if these came out different, a test could run twice or not at all and no Mac
-# would notice.
+# to check-update.sh and measure-load.sh. Each Mac works out the shares by itself and
+# runs only its own, so if these came out different, a test could run twice or not at
+# all and no Mac would notice.
 #
 # The tools of macOS that check-app.sh uses are stand-ins here
 # (swift-stand-ins.sh), so it runs anywhere.
