@@ -47,8 +47,8 @@ pub struct Hand {
     pub is_unread: bool,
 }
 
-/// What was said to a Bot or a worker that Claude Code does not always say: by its Bot, or
-/// of its workers.
+/// What was said to a Bot or a worker that Claude Code does not always say: by its Bot, of its
+/// workers, or by other Bots.
 #[derive(Deserialize, Serialize)]
 pub struct Heard {
     pub id: String,
@@ -252,8 +252,8 @@ impl Talk {
         self.worker.is_some() && self.heard.iter().any(|heard| !heard.begun)
     }
 
-    /// The Bot said something to its worker, or is told of its workers. It is shown once
-    /// that gets to it.
+    /// The Bot said something to its worker, or is told of its workers or by others. It is shown
+    /// once that gets to it.
     pub fn told(&mut self, id: String, text: String) -> Vec<Change> {
         let shown = self.worker.is_some() && !self.has_next();
         let conversation = self.conversation.as_mut().filter(|_| shown);

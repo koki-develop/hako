@@ -121,6 +121,8 @@ function Shown({ shown }: { shown: Question["shown"] }): ReactNode {
           <Markdown text={shown.text} />
         </div>
       );
+    case "message":
+      return <Whole text={shown.text} isProse />;
     case "choices":
     case "form":
     case "link":

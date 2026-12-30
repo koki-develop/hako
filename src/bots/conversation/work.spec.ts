@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import type { Item, What } from "../backend";
+import type { Item, Passed, What } from "../backend";
 import { duration, firstLine, saying, workedFor, workOf } from "./work";
 
 const AT = "2026-12-24T00:00:00Z";
@@ -39,6 +39,7 @@ function work(
       offers: 0,
       asking: [],
       known: [],
+      awaits: [],
       whole: true,
       wentOn,
     },
@@ -149,10 +150,16 @@ test("says the name of what it works on", () => {
 });
 
 test("what a Bot says to its worker begins something as what the user says does", () => {
-  expect(work([step("a", null), told])).toEqual({
-    id: "after-told",
-    since: null,
-    tool: null,
-    asked: true,
-  });
+  const message = (did: Passed["did"]) =>
+    item("told", { type: "message", bot: "b", name: "", did, request: "r", output: true }, null);
+  for (const asks of [told, message("received")]) {
+    expect(work([step("a", null), asks])).toEqual({
+      id: "after-told",
+      since: null,
+      tool: null,
+      asked: true,
+    });
+  }
+  // The step goes on.
+  expect(work([step("a", null), message("gotReply")])).toMatchObject({ id: "a", asked: false });
 });

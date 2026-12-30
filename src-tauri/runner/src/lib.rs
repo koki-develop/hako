@@ -15,6 +15,7 @@
 //!   While one Hako takes over from another, it says nothing ([`messages::Ask::Pause`]).
 
 pub mod app;
+mod between;
 pub mod claude;
 mod conversation;
 mod conversations;
@@ -36,10 +37,13 @@ use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
+use between::Between;
+pub use between::Sent;
 pub use claude::is_known;
+use conversation::{Conversation, News};
 use conversations::Conversations;
 use keep::Keeper;
-pub use mcp::{META, Tool, is_tool, number, tool};
+pub use mcp::{Letter, META, Tool, is_tool, number, tool};
 use messages::{Ask, Message, Request, Start, What};
 pub use outside::{HakoBots, Over, Paused, Said};
 use process::{Output, Processes};
@@ -68,6 +72,7 @@ impl Runner {
                 messages,
             ),
             teams: HashMap::new(),
+            between: Between::default(),
         };
         thread::spawn(move || all.run(received));
         Runner {
@@ -125,6 +130,7 @@ struct All {
     conversations: Conversations,
     /// The Bots, by the names of their conversations.
     teams: HashMap<String, Team>,
+    between: Between,
 }
 
 impl All {
@@ -148,10 +154,8 @@ impl All {
                     process,
                     output,
                 } => {
-                    if let Some(news) = self.conversations.came(&conversation, process, output)
-                        && let Some((team, worker)) = team_of(&mut self.teams, &conversation)
-                    {
-                        team.hear(&mut self.conversations, worker, news);
+                    if let Some(news) = self.conversations.came(&conversation, process, output) {
+                        self.hear(&conversation, news);
                     }
                     conversation
                 }
@@ -165,10 +169,41 @@ impl All {
             if let Some((team, _)) = team_of(&mut self.teams, &conversation) {
                 team.settle(&mut self.conversations);
             }
+            self.between.settle(&self.teams, &mut self.conversations);
+        }
+    }
+
+    fn hear(&mut self, name: &str, news: News) {
+        let Some((team, worker)) = team_of(&mut self.teams, name) else {
+            return;
+        };
+        if worker.is_some() {
+            team.hear(&mut self.conversations, worker, news);
+            return;
+        }
+        let is_cleared = team.is_cleared_by(&news);
+        self.between
+            .hear(&self.teams, &self.conversations, name, &news);
+        if is_cleared {
+            self.between.clear(name);
+        }
+        let Some(team) = self.teams.get_mut(name) else {
+            return;
+        };
+        team.hear(&mut self.conversations, None, news);
+        for (question, letter) in team.take_letters() {
+            let (teams, conversations) = (&mut self.teams, &mut self.conversations);
+            self.between
+                .ask(teams, conversations, name, question, letter);
         }
     }
 
     fn asked(&mut self, name: &str, ask: Ask) {
+        if let Ask::Send { line } = &ask
+            && claude::said(line).is_some()
+        {
+            self.said(name, line);
+        }
         let team = team_of(&mut self.teams, name);
         let done = match ask {
             Ask::Start(start) => {
@@ -189,13 +224,29 @@ impl All {
                 }
                 true
             }
+            Ask::MayMessage { question, names } => {
+                let (teams, conversations) = (&mut self.teams, &mut self.conversations);
+                self.between
+                    .may_message(teams, conversations, &question, names);
+                true
+            }
+            Ask::NotReached => {
+                self.between
+                    .is_stuck(&self.teams, &self.conversations, name);
+                true
+            }
             Ask::Choose(choice) => match team {
                 Some((team, worker)) => team.choose(&mut self.conversations, worker, choice),
                 None => self.conversations.choose(name, choice),
             },
             Ask::Stop => {
+                let is_worker = matches!(team, Some((_, Some(_))));
                 if let Some((team, None)) = team {
                     team.stop(&mut self.conversations);
+                }
+                // It is being deleted, also one that never ran.
+                if !is_worker {
+                    self.between.delete(&self.teams, &self.conversations, name);
                 }
                 self.conversations.stop(name)
             }
@@ -226,10 +277,24 @@ impl All {
         }
     }
 
+    /// The user says something to a Bot or a worker, and is about to.
+    fn said(&mut self, name: &str, line: &str) {
+        self.between.is_seen();
+        let is_open = self
+            .conversations
+            .get(name)
+            .is_some_and(Conversation::is_open);
+        // As with what a Bot does not know of its workers yet.
+        if is_open && !claude::words(line).starts_with('/') {
+            self.between.write_quiet(&mut self.conversations, name);
+        }
+    }
+
     fn start(&mut self, name: &str, start: Start) {
         if self.conversations.is_running(name) {
             return;
         }
+        self.between.starts(name);
         let started = self.conversations.start(name, &start).is_ok();
         if let Some(workers) = &start.workers {
             let team = self

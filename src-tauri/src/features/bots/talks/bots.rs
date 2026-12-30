@@ -3,21 +3,25 @@
 
 use std::io;
 
-use hako_runner::messages::{ChangedBot, NewBot, OfBots};
+use hako_runner::messages::{ChangedBot, Names, NewBot, OfBots, ToBot};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::super::conversation::OfBot;
 use super::super::conversation::diff::hunks;
-use super::{All, Bot, Row, Talks, Told, bot, row};
+use super::{All, Bot, Row, Talk, Talks, Told, bot, row};
 
 const NO_NAME: &str = "The name is empty, or nothing in it can be seen.";
 
 /// The list is not in these two: Claude Code cuts the middle out of a long error, and the
 /// Bot would count as having seen all of it.
-const NO_BOT: &str = "There is no Bot with this ID. list_bots has them.";
+pub(super) const NO_BOT: &str = "There is no Bot with this ID. list_bots has them.";
 const NOT_SEEN: &str = "Nothing was changed, as its instructions are not what you last saw. \
                         list_bots has them.";
+
+const NOT_READ: &str = "Hako cannot read its conversation, so it cannot be reached.";
+const STUCK: &str = "It cannot go on until the user sees to it in its conversation. Nothing was \
+                     sent.";
 
 /// What the Bot is told, or why nothing was done.
 type Done = Result<String, String>;
@@ -53,11 +57,34 @@ impl Talks {
             OfBots::List => self.list_for(asker).map(|list| (Ok(list), None)),
             OfBots::Create(new) => self.make_for(asker, new),
             OfBots::Update(changed) => self.change_for(asker, changed),
+            // It is asked for elsewhere ([`Talks::may_message`]).
+            OfBots::Message(_) => Ok((Err(NO_BOT.into()), None)),
         };
         done.unwrap_or_else(|error| {
             log::error!("failed to do what a Bot wants with the Bots: {error}");
             (Err(error.to_string()), None)
         })
+    }
+
+    /// Whether what the Bot `from` has for another one can get there. It has that one read, as
+    /// nothing is known of it until then, and that can take a moment.
+    pub(super) fn may_message(&self, from: &str, to: &ToBot) -> Result<Names, String> {
+        let failed = |error: io::Error, why: &str| {
+            log::error!("a Bot cannot message another one: {error}");
+            why.to_string()
+        };
+        let ToBot { bot, reply } = to;
+        self.is_there(bot).map_err(|_| NO_BOT)?;
+        self.read(bot).map_err(|error| failed(error, NOT_READ))?;
+        // A reply waits for it to go on.
+        let is_stuck = |talk: &Talk| talk.failure.is_some();
+        if !reply && self.lock().talks.get(bot).is_some_and(is_stuck) {
+            return Err(STUCK.into());
+        }
+        let name = |id| self.bot(id).map(|bot| bot.name);
+        let names = name(from).and_then(|from| Ok((from, name(bot)?)));
+        let (from, to) = names.map_err(|error| failed(error, NO_BOT))?;
+        Ok(Names { from, to })
     }
 
     fn list_for(&self, asker: &str) -> io::Result<String> {

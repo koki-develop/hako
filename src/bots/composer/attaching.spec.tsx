@@ -23,6 +23,7 @@ const row = (id: string, name: string): Row => ({
   asks: false,
   unread: false,
   atWork: false,
+  awaits: false,
   workers: [],
   expanded: false,
 });
@@ -111,6 +112,7 @@ function tellOfTalk(bot: string) {
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
       asking: [],
       known: [],
+      awaits: [],
     },
   });
 }

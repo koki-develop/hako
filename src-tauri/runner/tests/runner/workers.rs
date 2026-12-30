@@ -279,7 +279,8 @@ fn answers_for_the_tools_and_tells_nobody() {
             "stop_worker",
             "list_bots",
             "create_bot",
-            "update_bot"
+            "update_bot",
+            "message_bot"
         ]
     );
     assert_eq!((&ping["id"], &ping["result"]), (&json!("p"), &json!({})));

@@ -18,6 +18,8 @@ export type Row = {
   // Whether there is something else that the user has not seen.
   unread: boolean;
   atWork: boolean;
+  // Whether it waits for another Bot to reply.
+  awaits: boolean;
   // The ones that it is not done with, the oldest first.
   workers: WorkerRow[];
   // Whether they are shown.
@@ -122,6 +124,7 @@ export type What =
   // a text to it.
   | { type: "worker"; worker: number; did: Did; output: boolean }
   | ({ type: "bot" } & OfBot)
+  | ({ type: "message" } & Passed)
   | ({ type: "trouble" } & Trouble);
 
 // The Bot made a Bot, `bot` being its ID, or changed one. `before` is the name that it had,
@@ -136,6 +139,19 @@ export type OfBot = {
   removed: number;
   output: boolean;
 };
+
+// What went between the Bot and another one, `bot` being the ID of that one. `request` is the ID
+// of the request that it is, or that it is about, and `output` whether there is a text to it.
+export type Passed = {
+  bot: string;
+  name: string;
+  did: "sent" | "replied" | "received" | "gotReply" | "ended";
+  request: string;
+  output: boolean;
+};
+
+// What a Bot waits for another one to reply to, since when in milliseconds.
+export type Awaited = { request: string; since: number };
 
 // What an MCP server asked while a tool of it ran, in its words, and what became of that.
 export type OfServer = { server: string; message: string; wanted: Wanted; became: Became };
@@ -197,6 +213,8 @@ export type Question = {
     // Of a file, or of what a Bot is to do. Each line starts with a plus, a minus or a space.
     | { type: "change"; path: string | null; renamed: [string, string] | null; lines: string[] }
     | { type: "plan"; text: string }
+    // To another Bot, as it is.
+    | { type: "message"; text: string }
     | { type: "choices"; questions: ChoiceQuestion[] }
     // Of an MCP server. Without a field, it is only a yes or a no.
     | { type: "form"; server: string; fields: Field[] }
@@ -304,6 +322,7 @@ export type News = { bot: string } &
           runs: Runs;
           asking: WorkerAsks[];
           known: Known[];
+          awaits: Awaited[];
         };
       }
     | { type: "changed"; value: Change[] }
@@ -323,6 +342,7 @@ export type News = { bot: string } &
     | { type: "answered" }
     | { type: "task"; value: string }
     | { type: "known"; value: Known[] }
+    | { type: "awaits"; value: Awaited[] }
   );
 
 export type Begin = {

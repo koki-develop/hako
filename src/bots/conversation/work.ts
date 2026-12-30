@@ -26,7 +26,7 @@ export function workOf(talk: Talk, atWork: boolean, writes: boolean): Work | nul
     return began && Math.max(began, wentOn);
   };
   const last: Item | undefined = items[items.length - 1];
-  const isAsked = ({ type }: What) => type === "said" || type === "told";
+  const isAsked = (what: What) => what.type === "said" || what.type === "told" || isRequest(what);
   const asked = last !== undefined && isAsked(last.what);
   for (let at = items.length - 1; at >= 0; at--) {
     const { id, at: since, what } = items[at];
@@ -42,6 +42,10 @@ export function workOf(talk: Talk, atWork: boolean, writes: boolean): Work | nul
   }
   const since = last?.what.type === "step" ? (last.what.end?.at ?? null) : (last?.at ?? null);
   return { id: `after-${last?.id ?? ""}`, since: from(since), tool: null, asked };
+}
+
+function isRequest(what: What): boolean {
+  return what.type === "message" && what.did === "received";
 }
 
 // Claude Code writes over a file only once Claude has read it.

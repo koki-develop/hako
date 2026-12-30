@@ -131,6 +131,15 @@ pub enum Ask {
         done: Result<String, String>,
         meta: Option<Value>,
     },
+    /// What came of [`OfBots::Message`] with this question: the names of both Bots, or why
+    /// it cannot get there, which the model is told.
+    MayMessage {
+        question: String,
+        names: Result<Names, String>,
+    },
+    /// This Bot cannot be started for what it is to hear ([`Event::WithBots`]). Who asked
+    /// something of it is told so, and what else there is waits until it is started.
+    NotReached,
     /// All that came after this number once more, and what comes from now on.
     CatchUp { after: u64 },
     /// What came up to this number is not asked for again.
@@ -333,6 +342,8 @@ pub enum OfBots {
     List,
     Create(NewBot),
     Update(ChangedBot),
+    /// Only whether it may. Hako Bots gets it there itself, after [`Ask::MayMessage`].
+    Message(ToBot),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -348,6 +359,30 @@ pub struct ChangedBot {
     pub bot: String,
     pub name: Option<String>,
     pub instructions: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToBot {
+    /// The ID of the one that is to get it.
+    pub bot: String,
+    /// Whether it replies to something that this one asked for.
+    pub reply: bool,
+}
+
+/// Of the Bot that has a message and of the one that is to get it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Names {
+    pub from: String,
+    pub to: String,
+}
+
+/// Something that a Bot asked of another, and waits for a reply to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Awaited {
+    /// As in [`crate::Sent::request`].
+    pub request: String,
+    /// In milliseconds since 1970.
+    pub since: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -372,8 +407,18 @@ pub enum Event {
     /// In the conversation of a Bot: its workers, whenever something of them
     /// changes.
     Workers(Vec<Worker>),
-    /// What no person said: to a worker by its Bot, and to a Bot of its workers. It
-    /// can come from Claude Code too, with the same ID.
+    /// In the conversation of a Bot, whether it runs or not: what there is between it and
+    /// the others, whenever something of that changes.
+    WithBots {
+        /// What it waits for replies to, the oldest first.
+        awaits: Vec<Awaited>,
+        /// Whether there is something that it is to begin with once it is done with what it
+        /// is at. When it does not run, it is to be started for that, or
+        /// [`Ask::NotReached`].
+        next: bool,
+    },
+    /// What no person said: to a worker by its Bot, and to a Bot of its workers or by
+    /// another Bot. It can come from Claude Code too, with the same ID.
     Said {
         id: String,
         text: String,

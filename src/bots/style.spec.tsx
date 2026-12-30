@@ -9,7 +9,7 @@ import { Offers } from "./composer/Offers";
 import { Queue } from "./composer/Queue";
 import { Line } from "./conversation/Line";
 import { Markdown } from "./conversation/Markdown";
-import { MessageLine } from "./conversation/MessageLine";
+import { ToldLine } from "./conversation/MessageLine";
 import { Bubble, Chip } from "./conversation/Said";
 import { ToEnd } from "./conversation/ToEnd";
 import { Working } from "./conversation/Working";
@@ -169,14 +169,7 @@ test("the pointer stays an arrow over what looks the same and opens nothing", ()
 });
 
 test("who sent a message is upright and larger than the sign that the line opens", () => {
-  render(
-    <MessageLine
-      picture={<BotMark mark={0} small />}
-      words={[{ text: "Hako" }]}
-      text=""
-      onOpened={() => {}}
-    />,
-  );
+  render(<ToldLine picture={<BotMark mark={0} small />} name="Hako" text="" onOpened={() => {}} />);
   const [sign, picture] = [...screen.getByRole("button").querySelectorAll<SVGElement>("svg")]
     .filter((svg) => svg.matches(".mark > *, .bot-mark"))
     .map((svg) => getComputedStyle(svg));

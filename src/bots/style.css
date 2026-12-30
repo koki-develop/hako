@@ -1245,7 +1245,7 @@ code[data-goes-on]::after {
 }
 
 /* It starts something new, as what the user says does. */
-.of-message:not(:first-child) {
+.of-message.begins:not(:first-child) {
   margin-top: 24px;
 }
 
@@ -1266,6 +1266,14 @@ code[data-goes-on]::after {
   color: var(--ink);
   text-overflow: ellipsis;
   white-space: pre;
+}
+
+.waits {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* It counts up. */
+  font-variant-numeric: tabular-nums;
 }
 
 .of-bot .did {
@@ -1588,6 +1596,17 @@ code[data-goes-on]::after {
 .whole pre > div {
   padding-left: 2ch;
   text-indent: -2ch;
+}
+
+.whole.prose pre {
+  font-size: var(--text-body);
+  font-family: inherit;
+  line-height: var(--lines-many);
+}
+
+.whole.prose pre > div {
+  padding-left: 0;
+  text-indent: 0;
 }
 
 .whole.changes {

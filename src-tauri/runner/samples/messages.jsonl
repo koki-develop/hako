@@ -10,6 +10,8 @@
 {"conversation":"b1","what":{"Asks":{"question":"q1","what":"List"}}}
 {"conversation":"b1","what":{"Asks":{"question":"q2","what":{"Create":{"name":"n","instructions":"i"}}}}}
 {"conversation":"b1","what":{"Asks":{"question":"q3","what":{"Update":{"bot":"b2","name":"n","instructions":"i"}}}}}
+{"conversation":"b1","what":{"Asks":{"question":"q4","what":{"Message":{"bot":"b2","reply":false}}}}}
+{"conversation":"b1","what":{"Happened":{"number":9,"event":{"WithBots":{"awaits":[{"request":"r1","since":1}],"next":true}}}}}
 {"conversation":"b1/w1","what":{"CaughtUp":{"running":true,"newest":3,"forgotten":1,"kept":[{"number":3,"event":{"Output":{"line":"{\"type\":\"assistant\"}"}}}],"unanswered":[{"number":2,"event":{"Output":{"line":"{\"type\":\"control_request\",\"request_id\":\"q1\"}"}}}]}}}
 {"conversation":"b1","what":"NotRunning"}
 {"conversation":"","what":{"Paused":{"number":1}}}

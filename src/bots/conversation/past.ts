@@ -2,7 +2,7 @@
 // Nothing here draws or asks anything.
 
 import { decided, named as withSpace } from "../asking/asks";
-import type { End, Hunk, Item, OfBot, Output, Tool, What } from "../backend";
+import type { End, Hunk, Item, OfBot, Output, Passed, Tool, What } from "../backend";
 import { type Code, fileName, firstLine, siteOf, time } from "./work";
 
 // One that has ended.
@@ -51,9 +51,17 @@ export function ofBot({ name, before, created }: OfBot): Words {
   return words("Bot「", before, "」の名前を「", name, "」に変更しました");
 }
 
-// That a Bot sent a message.
-export function ofMessage(name: string): Words {
-  return [{ text: withSpace(name) }, { text: "からメッセージが届きました" }];
+const PASSED: Record<Passed["did"], string> = {
+  sent: "にメッセージを送信しました",
+  replied: "に返事を送信しました",
+  received: "からメッセージが届きました",
+  gotReply: "から返事が届きました",
+  ended: "から返事は届きませんでした",
+};
+
+// What went between the Bot, or a worker, and the Bot with this name.
+export function ofMessage(name: string, did: Passed["did"], isAwaited = false): Words {
+  return [{ text: withSpace(name) }, { text: isAwaited ? "の返事を待っています" : PASSED[did] }];
 }
 
 type Verb = { and: string; done: string };

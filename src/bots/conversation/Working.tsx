@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { Holdup } from "../backend";
 import { Spinner } from "../marks/marks";
 import { Named } from "./Line";
+import { useNow } from "./useNow";
 import { duration, saying, type Work } from "./work";
 
 // How long something goes on before the line says it, in milliseconds. Many things take
@@ -22,7 +23,7 @@ export function HeldUp({ holdup: { says, soFar } }: { holdup: Holdup }) {
 
 // The line below the conversation while the Bot is at work and writes nothing.
 export function Working({ work }: { work: Work }) {
-  const [now, setNow] = useState(Date.now);
+  const now = useNow();
   const [shown, setShown] = useState(work.asked ? { work, from: now } : null);
 
   useEffect(() => {
@@ -32,10 +33,6 @@ export function Working({ work }: { work: Work }) {
     // The same thing is another object each time something else changes.
     // oxlint-disable-next-line react/exhaustive-deps
   }, [work.id]);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   if (shown === null) return null;
   const { id, tool, since } = shown.work;
