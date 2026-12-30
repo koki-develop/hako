@@ -147,7 +147,7 @@ pub fn stop_taking(app: AppHandle) {
     stop(&app);
 }
 
-pub fn stop(app: &AppHandle) {
+pub(super) fn stop(app: &AppHandle) {
     taking(app).stop();
 }
 

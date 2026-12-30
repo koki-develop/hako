@@ -171,16 +171,19 @@ fn opened(app: &AppHandle) -> MutexGuard<'_, Option<Extension>> {
     lock(&app.state::<State>().inner().opened)
 }
 
-/// The page is to turn to a screen, as the turn `round`: one of the extension that was
-/// chosen, or another.
-pub fn turned(app: &AppHandle, to: launcher::Screen, round: u64) {
-    if to != launcher::Screen::Extension {
-        *opened(app) = None;
+/// The screens of the launcher for an extension that was chosen.
+pub struct InTheLauncher;
+
+impl launcher::Part for InTheLauncher {
+    fn turns(&self, app: &AppHandle, to: launcher::Screen, round: u64) {
+        if to != launcher::Screen::Extension {
+            *opened(app) = None;
+        }
+        if to != launcher::Screen::UninstallExtension {
+            uninstall::turn_away(app);
+        }
+        next_search(app, (round, 0));
     }
-    if to != launcher::Screen::UninstallExtension {
-        uninstall::turn_away(app);
-    }
-    next_search(app, (round, 0));
 }
 
 /// An extension as its screen has it.

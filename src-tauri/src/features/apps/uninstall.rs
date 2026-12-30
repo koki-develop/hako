@@ -311,21 +311,27 @@ pub fn leave_uninstall(app: AppHandle) {
     }
 }
 
-/// The page turns to another screen.
-pub fn turn_away(app: &AppHandle) {
-    desk(app).turn_away();
-}
+/// The screen of the launcher for an app to uninstall.
+pub struct InTheLauncher;
 
-/// The launcher was hidden, so what stayed of an app can be shown.
-pub fn launcher_hidden(app: &AppHandle) {
-    if !desk(app).take_later() {
-        return;
+impl launcher::Part for InTheLauncher {
+    fn turns(&self, app: &AppHandle, to: Screen, _round: u64) {
+        if to != Screen::Uninstall {
+            desk(app).turn_away();
+        }
     }
-    let app = app.clone();
-    // Off the main thread and back, as the launcher is still being hidden.
-    thread::spawn(move || {
-        on_main_thread(&app, |app| launcher::show(app, Screen::Uninstall));
-    });
+
+    /// What stayed of an app can be shown now.
+    fn hidden(&self, app: &AppHandle) {
+        if !desk(app).take_later() {
+            return;
+        }
+        let app = app.clone();
+        // Off the main thread and back, as the launcher is still being hidden.
+        thread::spawn(move || {
+            on_main_thread(&app, |app| launcher::show(app, Screen::Uninstall));
+        });
+    }
 }
 
 fn remove(handle: &AppHandle, going: &Going, by_force: bool) -> Ended {

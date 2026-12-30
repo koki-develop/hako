@@ -19,7 +19,7 @@ Where new code goes, and what may use what. Read it before you add a module or h
 
 To choose a folder, ask what stops working without the module. If other features do, it is `base/`, or `support/` when it knows nothing of the launcher or of what a window shows.
 
-`src-tauri/src/layers.rs` checks, in `cargo test`, that nothing uses a folder above its own and no feature another. Only `mod tests` at the bottom of a file may. What broke that before the rules were there is listed in it (`TO_MEND`). The list only gets shorter.
+`src-tauri/src/layers.rs` checks, in `cargo test`, that nothing uses a folder above its own and no feature another. Only `mod tests` at the bottom of a file may.
 
 ### When something below has to reach something above
 
@@ -32,7 +32,8 @@ It does not call it. The one above registers, in `lib.rs`, and the one below cal
 - `hotkey::Action`: what a hotkey does. All but the one of the launcher are in `app/hotkeys.rs`
 - `hotkey::OfItems`: the items of the launcher that the user can give a hotkey
 - `hotkey::AlsoForTheLauncher`: the window of the first start, which waits for the hotkey of the launcher
-- The screens of the launcher are to follow. Until then they are in the list.
+- `launcher::Part`: a feature with a screen in the launcher
+- `launcher::Over`: what shows over the launcher, which is the clipboard history
 
 Give a new trait only the methods that a caller has today.
 
