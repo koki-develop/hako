@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.35.0](https://github.com/koki-develop/hako/compare/v0.34.1...v0.35.0) (2026-12-30)
+
+
+### 新機能
+
+* ワーカーの会話で、Bot からの指示を1行で表示する ([#390](https://github.com/koki-develop/hako/issues/390)) ([1935ca6](https://github.com/koki-develop/hako/commit/1935ca6772e19452c1b069e805483cf11db970dc))
+* 全体の色を黒と白にそろえ、青を未読や返事待ちの目印だけに使う ([#379](https://github.com/koki-develop/hako/issues/379)) ([1b14878](https://github.com/koki-develop/hako/commit/1b148780162bc3e9ba5943b3ba79d1980d99f1c1))
+
+
+### 修正
+
+* Bots で変換が途中で切れる、読み上げが表を飛ばす、読んでいた場所から飛ぶ不具合を直す ([#389](https://github.com/koki-develop/hako/issues/389)) ([b481b51](https://github.com/koki-develop/hako/commit/b481b515dc26501f984b81fdf83613b0a52d1437))
+* タイマーや予定を使った Bot がいても、アップデートのあとに Bot が新しくなる ([#388](https://github.com/koki-develop/hako/issues/388)) ([0b720a0](https://github.com/koki-develop/hako/commit/0b720a0bcfcae92450c1cee169a6c9645c64521c))
+
 ## [0.34.1](https://github.com/koki-develop/hako/compare/v0.34.0...v0.34.1) (2026-12-29)
 
 
