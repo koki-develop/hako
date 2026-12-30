@@ -16,16 +16,21 @@ at_most() { perl -e 'alarm shift; exec @ARGV or die "$ARGV[0]: $!\n"' "$@"; }
 
 gunzip -k ./*.html.gz
 measure() {
-  local i which
-  for i in 1 2 3; do
-    for which in before after; do
-      part "$which bots $i"; at_most 100 "$p" bench "$PWD/$which-bots.html"
-      part "$which launcher $i"; at_most 40 "$p" bench "$PWD/$which-launcher.html"
+  local i which scene page
+  for i in 1 2 3 4; do
+    for scene in launcher menu workers output idle diff; do
+      page=bots
+      [[ $scene == launcher ]] && page=launcher
+      for which in before after; do
+        part "$which $scene $i"
+        at_most 45 "$p" bench "$PWD/$which-$page.html" "$scene" 4
+      done
     done
     [[ $i == 1 ]] || continue
     part pictures
     at_most 30 "$p" look "$PWD/after-bots.html" "last('.steps .line')()" fold
     at_most 30 "$p" look "$PWD/after-launcher.html" "document.querySelector('.search').focus();key('k',true)" actions
+    at_most 30 "$p" look "$PWD/after-bots.html" "document.querySelector('.bots > li:nth-child(1) .fold button').click()" workers
   done
   part end
 }

@@ -38,7 +38,7 @@ func cpu(_ pid: Int32) -> Double {
   do {
     if args[0] == "bench" {
       let web = pid(view), before = cpu(web)
-      let out = try await view.callAsyncJavaScript("return await bench(name)", arguments: ["name": isLauncher ? "launcher" : "bots"], contentWorld: .page) as? String ?? "?"
+      let out = try await view.callAsyncJavaScript("return await bench(name, n)", arguments: ["name": args[2], "n": Int(args[3])!], contentWorld: .page) as? String ?? "?"
       let used = cpu(web) - before
       let rows = (try? JSONSerialization.jsonObject(with: Data(out.utf8)) as? [Any]) ?? [out]
       for row in rows { print((try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys, .fragmentsAllowed])).flatMap { String(data: $0, encoding: .utf8) } ?? "\(row)") }
