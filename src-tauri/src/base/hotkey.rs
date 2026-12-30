@@ -1,169 +1,125 @@
-//! The global hotkeys, each of which does an [`Action`], and choosing another
-//! by pressing it, which any page can ask for.
+//! The global hotkeys, and choosing another by pressing it, which any page can ask for.
+//! What each does is registered as Hako starts: the one of the launcher here, the others
+//! by [`State::new`].
 
-mod apps;
 pub mod key;
 mod listener;
 mod platform;
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
-use std::slice;
 use std::sync::{Mutex, MutexGuard};
+use std::{iter, slice};
 
 use serde::{Deserialize, Serialize};
 use tauri::async_runtime::{Sender, channel};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
-use crate::app::{commands, welcome};
 use crate::base::items::{self, Items};
-use crate::base::{launcher, opening, permissions};
-use crate::features::window_management::{self, Place};
-use crate::features::{clipboard, switcher};
+use crate::base::{launcher, permissions};
 use crate::support::beep::beep;
 use crate::support::search::Searchable;
 use crate::support::{keyboard, preferences};
-use apps::{App, AppHotkeys};
 use key::{Hotkey, Keys};
 use listener::{End, Heard, Kept, Listener, Purpose};
 use platform::{ThisMac, Told};
 
-/// What a hotkey does. A new one is added here, in [`Action::ALL`] and in the
-/// `Action` of `src/shared/page/backend.ts`.
+/// What the page calls the hotkey of the launcher, and the name it is kept under.
+const LAUNCHER: &str = "launcher";
+const SETTING_OF_THE_LAUNCHER: &str = "launcherHotkey";
+
+/// What a hotkey is for, by the name that the page has for it: that of an [`Action`], or
+/// the id of an item of the launcher that the user gave one ([`OfItems`]).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Action {
-    /// Shows the launcher, or hides it when it is showing.
-    Launcher,
-    /// The same, with the clipboard history.
-    ClipboardHistory,
-    /// Lists the windows to go to one, for as long as its modifiers are held.
-    Switcher,
-    /// Moves the window the user works in there.
-    #[serde(untagged)]
-    MoveWindow(Place),
-    /// Brings an app to the front, which it stays in when it is there. The page
-    /// passes the id of its item in the place of a name.
-    #[serde(untagged)]
-    App(App),
-}
+#[serde(transparent)]
+pub struct Name(String);
 
-impl Action {
-    /// All but the apps, which are as many as the user gave a hotkey.
-    const ALL: [Action; 8] = [
-        Action::Launcher,
-        Action::ClipboardHistory,
-        Action::Switcher,
-        Action::MoveWindow(Place::LeftHalf),
-        Action::MoveWindow(Place::RightHalf),
-        Action::MoveWindow(Place::TopHalf),
-        Action::MoveWindow(Place::BottomHalf),
-        Action::MoveWindow(Place::Maximized),
-    ];
-
-    /// Those that this macOS has what they need for.
-    fn all_there() -> impl Iterator<Item = Action> {
-        let is_there = |action: &Action| *action != Action::Switcher || switcher::is_there();
-        Action::ALL.into_iter().filter(is_there)
-    }
-
-    /// The name its hotkey is kept under.
-    fn setting(&self) -> &'static str {
-        match self {
-            Action::Launcher => "launcherHotkey",
-            Action::ClipboardHistory => "clipboardHistoryHotkey",
-            Action::Switcher => "switcherHotkey",
-            Action::MoveWindow(Place::LeftHalf) => "leftHalfHotkey",
-            Action::MoveWindow(Place::RightHalf) => "rightHalfHotkey",
-            Action::MoveWindow(Place::TopHalf) => "topHalfHotkey",
-            Action::MoveWindow(Place::BottomHalf) => "bottomHalfHotkey",
-            Action::MoveWindow(Place::Maximized) => "maximizedHotkey",
-            Action::App(_) => apps::SETTING,
-        }
-    }
-
-    /// The id of the item of the launcher that does the same, which its hotkey shows on.
-    fn item(&self) -> Option<String> {
-        match self {
-            Action::Launcher => None,
-            Action::ClipboardHistory => Some(commands::id(commands::CLIPBOARD_HISTORY)),
-            Action::Switcher => Some(commands::id(commands::SWITCH_WINDOWS)),
-            Action::MoveWindow(place) => window_management::item(*place),
-            Action::App(given) => Some(given.id()),
-        }
-    }
-
-    fn default_hotkey(&self) -> Option<Hotkey> {
-        match self {
-            Action::Launcher => Some(Hotkey::OPTION_SPACE),
-            Action::ClipboardHistory => Some(Hotkey::SHIFT_COMMAND_V),
-            Action::Switcher => Some(Hotkey::OPTION_TAB),
-            Action::MoveWindow(place) => Some(Hotkey::control_option(match place {
-                Place::LeftHalf => key::LEFT,
-                Place::RightHalf => key::RIGHT,
-                Place::TopHalf => key::UP,
-                Place::BottomHalf => key::DOWN,
-                Place::Maximized => key::RETURN,
-            })),
-            Action::App(_) => None,
-        }
-    }
-
-    fn run(&self, app: &AppHandle) {
-        match self {
-            Action::Launcher => {
-                log::info!("the hotkey of the launcher was pressed");
-                if !welcome::hotkey_pressed(app) {
-                    launcher::toggle(app, launcher::Screen::Items);
-                }
-            }
-            Action::ClipboardHistory => {
-                log::info!("the hotkey of the clipboard history was pressed");
-                clipboard::screen::toggle(app);
-            }
-            Action::Switcher => {
-                let hotkey = listener(app).hotkey(self);
-                if let Some(hotkey) = hotkey {
-                    switcher::press(app, hotkey);
-                }
-            }
-            Action::MoveWindow(place) => {
-                log::info!("the hotkey to move a window was pressed: {place:?}");
-                window_management::move_by_hotkey(app, *place);
-            }
-            Action::App(opened) => {
-                log::info!("the hotkey of an app was pressed");
-                opening::open_by_hotkey(app, PathBuf::from(opened.path()));
-            }
-        }
+impl Name {
+    fn is_launcher(&self) -> bool {
+        self.0 == LAUNCHER
     }
 }
 
-impl Purpose for Action {
+impl From<&str> for Name {
+    fn from(name: &str) -> Name {
+        Name(name.to_owned())
+    }
+}
+
+impl Purpose for Name {
     /// Without the one of the launcher, Hako could only be opened by its icon.
     fn always_has_one(&self) -> bool {
-        match self {
-            Action::Launcher => true,
-            Action::ClipboardHistory => false,
-            Action::Switcher => false,
-            Action::MoveWindow(_) => false,
-            Action::App(_) => false,
-        }
+        self.is_launcher()
     }
 }
 
-/// What the hotkey of each action in [`Action::ALL`] reads as, or nothing for one
+/// What pressing a hotkey does, on the main thread.
+pub type Pressed = Box<dyn Fn(&AppHandle, Hotkey) + Send + Sync>;
+
+/// Something Hako does for a hotkey.
+pub struct Action {
+    /// What the page calls it (`Action` in `src/shared/page/backend.ts`).
+    pub name: &'static str,
+    /// The name its hotkey is kept under, so it never changes.
+    pub setting: &'static str,
+    /// Its hotkey until the user chooses one.
+    pub first: Hotkey,
+    /// The id of the item of the launcher that does the same, which its hotkey shows on.
+    pub item: Option<String>,
+    pub pressed: Pressed,
+}
+
+/// Keys that are held for something while it shows ([`hold`]), and what they do.
+pub struct Extra {
+    pub hotkey: Hotkey,
+    pub pressed: fn(&AppHandle),
+}
+
+/// Items of the launcher of one kind, each of which the user can give a hotkey.
+pub trait OfItems: Send + Sync {
+    /// The kind of the items.
+    fn kind(&self) -> &'static str;
+
+    /// The name their hotkeys are kept under, for the record.
+    fn setting(&self) -> &'static str;
+
+    /// Reads the hotkeys as they are kept, each with the id of its item. Once, as Hako
+    /// starts.
+    fn read(&self) -> Vec<(String, Hotkey)>;
+
+    /// Keeps the hotkey of the item with the `id`, or that it has none. `name` is what the
+    /// item is called, if it is there.
+    fn keep(&self, id: &str, name: Option<String>, hotkey: Option<Hotkey>) -> Result<(), String>;
+
+    /// What the item was called when it was given its hotkey, if it has one.
+    fn name(&self, id: &str) -> Option<String>;
+
+    /// The hotkey of the item was pressed. On the main thread.
+    fn pressed(&self, app: &AppHandle, id: &str);
+}
+
+/// Who else the hotkey of the launcher is for: the window of the first start, which asks for
+/// it.
+pub struct AlsoForTheLauncher {
+    /// The hotkey was pressed. Says whether that was for the window, and the launcher stays
+    /// as it is.
+    pub pressed: fn(&AppHandle) -> bool,
+    /// The user chose the hotkey, in the window with the label.
+    pub chosen: fn(&AppHandle, &str),
+}
+
+/// What the hotkey of each [`Action`] reads as, or nothing for one
 /// without.
-pub type Names = BTreeMap<Action, Option<String>>;
+pub type Names = BTreeMap<Name, Option<String>>;
 
 /// Keys pressed to become a hotkey that another action has.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InUse {
     hotkey: String,
-    by: Action,
-    /// What the app is called that has it, if one has. The page has the other names.
+    by: Name,
+    /// What the item is called that has it, if one has. The page has the other names, and
+    /// calls it an app, as nothing else can have one.
     app: Option<String>,
     /// Whether it can be taken from that action ([`replace_hotkey`]).
     replaceable: bool,
@@ -189,8 +145,8 @@ enum How {
     Refused,
 }
 
-impl From<&End<Action>> for How {
-    fn from(end: &End<Action>) -> How {
+impl From<&End<Name>> for How {
+    fn from(end: &End<Name>) -> How {
         match end {
             End::Same | End::Changed | End::TakenFrom(_) => How::Chosen,
             End::Stopped => How::Stopped,
@@ -200,35 +156,17 @@ impl From<&End<Action>> for How {
     }
 }
 
-/// What the settings list of the apps for what was typed.
-#[derive(Debug, Serialize)]
-pub struct AppRows {
-    rows: Vec<AppRow>,
-    /// Whether the apps have been looked for yet. Until then there are no rows.
-    complete: bool,
-}
-
-#[derive(Debug, Serialize)]
-struct AppRow {
-    /// What the page names the app by when it asks for a hotkey.
-    id: Action,
-    name: String,
-    /// The address of its icon, or nothing for an app that is gone.
-    icon: Option<String>,
-    hotkey: Option<String>,
-}
-
 /// The hotkey of an item of the launcher.
 #[derive(Debug, Serialize)]
 pub struct OfItem {
     /// What the page names it by when it asks for a hotkey.
-    id: Action,
+    id: Name,
     hotkey: Option<String>,
 }
 
 #[derive(Clone)]
 struct Asked {
-    action: Action,
+    action: Name,
     in_use: Channel<InUse>,
     /// The label of the window it was in.
     window: String,
@@ -243,36 +181,80 @@ impl Asked {
 }
 
 pub struct State {
-    listener: Mutex<Listener<ThisMac, Action, Asked>>,
-    /// The ones of apps as they are kept.
-    apps: Mutex<AppHotkeys>,
+    listener: Mutex<Listener<ThisMac, Name, Asked>>,
+    actions: Vec<Action>,
+    of_items: Box<dyn OfItems>,
+    also: AlsoForTheLauncher,
+    /// What there was last.
+    extra: Mutex<Option<Extra>>,
 }
 
 impl State {
-    pub fn new() -> State {
+    /// What the hotkeys do besides the one of the launcher. Of two actions with the same keys
+    /// at first, the earlier one gets them, unless the user chose them for anything.
+    pub fn new(
+        actions: Vec<Action>,
+        of_items: impl OfItems + 'static,
+        also: AlsoForTheLauncher,
+    ) -> State {
+        let launcher = Action {
+            name: LAUNCHER,
+            setting: SETTING_OF_THE_LAUNCHER,
+            first: Hotkey::OPTION_SPACE,
+            item: None,
+            pressed: Box::new(|app, _| {
+                log::info!("the hotkey of the launcher was pressed");
+                if !(app.state::<State>().also.pressed)(app) {
+                    launcher::toggle(app, launcher::Screen::Items);
+                }
+            }),
+        };
         State {
             listener: Mutex::new(Listener::new(ThisMac)),
-            apps: Mutex::default(),
+            actions: iter::once(launcher).chain(actions).collect(),
+            of_items: Box::new(of_items),
+            also,
+            extra: Mutex::default(),
         }
+    }
+
+    fn action(&self, name: &Name) -> Option<&Action> {
+        self.actions.iter().find(|action| action.name == name.0)
+    }
+
+    fn is_of_an_item(&self, name: &Name) -> bool {
+        items::parse(&name.0).is_ok_and(|(kind, _)| kind == self.of_items.kind())
+    }
+
+    /// The id of the item of the launcher that does the same.
+    fn item(&self, name: &Name) -> Option<String> {
+        match self.action(name) {
+            Some(action) => action.item.clone(),
+            None => Some(name.0.clone()),
+        }
+    }
+
+    /// The name its hotkey is kept under.
+    fn setting(&self, name: &Name) -> &'static str {
+        self.action(name)
+            .map_or_else(|| self.of_items.setting(), |action| action.setting)
     }
 }
 
 /// Gets the hotkeys ready, for the user to see and choose. They do nothing until
 /// [`listen`], or until the user has chosen one.
 pub fn start(app: &AppHandle) -> Result<(), String> {
-    let kept = Action::all_there().map(|action| {
-        let kept = match (preferences::read(action.setting()), action.default_hotkey()) {
-            (None, Some(first)) => Kept::First(first),
-            (chosen, _) => Kept::Chosen(chosen.flatten()),
+    let state = app.state::<State>();
+    let kept = state.actions.iter().map(|action| {
+        let kept = match preferences::read(action.setting) {
+            None => Kept::First(action.first),
+            Some(chosen) => Kept::Chosen(chosen),
         };
-        (action, kept)
+        (action.name.into(), kept)
     });
-    let given = AppHotkeys::read(preferences::read(apps::SETTING).unwrap_or_default());
-    let of_apps = given
-        .each()
-        .map(|(given, hotkey)| (Action::App(given), Kept::Chosen(Some(hotkey))));
-    let without = listener(app).start(kept.into_iter().chain(of_apps));
-    *app_hotkeys(app) = given;
+    let of_items = state.of_items.read().into_iter();
+    let of_items = of_items.map(|(id, hotkey)| (Name(id), Kept::Chosen(Some(hotkey))));
+    let without = listener(app).start(kept.chain(of_items));
     // What was the first hotkey of an action does not become it later, when the
     // other action has let go of it.
     keep(app, &without);
@@ -287,31 +269,33 @@ pub fn listen(app: &AppHandle) {
 
 /// The same for the one of the launcher alone.
 pub fn listen_for_the_launcher(app: &AppHandle) {
-    listen_for(app, |action| *action == Action::Launcher);
+    listen_for(app, Name::is_launcher);
 }
 
 /// Has the one of the launcher do nothing until it is listened for again.
 pub fn rest_the_launcher(app: &AppHandle) {
-    listener(app).rest(&Action::Launcher);
+    listener(app).rest(&LAUNCHER.into());
 }
 
-fn listen_for(app: &AppHandle, wanted: impl Fn(&Action) -> bool) {
+fn listen_for(app: &AppHandle, wanted: impl Fn(&Name) -> bool) {
     let came = listener(app).listen(wanted);
     if came.iter().any(|(_, registered)| registered.is_ok()) {
         log::info!("registered the global hotkeys");
     }
     for (action, registered) in came {
         if let Err(error) = registered {
-            log::error!("failed to register the hotkey of {action:?}: {error}");
+            log::error!("failed to register the hotkey of {}: {error}", action.0);
         }
     }
 }
 
-/// Leaves the keys to the list of the switcher, which has some that can be the hotkey of
-/// something else, until [`give_back`]. `extra` is one that is its own alone.
-pub fn give_to_switcher(app: &AppHandle, extra: Option<Hotkey>) {
-    let stay = |action: &Action| matches!(action, Action::Launcher | Action::Switcher);
-    listener(app).pause(stay, extra);
+/// Leaves the keys to what the action with the `name` shows, which has some that can be the
+/// hotkey of something else, until [`give_back`]. The hotkey of the launcher works on, and
+/// that of the action. `extra` are keys for it alone.
+pub fn hold(app: &AppHandle, name: &str, extra: Option<Extra>) {
+    let stay = |action: &Name| action.is_launcher() || action.0 == name;
+    listener(app).pause(stay, extra.as_ref().map(|extra| extra.hotkey));
+    *self::extra(app) = extra;
 }
 
 pub fn give_back(app: &AppHandle) {
@@ -321,46 +305,43 @@ pub fn give_back(app: &AppHandle) {
 /// On the main thread.
 pub fn names(app: &AppHandle) -> Names {
     let listener = listener(app);
-    Action::all_there()
-        .map(|action| {
-            let hotkey = listener.hotkey(&action);
-            (action, hotkey.map(name))
-        })
-        .collect()
+    let state = app.state::<State>();
+    let each = state.actions.iter().map(|action| {
+        let action = Name::from(action.name);
+        let hotkey = listener.hotkey(&action);
+        (action, hotkey.map(name))
+    });
+    each.collect()
 }
 
 /// What the hotkeys read as that do the same as an item of the launcher, by its id. On
 /// the main thread.
 pub fn names_by_item(app: &AppHandle) -> HashMap<String, String> {
+    let state = app.state::<State>();
     listener(app)
         .hotkeys()
-        .filter_map(|(action, hotkey)| Some((action.item()?, name(hotkey))))
+        .filter_map(|(action, hotkey)| Some((state.item(action)?, name(hotkey))))
         .collect()
 }
 
-/// On the main thread.
-fn name(hotkey: Hotkey) -> String {
+/// What the hotkey reads as. On the main thread.
+pub fn name(hotkey: Hotkey) -> String {
     hotkey.name(keyboard::printed)
 }
 
 /// Has the next key the user presses in the window become the hotkey of the
 /// action, and answers with how that ended. One that another action has is told of
-/// `in_use`, and the next is waited for. An app gets one only while it is there.
+/// `in_use`, and the next is waited for. An item gets one only while it is there.
 #[tauri::command]
 pub async fn choose_hotkey(
     window: WebviewWindow,
-    action: Action,
+    action: Name,
     in_use: Channel<InUse>,
 ) -> Result<Ended, String> {
     let app = window.app_handle().clone();
-    if let Action::App(given) = &action
-        && name_of(&app, given).is_none()
-    {
-        log::error!(
-            "failed to start choosing a hotkey: {} is gone",
-            given.path()
-        );
-        return Err("the app is not there".to_owned());
+    if app.state::<State>().action(&action).is_none() && name_of(&app, &action).is_none() {
+        log::error!("failed to start choosing a hotkey: {} is gone", action.0);
+        return Err("what the hotkey is for is not there".to_owned());
     }
     let (answer, mut answered) = channel(1);
     let handle = app.clone();
@@ -419,57 +400,31 @@ pub fn remove_hotkey(app: AppHandle) {
 /// Leaves the action without a hotkey, though none is being chosen for it, and
 /// answers with the hotkeys as they are then. On the main thread.
 #[tauri::command]
-pub fn remove_hotkey_of(app: AppHandle, action: Action) -> Names {
+pub fn remove_hotkey_of(app: AppHandle, action: Name) -> Names {
     forget(&app, &action);
     names(&app)
 }
 
-/// Leaves the app at `path` without a hotkey, as it was uninstalled. On the main thread.
-pub fn on_uninstalled(app: &AppHandle, path: &str) {
-    forget(app, &Action::App(App::at(path)));
+/// Leaves the item with the `id` without a hotkey, as it is gone. On the main thread.
+pub fn on_item_gone(app: &AppHandle, id: &str) {
+    forget(app, &id.into());
 }
 
-fn forget(app: &AppHandle, action: &Action) {
+fn forget(app: &AppHandle, action: &Name) {
     if listener(app).forget(action) {
         keep(app, slice::from_ref(action));
     }
 }
 
-/// The apps `query` finds, the one with the closest name first. On the main thread.
-#[tauri::command]
-pub fn search_app_hotkeys(app: AppHandle, items: tauri::State<Items>, query: String) -> AppRows {
-    let listed = items.of_kind(crate::features::apps::KIND);
-    if !listed.complete {
-        return AppRows {
-            rows: Vec::new(),
-            complete: false,
-        };
-    }
-    let found = apps::found(&listed.items, &app_hotkeys(&app), &query);
-    AppRows {
-        rows: found
-            .into_iter()
-            .map(|row| AppRow {
-                hotkey: row.hotkey.map(name),
-                id: Action::App(row.app),
-                name: row.name,
-                icon: row.icon,
-            })
-            .collect(),
-        complete: true,
-    }
-}
-
-/// What the launcher shows of an item that can have a hotkey, which is an app it
-/// lists. Nothing for any other.
+/// What the launcher shows of an item that can have a hotkey and that it lists. Nothing for
+/// any other.
 #[tauri::command]
 pub fn hotkey_of_item(app: AppHandle, id: String) -> Option<OfItem> {
-    let given = App::try_from(id).ok()?;
-    name_of(&app, &given)?;
-    let action = Action::App(given);
-    let hotkey = listener(&app).hotkey(&action);
+    let id = Name(id);
+    name_of(&app, &id)?;
+    let hotkey = listener(&app).hotkey(&id);
     Some(OfItem {
-        id: action,
+        id,
         hotkey: hotkey.map(name),
     })
 }
@@ -492,7 +447,7 @@ pub fn on_launcher_hidden(app: &AppHandle) {
     }
 }
 
-fn is_choosing_in_launcher(listener: &Listener<ThisMac, Action, Asked>) -> bool {
+fn is_choosing_in_launcher(listener: &Listener<ThisMac, Name, Asked>) -> bool {
     listener.asked().is_some_and(Asked::in_launcher)
 }
 
@@ -516,7 +471,10 @@ fn hear(app: &AppHandle, told: Told) -> bool {
         match told {
             Told::HotkeyPressed(id) if listener.is_extra(id) => {
                 drop(listener);
-                switcher::press_back(app);
+                let pressed = extra(app).as_ref().map(|extra| extra.pressed);
+                if let Some(pressed) = pressed {
+                    pressed(app);
+                }
                 return true;
             }
             Told::HotkeyPressed(id) => listener.hotkey_pressed(id),
@@ -545,39 +503,49 @@ fn hear(app: &AppHandle, told: Told) -> bool {
         ended,
         in_use,
     } = heard;
+    let state = app.state::<State>();
     if let Some((asked, listener::InUse { hotkey, by })) = in_use {
         // A page that is gone is told nothing.
         let _ = asked.in_use.send(InUse {
             hotkey: name(hotkey),
-            app: match &by {
-                Action::App(given) => app_hotkeys(app).name(given).map(str::to_owned),
-                _ => None,
-            },
+            app: state.of_items.name(&by.0),
             replaceable: !by.always_has_one(),
             by,
         });
     }
     ended_with(app, ended);
-    if let Some(action) = act {
-        action.run(app);
+    if let Some(name) = act {
+        press(app, &name);
     }
     kept
 }
 
-fn ended_with(app: &AppHandle, ended: Option<(Asked, End<Action>)>) {
+fn press(app: &AppHandle, name: &Name) {
+    let state = app.state::<State>();
+    let Some(action) = state.action(name) else {
+        state.of_items.pressed(app, &name.0);
+        return;
+    };
+    let hotkey = listener(app).hotkey(name);
+    if let Some(hotkey) = hotkey {
+        (action.pressed)(app, hotkey);
+    }
+}
+
+fn ended_with(app: &AppHandle, ended: Option<(Asked, End<Name>)>) {
     if let Some((asked, end)) = ended {
         answer(app, asked, end);
     }
 }
 
-fn answer(app: &AppHandle, asked: Asked, end: End<Action>) {
+fn answer(app: &AppHandle, asked: Asked, end: End<Name>) {
     keep(app, &end.to_keep(&asked.action));
     let how = How::from(&end);
     if how == How::Refused {
         beep();
     }
-    if how == How::Chosen && asked.action == Action::Launcher {
-        welcome::hotkey_chosen(app, &asked.window);
+    if how == How::Chosen && asked.action.is_launcher() {
+        (app.state::<State>().also.chosen)(app, &asked.window);
     }
     // A page that is gone waits for no answer.
     let _ = asked.answer.try_send(Ended {
@@ -589,15 +557,16 @@ fn answer(app: &AppHandle, asked: Asked, end: End<Action>) {
 /// Keeps the hotkeys of the actions as they are now, also when one has none. Every
 /// change of a hotkey comes here, and the pages hear that the items changed, which show
 /// theirs.
-fn keep(app: &AppHandle, actions: &[Action]) {
+fn keep(app: &AppHandle, actions: &[Name]) {
+    let state = app.state::<State>();
     for action in actions {
         let hotkey = listener(app).hotkey(action);
-        let kept = match action {
-            Action::App(given) => keep_of_app(app, given, hotkey),
-            _ => preferences::write(action.setting(), &hotkey),
+        let kept = match state.action(action) {
+            Some(action) => preferences::write(action.setting, &hotkey),
+            None => state.of_items.keep(&action.0, name_of(app, action), hotkey),
         };
         match kept {
-            Ok(()) => log::info!("kept what the hotkey is now: {}", action.setting()),
+            Ok(()) => log::info!("kept what the hotkey is now: {}", state.setting(action)),
             Err(error) => log::error!("failed to keep the hotkey that was chosen: {error}"),
         }
     }
@@ -606,35 +575,26 @@ fn keep(app: &AppHandle, actions: &[Action]) {
     }
 }
 
-fn keep_of_app(app: &AppHandle, given: &App, hotkey: Option<Hotkey>) -> Result<(), String> {
-    let mut hotkeys = app_hotkeys(app);
-    match hotkey {
-        Some(hotkey) => {
-            // It can go while its hotkey is chosen.
-            let name = name_of(app, given).unwrap_or_else(|| given.path().to_owned());
-            hotkeys.give(given, &name, hotkey);
-        }
-        None => hotkeys.remove(given),
+/// What the item is called that a hotkey is for, if it is there.
+fn name_of(app: &AppHandle, id: &Name) -> Option<String> {
+    let state = app.state::<State>();
+    if !state.is_of_an_item(id) {
+        return None;
     }
-    preferences::write(apps::SETTING, &*hotkeys)
-}
-
-/// What the app is called, if it is there.
-fn name_of(app: &AppHandle, given: &App) -> Option<String> {
-    let listed = app.state::<Items>().of_kind(crate::features::apps::KIND);
-    let item = listed.items.iter().find(|item| item.id() == given.id())?;
+    let listed = app.state::<Items>().of_kind(state.of_items.kind());
+    let item = listed.items.iter().find(|item| item.id() == id.0)?;
     Some(item.name().to_owned())
 }
 
-fn app_hotkeys(app: &AppHandle) -> MutexGuard<'_, AppHotkeys> {
+fn extra(app: &AppHandle) -> MutexGuard<'_, Option<Extra>> {
     app.state::<State>()
         .inner()
-        .apps
+        .extra
         .lock()
         .expect("the hotkeys never get poisoned")
 }
 
-fn listener(app: &AppHandle) -> MutexGuard<'_, Listener<ThisMac, Action, Asked>> {
+fn listener(app: &AppHandle) -> MutexGuard<'_, Listener<ThisMac, Name, Asked>> {
     app.state::<State>()
         .inner()
         .listener
@@ -647,141 +607,113 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::app::commands::Commands;
-    use crate::base::items::Source;
 
-    fn slack() -> Action {
-        serde_json::from_value(json!("app:/Applications/Slack.app")).expect("an action")
+    const SLACK: &str = "app:/Applications/Slack.app";
+
+    struct Apps;
+
+    impl OfItems for Apps {
+        fn kind(&self) -> &'static str {
+            "app"
+        }
+
+        fn setting(&self) -> &'static str {
+            "appHotkeys"
+        }
+
+        fn read(&self) -> Vec<(String, Hotkey)> {
+            Vec::new()
+        }
+
+        fn keep(&self, _: &str, _: Option<String>, _: Option<Hotkey>) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn name(&self, _: &str) -> Option<String> {
+            None
+        }
+
+        fn pressed(&self, _: &AppHandle, _: &str) {}
     }
 
-    /// Under another name, the hotkey the user chose would be gone after an
-    /// update.
-    #[test]
-    fn a_hotkey_is_kept_under_the_name_it_always_was() {
-        assert_eq!(
-            Action::ALL.map(|action| action.setting()),
-            [
-                "launcherHotkey",
-                "clipboardHistoryHotkey",
-                "switcherHotkey",
-                "leftHalfHotkey",
-                "rightHalfHotkey",
-                "topHalfHotkey",
-                "bottomHalfHotkey",
-                "maximizedHotkey",
-            ]
-        );
-        assert_eq!(slack().setting(), "appHotkeys");
+    fn state() -> State {
+        let history = Action {
+            name: "clipboardHistory",
+            setting: "clipboardHistoryHotkey",
+            first: Hotkey::SHIFT_COMMAND_V,
+            item: Some("command:clipboard-history".to_owned()),
+            pressed: Box::new(|_, _| {}),
+        };
+        let also = AlsoForTheLauncher {
+            pressed: |_| false,
+            chosen: |_, _| {},
+        };
+        State::new(vec![history], Apps, also)
     }
 
-    /// Under an id the launcher does not list, the hotkey would show nowhere.
+    /// Under another name, the hotkey the user chose would be gone after an update.
     #[test]
-    fn a_hotkey_shows_on_the_item_that_does_the_same() {
-        let listed: Vec<String> = [
-            Commands::all().listed(),
-            window_management::Actions::new().listed(),
-        ]
-        .iter()
-        .flat_map(|listed| listed.items.iter().map(|item| item.id().to_owned()))
-        .collect();
-        let ids = Action::ALL.map(|action| action.item());
-        assert_eq!(
-            ids.each_ref().map(Option::as_deref),
-            [
-                None,
+    fn the_launcher_comes_first_with_the_names_and_the_hotkey_it_always_had() {
+        let launcher = &state().actions[0];
+        assert_eq!(launcher.name, "launcher");
+        assert_eq!(launcher.setting, "launcherHotkey");
+        assert_eq!(launcher.first, Hotkey::OPTION_SPACE);
+    }
+
+    #[test]
+    fn knows_an_action_by_its_name_and_an_item_by_its_id() {
+        for (name, item, setting) in [
+            ("launcher", None, "launcherHotkey"),
+            (
+                "clipboardHistory",
                 Some("command:clipboard-history"),
-                Some("command:switch-windows"),
-                Some("window:leftHalf"),
-                Some("window:rightHalf"),
-                Some("window:topHalf"),
-                Some("window:bottomHalf"),
-                Some("window:maximized"),
-            ]
-        );
-        for id in ids.into_iter().flatten() {
-            assert!(listed.contains(&id), "{id}");
+                "clipboardHistoryHotkey",
+            ),
+            (SLACK, Some(SLACK), "appHotkeys"),
+        ] {
+            let (state, name) = (state(), Name::from(name));
+            assert_eq!(state.item(&name).as_deref(), item);
+            assert_eq!(state.setting(&name), setting);
+            assert_eq!(state.is_of_an_item(&name), name.0 == SLACK);
         }
-        assert_eq!(
-            slack().item().as_deref(),
-            Some("app:/Applications/Slack.app")
-        );
+        for other in ["setting:sound", "app:", "leftHalf"] {
+            assert!(!state().is_of_an_item(&other.into()), "{other}");
+        }
     }
 
     #[test]
-    fn the_page_names_an_action_or_the_item_of_an_app() {
-        for name in ["launcher", "leftHalf", "app:/Applications/Slack.app"] {
-            let action: Action = serde_json::from_value(json!(name)).expect("an action");
-            assert_eq!(serde_json::to_value(action).expect("JSON"), json!(name));
+    fn the_page_names_what_a_hotkey_is_for_as_hako_does() {
+        for name in ["launcher", "leftHalf", SLACK] {
+            let read: Name = serde_json::from_value(json!(name)).expect("a name");
+            assert_eq!(read, Name::from(name));
+            assert_eq!(serde_json::to_value(read).expect("JSON"), json!(name));
         }
-        assert!(serde_json::from_value::<Action>(json!("setting:sound")).is_err());
-    }
-
-    #[test]
-    fn the_first_hotkeys_are_those_the_design_has() {
-        let printed = |_| Some("v".to_owned());
-        assert_eq!(
-            Action::ALL.map(|action| {
-                let first = action.default_hotkey().expect("a hotkey");
-                first.name(printed)
-            }),
-            [
-                "⌥ Space",
-                "⇧ ⌘ V",
-                "⌥ ⇥",
-                "⌃ ⌥ ←",
-                "⌃ ⌥ →",
-                "⌃ ⌥ ↑",
-                "⌃ ⌥ ↓",
-                "⌃ ⌥ ↩"
-            ]
-        );
     }
 
     #[test]
     fn tells_the_page_what_has_the_keys_by_the_names_it_knows() {
-        let of_actions = Action::ALL.map(|by| {
+        for (by, app, replaceable) in [
+            (LAUNCHER, None, false),
+            ("clipboardHistory", None, true),
+            (SLACK, Some("Slack"), true),
+        ] {
+            let by = Name::from(by);
             let in_use = InUse {
                 hotkey: "⌥ Space".to_owned(),
                 replaceable: !by.always_has_one(),
-                by,
-                app: None,
+                by: by.clone(),
+                app: app.map(str::to_owned),
             };
-            serde_json::to_value(in_use).expect("JSON")
-        });
-        let names = [
-            "launcher",
-            "clipboardHistory",
-            "switcher",
-            "leftHalf",
-            "rightHalf",
-            "topHalf",
-            "bottomHalf",
-            "maximized",
-        ];
-        assert_eq!(
-            of_actions,
-            names.map(|name| json!({
-                "hotkey": "⌥ Space",
-                "by": name,
-                "app": null,
-                "replaceable": name != "launcher",
-            }))
-        );
-        let of_app = InUse {
-            hotkey: "⌥ S".to_owned(),
-            replaceable: !slack().always_has_one(),
-            by: slack(),
-            app: Some("Slack".to_owned()),
-        };
-        assert_eq!(
-            serde_json::to_value(of_app).expect("JSON"),
-            json!({
-                "hotkey": "⌥ S",
-                "by": "app:/Applications/Slack.app",
-                "app": "Slack",
-                "replaceable": true,
-            })
-        );
+            assert_eq!(
+                serde_json::to_value(in_use).expect("JSON"),
+                json!({
+                    "hotkey": "⌥ Space",
+                    "by": by.0,
+                    "app": app,
+                    "replaceable": replaceable,
+                })
+            );
+        }
     }
 
     #[test]
@@ -789,7 +721,7 @@ mod tests {
         let ended = [
             (End::Same, "chosen"),
             (End::Changed, "chosen"),
-            (End::TakenFrom(slack()), "chosen"),
+            (End::TakenFrom(SLACK.into()), "chosen"),
             (End::Stopped, "stopped"),
             (End::Left, "left"),
             (End::Refused, "refused"),
@@ -797,7 +729,7 @@ mod tests {
         for (end, name) in ended {
             let ended = Ended {
                 how: How::from(&end),
-                hotkeys: [(Action::Launcher, None)].into(),
+                hotkeys: [(LAUNCHER.into(), None)].into(),
             };
             assert_eq!(
                 serde_json::to_value(ended).expect("JSON"),
@@ -809,38 +741,12 @@ mod tests {
     #[test]
     fn tells_the_launcher_of_the_hotkey_of_an_item_by_the_names_it_knows() {
         let of_item = OfItem {
-            id: slack(),
+            id: SLACK.into(),
             hotkey: None,
         };
         assert_eq!(
             serde_json::to_value(of_item).expect("JSON"),
             json!({ "id": "app:/Applications/Slack.app", "hotkey": null })
-        );
-    }
-
-    #[test]
-    fn tells_the_page_of_the_rows_by_the_names_it_knows() {
-        let row = AppRow {
-            id: slack(),
-            name: "Slack".to_owned(),
-            icon: None,
-            hotkey: Some("⌥ S".to_owned()),
-        };
-        assert_eq!(
-            serde_json::to_value(AppRows {
-                rows: vec![row],
-                complete: true
-            })
-            .expect("JSON"),
-            json!({
-                "rows": [{
-                    "id": "app:/Applications/Slack.app",
-                    "name": "Slack",
-                    "icon": null,
-                    "hotkey": "⌥ S",
-                }],
-                "complete": true,
-            })
         );
     }
 
