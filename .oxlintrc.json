@@ -2,6 +2,24 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "overrides": [
     {
+      "files": ["src/**"],
+      "excludeFiles": ["src/launcher/**", "src/shared/ui/buttons.tsx"],
+      "plugins": ["typescript", "unicorn", "oxc", "react"],
+      "rules": {
+        "react/forbid-elements": [
+          "error",
+          {
+            "forbid": [
+              {
+                "element": "button",
+                "message": "PushButton for a button, a switch or a link, RowButton for a row: shared/ui/buttons.tsx"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["src/*/*"],
       "rules": {
         "no-restricted-imports": [

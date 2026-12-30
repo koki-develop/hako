@@ -7,6 +7,8 @@ import type { Hotkeys, How, InUse, Values } from "../shared/page/backend";
 import { firstHotkeys, seen } from "../shared/page/testing";
 import Settings from "./Settings";
 
+import "../shared/style/values.css";
+import "../shared/style/pointer.css";
 import "./style.css";
 
 type Call = { command: string; args: Record<string, unknown> };
@@ -314,13 +316,22 @@ test("each press on the button of the log has Rust make a file of it", async () 
   expect(callsOf("show_log_file")).toHaveLength(2);
 });
 
-test("the pointer turns into a hand over a link that leaves Hako, and over nothing else", async () => {
-  await start();
-  const withHand = [...document.querySelectorAll("button")].filter(
-    (button) => getComputedStyle(button).cursor === "pointer",
-  );
-  expect(withHand.map((button) => button.textContent)).toEqual(["GitHub"]);
-});
+test.each(["一般", "クリップボード履歴", "ウィンドウ"])(
+  "the pointer stays an arrow over the categories, and is a hand over what %s has to press",
+  async (category) => {
+    await start();
+    await show(category);
+    const categories = [...document.querySelectorAll("nav button")];
+    const settings = [...document.querySelectorAll("main :is(button, select)")];
+    expect(settings).not.toHaveLength(0);
+    const cursorsOf = (parts: Element[]) =>
+      new Set(parts.map((part) => getComputedStyle(part).cursor));
+    expect(cursorsOf(categories)).toEqual(new Set(["default"]));
+    expect(cursorsOf([...settings, screen.getByRole("button", { name: "GitHub" })])).toEqual(
+      new Set(["pointer"]),
+    );
+  },
+);
 
 function hotkey(): HTMLButtonElement {
   return screen.getByRole<HTMLButtonElement>("button", { name: /^ランチャーを開く/ });

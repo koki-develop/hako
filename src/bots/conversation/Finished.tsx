@@ -1,3 +1,4 @@
+import { RowButton } from "../../shared/ui/buttons";
 import type { Known } from "../backend";
 import { DoneMark } from "../marks/marks";
 import { Did } from "./Line";
@@ -12,13 +13,13 @@ export function Finished({ worker, onOpen }: FinishedProps) {
   const time = workedFor(worked);
   return (
     <div className="steps of-worker finished">
-      <button type="button" className="line" onClick={() => onOpen(id)}>
+      <RowButton className="line" onClick={() => onOpen(id)}>
         <span className="mark">
           <DoneMark />
         </span>
         {/* The space is for VoiceOver. */}
         <Did words={ofWorker(title, "を終了しました")} /> {time && <time>{time}</time>}
-      </button>
+      </RowButton>
     </div>
   );
 }

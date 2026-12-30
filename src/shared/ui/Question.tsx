@@ -1,6 +1,8 @@
 import { useEffect, useEffectEvent, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 
+import { PushButton } from "./buttons";
+
 import "./question.css";
 
 type QuestionProps = {
@@ -64,12 +66,10 @@ export function Question({ fact, question, action, onAct, onCancel }: QuestionPr
         </h2>
         <p id={questionId}>{question}</p>
         <div className="answers">
-          <button type="button" onClick={onCancel}>
-            キャンセル
-          </button>
-          <button type="button" className="danger" onClick={onAct}>
+          <PushButton onClick={onCancel}>キャンセル</PushButton>
+          <PushButton className="danger" onClick={onAct}>
             {action}
-          </button>
+          </PushButton>
         </div>
       </div>
     </div>,

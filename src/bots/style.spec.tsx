@@ -4,6 +4,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { BotMark } from "../shared/ui/BotMark";
 import { Choices } from "./asking/Choices";
 import { begin } from "./asking/choosing";
+import { Form } from "./asking/Form";
 import { Wants } from "./composer/Composer";
 import { Offers } from "./composer/Offers";
 import { Queue } from "./composer/Queue";
@@ -14,9 +15,14 @@ import { Bubble, Chip } from "./conversation/Said";
 import { ToEnd } from "./conversation/ToEnd";
 import { Working } from "./conversation/Working";
 import { Make } from "./making/Make";
+import { MarkPicker } from "./making/MarkPicker";
+import { Schedules } from "./making/Schedules";
+import type { Lively } from "./marks/lively";
 import { Menu } from "./Menu";
+import { Sidebar } from "./sidebar/Sidebar";
 
 import "../shared/style/values.css";
+import "../shared/style/pointer.css";
 import "./style.css";
 
 beforeEach(() => {
@@ -95,21 +101,38 @@ test("the pointer turns into a hand over a button, and not over one that cannot 
   expect(cursorOf(make)).toBe("pointer");
 });
 
-test("the pointer turns into a hand over the rows of a menu", () => {
-  render(
-    <Menu
-      label="モデル"
-      rows={[{ name: "Opus", chosen: true }, { name: "Sonnet", chosen: false }, { name: "削除…" }]}
-      byKey={false}
-      onClose={() => {}}
-      onChoose={() => {}}
-    />,
-  );
-  const rows = [...screen.getAllByRole("menuitemradio"), screen.getByRole("menuitem")];
-  expect(rows.map(cursorOf)).toEqual(["pointer", "pointer", "pointer"]);
+test("the pointer stays an arrow over the rows of a menu, and is a hand over what opens it", () => {
+  render(<MarkPicker mark={0} onMark={() => {}} onLeave={() => {}} />);
+  const opens = screen.getByRole("button");
+  expect(cursorOf(opens)).toBe("pointer");
+  fireEvent.click(opens);
+  const rows = screen.getAllByRole("menuitemradio");
+  expect(new Set(rows.map(cursorOf))).toEqual(new Set(["default"]));
 });
 
-test("the pointer turns into a hand over the commands above the box to write in", () => {
+test("the pointer stays an arrow over a row of a menu that deletes", () => {
+  const nothing = () => {};
+  render(
+    <Menu
+      label="Bot"
+      rows={[{ name: "削除…", danger: true }]}
+      byKey={false}
+      onClose={nothing}
+      onChoose={nothing}
+    />,
+  );
+  expect(cursorOf(screen.getByRole("menuitem"))).toBe("default");
+});
+
+test("the pointer turns into a hand over a field that opens a menu", () => {
+  const options = ["a", "b", "c", "d", "e", "f", "g"].map((value) => ({ value, label: value }));
+  const field = { description: null, required: true, type: "one", options, value: null } as const;
+  const fields = ["国", "言語"].map((key) => ({ ...field, key, label: key }));
+  render(<Form asks="" fields={fields} filled={{ 国: [], 言語: [] }} onFill={() => {}} />);
+  expect(screen.getAllByRole("combobox").map(cursorOf)).toEqual(["pointer", "pointer"]);
+});
+
+test("the pointer stays an arrow over the commands above the box to write in", () => {
   render(
     <div>
       <Offers
@@ -121,7 +144,39 @@ test("the pointer turns into a hand over the commands above the box to write in"
       />
     </div>,
   );
-  expect(cursorOf(screen.getByRole("option"))).toBe("pointer");
+  expect(cursorOf(screen.getByRole("option"))).toBe("default");
+});
+
+test("in the list of the Bots the pointer stays an arrow over all of a row", () => {
+  const worker = { id: "a/1", title: "README を更新", runs: false, atWork: false, asks: false };
+  const bot = { id: "a", name: "Hako", mark: 0, says: "", unread: false, asks: false };
+  render(
+    <Sidebar
+      rows={[{ ...bot, atWork: false, awaits: false, expanded: true, workers: [worker] }]}
+      lively={{ draws: () => () => {} } as unknown as Lively}
+      open="a"
+      onOpen={() => {}}
+      onExpand={() => {}}
+      onMake={() => {}}
+      onRename={() => {}}
+      onSetup={() => {}}
+      onDelete={() => {}}
+      onLeave={() => {}}
+    />,
+  );
+  const [make, ...row] = screen.getAllByRole("button");
+  expect(cursorOf(make)).toBe("pointer");
+  // The Bot, the sign that shows its workers, and the worker.
+  expect(row.map(cursorOf)).toEqual(["default", "default", "default"]);
+});
+
+test("the pointer stays an arrow over a schedule, and is a hand over its switch", () => {
+  const schedule = { id: "1", name: "朝の確認", when: "毎日 9:00", prompt: "", paused: false };
+  render(
+    <Schedules schedules={[schedule]} onPause={() => {}} onDelete={() => {}} onLeave={() => {}} />,
+  );
+  expect(cursorOf(screen.getByRole("button"))).toBe("default");
+  expect(cursorOf(screen.getByRole("switch"))).toBe("pointer");
 });
 
 test("the button to the end is out of the way of the commands, which are in its place", () => {
@@ -143,16 +198,16 @@ test("the pointer turns into a hand over a link in an answer", () => {
   expect(cursorOf(screen.getByRole("link"))).toBe("pointer");
 });
 
-test("the pointer turns into a hand over an image, small and large", () => {
+test("the pointer turns into a hand over an image, and not over it once it is large", () => {
   const image = { id: "1", path: null, width: 100, height: 50 };
   render(<Bubble parts={[{ type: "image", value: image }]} />);
   const small = screen.getByRole("button");
   expect(cursorOf(small)).toBe("pointer");
   fireEvent.click(small);
-  expect(cursorOf(document.querySelector("dialog"))).toBe("pointer");
+  expect(cursorOf(document.querySelector("dialog"))).toBe("default");
 });
 
-test("the pointer stays an arrow over what looks the same and opens nothing", () => {
+test("the pointer is a hand over a file that opens, and an arrow over the lines and what opens nothing", () => {
   render(
     <>
       <Line words={[{ text: "開く" }]} isOpen={false} onToggle={() => {}} />
@@ -162,7 +217,7 @@ test("the pointer stays an arrow over what looks the same and opens nothing", ()
     </>,
   );
   const [line, chip] = screen.getAllByRole("button");
-  expect([line, chip].map(cursorOf)).toEqual(["pointer", "pointer"]);
+  expect([line, chip].map(cursorOf)).toEqual(["default", "pointer"]);
   const still = document.querySelectorAll("div.line, span.chip");
   expect(still).toHaveLength(2);
   expect([...still].map(cursorOf)).toEqual(["default", "default"]);
@@ -203,7 +258,7 @@ test("a command with more lines has one sign of it, which is no part of the comm
   expect([said, doing, whole].map((line) => line.matches(marked))).toEqual([true, true, false]);
 });
 
-test("among the options the hand is over what can be chosen or pressed now, and over nothing else", () => {
+test("the pointer stays an arrow over the options, and is a hand over the buttons below them", () => {
   const questions = [
     { question: "どれにしますか？", several: false, options: [{ label: "A", description: null }] },
     { question: "ほかには？", several: true, options: [{ label: "B", description: null }] },
@@ -217,7 +272,7 @@ test("among the options the hand is over what can be chosen or pressed now, and 
       onSend={() => {}}
     />,
   );
-  expect(cursorOf(screen.getByRole("radio", { name: "A" }))).toBe("pointer");
+  expect(cursorOf(screen.getByRole("radio", { name: "A" }))).toBe("default");
   expect(cursorOf(document.querySelector("label.option"))).toBe("text");
   // The first question has none before it, and nothing is chosen yet.
   expect(cursorOf(screen.getByRole("button", { name: "前の質問" }))).toBe("default");

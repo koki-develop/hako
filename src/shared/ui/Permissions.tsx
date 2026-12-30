@@ -1,5 +1,6 @@
 import type { Permission, PermissionState } from "../page/backend";
 import type { PermissionsNow } from "../page/usePermissions";
+import { PushButton } from "./buttons";
 import { Button, Buttons, Words } from "./parts";
 
 type Looks = { name: string; icon: string };
@@ -68,8 +69,7 @@ function Row({ permission, nameInSettings, given, press }: RowProps) {
         <strong id={id}>{name}</strong>
         <small id={`${id}-in-settings`}>{nameInSettings}</small>
       </span>
-      <button
-        type="button"
+      <PushButton
         role="switch"
         className="switch"
         aria-checked={given}
@@ -80,7 +80,7 @@ function Row({ permission, nameInSettings, given, press }: RowProps) {
         }}
       >
         <span className="knob" />
-      </button>
+      </PushButton>
     </li>
   );
 }

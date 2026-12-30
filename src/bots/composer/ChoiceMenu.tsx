@@ -1,3 +1,4 @@
+import { PushButton } from "../../shared/ui/buttons";
 import type { Choice } from "../backend";
 import { FoldMark } from "../marks/marks";
 import { Menu } from "../Menu";
@@ -19,10 +20,10 @@ export function ChoiceMenu({ label, choices, onChoose, onLeave }: ChoiceMenuProp
 
   return (
     <div className="choice">
-      <button {...button} aria-label={`${label} ${choices.now}`}>
+      <PushButton {...button} aria-label={`${label} ${choices.now}`}>
         <span>{choices.now}</span>
         <FoldMark />
-      </button>
+      </PushButton>
       {open && (
         <Menu
           // What there is to choose can change meanwhile.

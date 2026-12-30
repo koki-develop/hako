@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useId, useState } from "react";
 
 import { isComposing } from "../../shared/keys/keys";
+import { RowButton } from "../../shared/ui/buttons";
 import type { Field } from "../backend";
 import { FoldMark } from "../marks/marks";
 import { Mark } from "./Choices";
@@ -132,9 +133,8 @@ function Options({ field, value, onValue, side, ...names }: FieldProps & Names &
       {options.map((option, at) => {
         const isOn = chosen.has(option.value);
         return (
-          <button
+          <RowButton
             key={option.value}
-            type="button"
             className={side ? "option pick" : "option"}
             role={role}
             aria-checked={isOn}
@@ -145,7 +145,7 @@ function Options({ field, value, onValue, side, ...names }: FieldProps & Names &
           >
             <Mark role={role} />
             <strong>{option.label}</strong>
-          </button>
+          </RowButton>
         );
       })}
     </div>

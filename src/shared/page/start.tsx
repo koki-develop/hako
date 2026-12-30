@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { ignoreRightClicks } from "./rightClick";
 import { recordUncaught } from "./uncaught";
 
+import "../style/pointer.css";
 import "../style/radius.css";
 import "../style/values.css";
 

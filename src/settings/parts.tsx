@@ -7,6 +7,7 @@ import { HotkeyText } from "../shared/keys/HotkeyText";
 import { useChoosing } from "../shared/keys/useChoosing";
 import { UsedBy } from "../shared/keys/UsedBy";
 import type { Action, Hotkeys, InUse } from "../shared/page/backend";
+import { PushButton } from "../shared/ui/buttons";
 import { CrossButton } from "../shared/ui/CrossButton";
 import { Switch } from "../shared/ui/Switch";
 import { useStopElsewhere } from "./useStopElsewhere";
@@ -158,15 +159,14 @@ export function ButtonRow({ name, button, onPress }: ButtonRowProps) {
   return (
     <div className="row">
       <span id={nameId}>{name}</span>
-      <button
-        type="button"
+      <PushButton
         id={buttonId}
         className="push"
         aria-labelledby={`${nameId} ${buttonId}`}
         onClick={onPress}
       >
         {button}
-      </button>
+      </PushButton>
     </div>
   );
 }
@@ -211,9 +211,8 @@ export function HotkeyRow({ name, icon, action, hotkeys, required, onChosen }: H
         {name}
       </span>
       <span className="hotkey-field">
-        <button
+        <PushButton
           ref={field}
-          type="button"
           id={hotkeyId}
           className="hotkey"
           data-choosing={choosing}
@@ -226,7 +225,7 @@ export function HotkeyRow({ name, icon, action, hotkeys, required, onChosen }: H
           }}
         >
           <HotkeyText choosing={choosing} hotkey={hotkey} />
-        </button>
+        </PushButton>
         {/* Tab ends the waiting, and goes on from the hotkey. Delete does what this does then. */}
         {hotkey && !required && (
           <CrossButton
@@ -251,9 +250,9 @@ export function InUseLine({ inUse, onReplace }: { inUse: InUse; onReplace: () =>
         <UsedBy inUse={inUse} />
       </span>
       {inUse.replaceable && (
-        <button type="button" tabIndex={-1} className="replace" onClick={onReplace}>
+        <PushButton tabIndex={-1} className="replace" onClick={onReplace}>
           置き換える
-        </button>
+        </PushButton>
       )}
     </span>
   );

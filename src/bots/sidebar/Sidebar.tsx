@@ -2,6 +2,7 @@ import { type MouseEvent, useCallback, useEffect, useEffectEvent, useRef, useSta
 
 import { isComposing } from "../../shared/keys/keys";
 import { BotMark } from "../../shared/ui/BotMark";
+import { RowButton } from "../../shared/ui/buttons";
 import { Question } from "../../shared/ui/Question";
 import { botOf, type Row } from "../backend";
 import { NameField } from "../making/NameField";
@@ -70,8 +71,7 @@ export function Sidebar(props: SidebarProps) {
                 />
               </div>
             ) : (
-              <button
-                type="button"
+              <RowButton
                 className="bot"
                 data-new={row.unread || row.asks}
                 data-menu={row.id === (menu?.id ?? asked)}
@@ -87,7 +87,7 @@ export function Sidebar(props: SidebarProps) {
                 <span className="sign">
                   <Sign row={row} />
                 </span>
-              </button>
+              </RowButton>
             )}
             {row.id !== renamed && (
               <Fold row={row} onExpand={(expanded) => onExpand(row.id, expanded)} />

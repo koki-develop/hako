@@ -12,6 +12,7 @@ import { UsedBy } from "../shared/keys/UsedBy";
 import { useHeld } from "../shared/keys/useHeld";
 import type { PermissionsNow } from "../shared/page/usePermissions";
 import type { Settings } from "../shared/page/useSettings";
+import { PushButton } from "../shared/ui/buttons";
 import { Button, Buttons, Words } from "../shared/ui/parts";
 import { Permissions } from "../shared/ui/Permissions";
 import { Caps, EmptyCaps } from "./Caps";
@@ -64,8 +65,7 @@ function Hello({ next }: ScreenProps) {
 
 function Back({ onPress }: { onPress: () => void }) {
   return (
-    <button
-      type="button"
+    <PushButton
       className="back"
       aria-label="戻る"
       // The second click of a double click is for the screen before, whose button
@@ -77,7 +77,7 @@ function Back({ onPress }: { onPress: () => void }) {
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M10 3L5 8l5 5" />
       </svg>
-    </button>
+    </PushButton>
   );
 }
 

@@ -1,0 +1,6 @@
+/* The hand over what looks like a button, a switch or a link, and over what opens a menu. The arrow
+   over a row (RowButton in ui/buttons.tsx), and over what is no button at all, as the rows of a
+   menu. Why is in DESIGN-REASONS.md. */
+:is(button:not([data-in-list]), select, a[href]):not(:disabled) {
+  cursor: var(--cursor-button);
+}

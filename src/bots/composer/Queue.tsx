@@ -1,6 +1,7 @@
 import { type FocusEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef } from "react";
 
 import { selectionStep } from "../../shared/keys/keys";
+import { PushButton } from "../../shared/ui/buttons";
 import type { Waiting } from "../backend";
 import { Said } from "../conversation/Said";
 import { keepKeyboard } from "../keyboard";
@@ -75,9 +76,9 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
     <section className="queue" aria-label="送信待ち">
       <div className="queue-head">
         <span>送信待ち</span>
-        <button type="button" onMouseDown={keepKeyboard} onClick={onNow}>
+        <PushButton onMouseDown={keepKeyboard} onClick={onNow}>
           今すぐ送信
-        </button>
+        </PushButton>
       </div>
       <ul ref={list} role="list" data-long={queue.length > 5} onBlur={onBlur}>
         {/* The next one is under the pointer by the second click of a double click. */}
@@ -95,8 +96,7 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
             <span>
               <Said parts={parts} />
             </span>
-            <button
-              type="button"
+            <PushButton
               tabIndex={-1}
               aria-label="入力欄に戻す"
               onClick={({ detail }) => detail < 2 && onBack(id)}
@@ -105,15 +105,14 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
               <span className="tip" aria-hidden="true">
                 入力欄に戻す
               </span>
-            </button>
-            <button
-              type="button"
+            </PushButton>
+            <PushButton
               tabIndex={-1}
               aria-label="送信を取り消す"
               onClick={({ detail }) => detail < 2 && onDrop(id)}
             >
               <CrossMark />
-            </button>
+            </PushButton>
           </li>
         ))}
       </ul>

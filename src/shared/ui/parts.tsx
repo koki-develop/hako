@@ -2,6 +2,8 @@
 
 import { type ReactNode, useEffect, useRef } from "react";
 
+import { PushButton } from "./buttons";
+
 // What a screen says. The heading gets the keyboard as the screen shows, so that
 // VoiceOver reads it, and no button is pressed by a key meant for the one before.
 export function Words({ heading, children }: { heading: string; children?: ReactNode }) {
@@ -48,8 +50,7 @@ export function Button({ main = false, chosen = false, onPress, children }: Butt
   }, [main]);
 
   return (
-    <button
-      type="button"
+    <PushButton
       className={[main && "main", chosen && "chosen"].filter(Boolean).join(" ") || undefined}
       aria-current={chosen || undefined}
       // The second click of a double click is for the screen before, whose
@@ -64,6 +65,6 @@ export function Button({ main = false, chosen = false, onPress, children }: Butt
         </svg>
       )}
       {children}
-    </button>
+    </PushButton>
   );
 }

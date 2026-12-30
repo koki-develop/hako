@@ -1,5 +1,6 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
+import { PushButton } from "../../shared/ui/buttons";
 import { addressOf, type Image, type Part, showFile } from "../backend";
 import {
   type Attached,
@@ -44,14 +45,9 @@ export function Bubble({ parts }: { parts: Part[] }) {
     <div className="said-with-images" role="group" aria-label="自分">
       <div className="images">
         {images.map((attached, at) => (
-          <button
-            key={at}
-            type="button"
-            aria-label={spoken(attached)}
-            onClick={() => setLarge(attached)}
-          >
+          <PushButton key={at} aria-label={spoken(attached)} onClick={() => setLarge(attached)}>
             <Picture image={attached.image} size={sizeOf(attached.image, images.length === 1)} />
-          </button>
+          </PushButton>
         ))}
       </div>
       {says && <div className="said">{text}</div>}
@@ -99,9 +95,9 @@ export function Chip({ attached, onOpen, onGone }: ChipProps) {
   );
   if (!onOpen || attached.type === "loading") return <span className="chip">{inside}</span>;
   return (
-    <button type="button" className="chip" aria-label={spoken(attached)} onClick={onOpen}>
+    <PushButton className="chip" aria-label={spoken(attached)} onClick={onOpen}>
       {inside}
-    </button>
+    </PushButton>
   );
 }
 
