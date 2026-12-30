@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.36.0](https://github.com/koki-develop/hako/compare/v0.35.0...v0.36.0) (2026-12-30)
+
+
+### 新機能
+
+* Bot がほかの Bot にメッセージを送信して返事を受け取れるようにする ([#393](https://github.com/koki-develop/hako/issues/393)) ([9f8c40f](https://github.com/koki-develop/hako/commit/9f8c40fadeb8aeeda06d54ff1dca439baa9b16fa))
+* Bot のスケジュールを設定で確認、停止、削除できるようにする ([#395](https://github.com/koki-develop/hako/issues/395)) ([6d2d434](https://github.com/koki-develop/hako/commit/6d2d4349f44660dfe46d8c8ed340e8901ce52049))
+* ボタンやスイッチではカーソルを指の形、一覧やメニューの行では矢印にする ([#397](https://github.com/koki-develop/hako/issues/397)) ([b9b9f35](https://github.com/koki-develop/hako/commit/b9b9f354045ebe3afb6a5e64664727821d98b951))
+* 決めた時刻に Bot が作業を始められるようにする ([#394](https://github.com/koki-develop/hako/issues/394)) ([e8b7512](https://github.com/koki-develop/hako/commit/e8b7512ee0b4175da85c1d34fbbfe968c1f46389))
+
+
+### 修正
+
+* Hako を開き直しても Bot のタイマーが消えないようにする ([#396](https://github.com/koki-develop/hako/issues/396)) ([5aea82b](https://github.com/koki-develop/hako/commit/5aea82bb5cf8394a9b70aa3cc35b2101b87e9dea))
+* ほかの Claude Code からのメッセージで Bot が動き出さないようにする ([#391](https://github.com/koki-develop/hako/issues/391)) ([aa45231](https://github.com/koki-develop/hako/commit/aa452318339fe43d43107870c56d4faf4fd7be2b))
+
 ## [0.35.0](https://github.com/koki-develop/hako/compare/v0.34.1...v0.35.0) (2026-12-30)
 
 
