@@ -31,6 +31,7 @@ mod running;
 mod saying;
 mod schedules;
 mod unfinished;
+mod wakeups;
 mod workers;
 
 const LIMIT: Duration = Duration::from_secs(30);

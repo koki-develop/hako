@@ -260,6 +260,9 @@ pub struct Wrote {
     pub unknown: bool,
     /// Whether it uses a tool, and so is not the end of what it has to say.
     pub uses: bool,
+    /// What it is to be told when the timer is over that it sets with this
+    /// ([`Says::Wakes`]).
+    pub timer: Option<String>,
 }
 
 /// What it runs with, and what the settings say of that.
@@ -568,6 +571,10 @@ struct Part {
     /// One that Hako does not know can have anything here.
     #[serde(default)]
     text: Value,
+    #[serde(default)]
+    name: Value,
+    #[serde(default)]
+    input: Value,
 }
 
 /// Whether Hako knows this part of an answer: all there are in the types of the API
@@ -623,6 +630,9 @@ fn wrote(line: &str) -> Wrote {
         text: texts.join("\n\n"),
         unknown: message.content.iter().any(Part::is_unknown),
         uses: uses().next().is_some(),
+        timer: uses()
+            .filter(|part| part.name == "ScheduleWakeup")
+            .find_map(|part| Some(part.input["prompt"].as_str()?.into())),
         answer: message.id,
     }
 }
@@ -873,6 +883,18 @@ pub struct Command {
     pub description_ending: Option<String>,
     /// What to write after it, such as `[name]`. Empty when there is nothing to say.
     pub argument_hint: String,
+}
+
+/// The time of the timer that it goes on for ([`Says::Wakes`]), when this line says that it
+/// begins with that. It says nothing when the timer went with the Claude Code before.
+pub fn woke(line: &str) -> Option<u64> {
+    #[derive(Deserialize)]
+    struct Woke {
+        wakeup_source: String,
+        scheduled_for: u64,
+    }
+    let woke = read::<Woke>(line)?;
+    (woke.wakeup_source == "loop_wakeup").then_some(woke.scheduled_for)
 }
 
 /// All commands there are, when a line has them: the answer to [`initialize`] does,

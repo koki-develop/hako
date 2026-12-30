@@ -50,14 +50,14 @@ impl ScheduleRow {
 
 impl Talks {
     /// Looks at the clock, for each Bot that is to do something by now. It can take a moment,
-    /// as the conversation of one may have to be read. Whether there is any schedule that the
-    /// clock is needed for.
+    /// as the conversation of one may have to be read. Whether there is any schedule or timer
+    /// that the clock is needed for.
     pub fn look_at_clock(&self) -> bool {
         self.look_at(&Clock::now())
     }
 
     pub(super) fn look_at(&self, clock: &Clock) -> bool {
-        let bots: Vec<_> = self.schedules().keys().cloned().collect();
+        let mut bots: Vec<_> = self.schedules().keys().cloned().collect();
         for bot in &bots {
             let looked = self.change_schedules(bot, |all| {
                 for schedule in all {
@@ -73,14 +73,18 @@ impl Talks {
                 log::error!("failed to keep what a Bot is to do now: {error}");
             }
         }
+        bots.extend(self.look_at_timers(clock.now));
+        bots.sort();
+        bots.dedup();
         for bot in &bots {
             if !self.due(bot).is_empty() {
                 self.begin_due(bot);
             }
         }
+        let any_timer = !self.wakeups().is_empty();
         let all = self.schedules();
         let mut all = all.values().flatten();
-        all.any(|schedule| !schedule.paused || schedule.due.is_some())
+        any_timer || all.any(|schedule| !schedule.paused || schedule.due.is_some())
     }
 
     /// Has the Bot run for what is due, unless the user is to see to something first.
@@ -110,7 +114,8 @@ impl Talks {
         }
     }
 
-    /// What is due for the Bot, for Hako Bots, the oldest first.
+    /// What is due for the Bot, for Hako Bots, the oldest first. What it is to go on with by
+    /// itself comes last.
     pub(super) fn due(&self, bot: &str) -> Vec<Due> {
         let clock = Clock::now();
         let all = self.schedules();
@@ -128,11 +133,14 @@ impl Talks {
                 text: reports::of_schedule(&of, &schedule.prompt),
             }
         });
-        due.collect()
+        due.chain(self.is_to_wake(bot)).collect()
     }
 
     /// The Bot got to what was said with this ID, or never will. Whether that was due.
     pub(super) fn is_done_with(&self, bot: &str, said: &str) -> bool {
+        if self.is_awake(bot, said) {
+            return true;
+        }
         let is_it = |schedule: &Schedule| schedule.due.as_ref().is_some_and(|due| due.id == said);
         let all = self.schedules();
         if !all.get(bot).is_some_and(|all| all.iter().any(is_it)) {

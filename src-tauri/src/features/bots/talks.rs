@@ -50,6 +50,7 @@ use workers::{Hand, Heard};
 pub use handover::Taken;
 pub use schedules::ScheduleRow;
 pub use told::{Known, Now, Returned, Row, Runs, State, Told, WorkerAsks};
+pub use wakeups::Wakeup;
 pub use workers::bot_of;
 
 mod asking;
@@ -62,6 +63,7 @@ mod saying;
 mod schedules;
 mod talk;
 mod told;
+mod wakeups;
 mod workers;
 
 /// What the user says to a Bot that broke off.
@@ -152,6 +154,9 @@ struct Inner {
     /// What the Bots do at set times, by their IDs. It is taken after `all`, never before, and
     /// only the files of the Bots and the page are waited for while it is held.
     schedules: Mutex<HashMap<String, Vec<Schedule>>>,
+    /// When the Bots go on by themselves, by their IDs. It is taken as `schedules` is, and
+    /// never together with that.
+    wakeups: Mutex<HashMap<String, Wakeup>>,
     /// Nothing else waits for it, unlike for `all`.
     preparing_notes: Mutex<()>,
     all: Mutex<All>,
@@ -268,6 +273,9 @@ struct Talk {
     /// When it goes on by itself, if its Claude Code still runs then.
     #[serde(alias = "later", deserialize_with = "handover::wakes_at")]
     wakes_at: Option<u64>,
+    /// What it is to be told then, until Claude Code says when that is, a moment later.
+    #[serde(skip)]
+    timer: Option<String>,
     /// Whether it did something at set times before a `/clear`. Its Claude Code still does,
     /// and the next one would not.
     #[serde(default)]
@@ -396,10 +404,15 @@ impl Talks {
         let all = bots.all();
         let all = all.inspect_err(|error| log::error!("failed to read the schedules: {error}"));
         let all = all.ok().flatten().unwrap_or_default().into_iter();
-        let schedules = all.map(|bot| (bot.id, bot.schedules)).collect();
+        let (mut schedules, mut wakeups) = (HashMap::new(), HashMap::new());
+        for bot in all {
+            wakeups.extend(bot.wakeup.map(|wakeup| (bot.id.clone(), wakeup)));
+            schedules.insert(bot.id, bot.schedules);
+        }
         Talks(Arc::new(Inner {
             bots,
             schedules: Mutex::new(schedules),
+            wakeups: Mutex::new(wakeups),
             means,
             tell,
             notify,
