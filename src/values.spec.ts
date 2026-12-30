@@ -293,6 +293,7 @@ test("how long something moves, and its curve, are those that values.css names",
     "./shared/ui/spinner.css animation: spins 0.9s linear infinite",
     "./welcome/style.css animation: appear var(--comes) 0.08s var(--curve) both",
     "./welcome/style.css animation: blink 1.06s step-end infinite",
+    // The keys go down and up.
     "./welcome/style.css animation: press var(--comes) ease-out both",
   ]);
 });

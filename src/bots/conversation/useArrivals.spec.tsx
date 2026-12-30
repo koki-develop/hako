@@ -10,7 +10,7 @@ function Page({ first }: { first: string[] }) {
   const column = useRef<HTMLDivElement>(null);
   const [lines, set] = useState(first);
   setLines = set;
-  useArrivals(column);
+  useArrivals(column, lines[0]);
   return (
     <div className="column" ref={column}>
       {lines.map((line) => (
@@ -44,4 +44,14 @@ test("an answer that is written piece by piece shows as it comes", async () => {
   render(<Page first={["said"]} />);
   await changes(["said", "answer arriving"]);
   expect(page.all).toEqual([]);
+});
+
+test("what was said before comes above the rest without a move", async () => {
+  const page = moves();
+  Element.prototype.getBoundingClientRect = () => DOMRect.fromRect({ y: 100, height: 20 });
+  render(<Page first={["b"]} />);
+  await changes(["a", "b"]);
+  expect(page.all).toEqual([]);
+  await changes(["a", "b", "c"]);
+  expect(page.coming()).toHaveLength(1);
 });

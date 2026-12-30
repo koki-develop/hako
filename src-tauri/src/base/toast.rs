@@ -106,10 +106,10 @@ fn ended(app: &AppHandle, what: Ended, notice: u64) {
             after(app, SHOWS_FOR, Ended::Time, notice);
             PANEL
                 .redraw_shadow()
-                .and_then(|()| PANEL.fade(1.0, unless_reduced(COMES_IN)))
+                .and_then(|()| PANEL.fade(1.0, time(COMES_IN, motion::is_reduced())))
         }
         Some(Do::FadeOut) => {
-            let goes_in = unless_reduced(GOES_IN);
+            let goes_in = time(GOES_IN, motion::is_reduced());
             after(app, goes_in, Ended::Fading, notice);
             PANEL.fade(0.0, goes_in)
         }
@@ -127,13 +127,9 @@ fn ended(app: &AppHandle, what: Ended, notice: u64) {
     }
 }
 
-/// At once when this Mac is set to reduce motion.
-fn unless_reduced(time: Duration) -> Duration {
-    if motion::is_reduced() {
-        Duration::ZERO
-    } else {
-        time
-    }
+/// How long something takes that moves: nothing when this Mac is set to reduce motion.
+fn time(time: Duration, is_reduced: bool) -> Duration {
+    if is_reduced { Duration::ZERO } else { time }
 }
 
 fn after(app: &AppHandle, wait: Duration, what: Ended, notice: u64) {
@@ -185,5 +181,11 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn the_notice_comes_and_goes_at_once_with_reduced_motion() {
+        assert_eq!(time(COMES_IN, true), Duration::ZERO);
+        assert_eq!(time(COMES_IN, false), COMES_IN);
     }
 }

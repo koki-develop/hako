@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { fold } from "../../shared/motion/motion";
 import { useComing } from "../../shared/motion/useComing";
@@ -33,7 +33,18 @@ export function Steps({ steps, opened, onOpened, onOpen }: StepsProps) {
   const isListed = isOpen(opened, steps);
   const place = useRef<HTMLDivElement>(null);
   useInSight(place, isListed);
-  const folds = useComing(fold);
+  // One alone is a part of the line once there is another, which nobody closed.
+  const wasAlone = useRef(isAlone);
+  useLayoutEffect(() => {
+    wasAlone.current = isAlone;
+  });
+  const opens = useCallback((el: HTMLElement, isNew: boolean) => {
+    const leave = fold(el, isNew);
+    return () => {
+      if (!wasAlone.current) leave();
+    };
+  }, []);
+  const folds = useComing(opens);
   return (
     <div className="steps" ref={place}>
       {!isAlone && (

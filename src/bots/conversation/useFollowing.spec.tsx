@@ -258,6 +258,16 @@ test("what the user sent does not take them from where they read", () => {
   expect(view.scrollTop).toBe(scrollTop);
 });
 
+test("what the user said before is there at once as it comes above the rest", () => {
+  const { view, changes } = start();
+  others += 100;
+  changes({
+    type: "add",
+    value: { item: (said("-1") as { value: { item: Item } }).value.item, before: "0" },
+  });
+  expect(rest(view)).toBe(0);
+});
+
 test("with Reduce Motion what the user sent is there at once", () => {
   isStill = true;
   const { view, changes } = start();

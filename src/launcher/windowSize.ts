@@ -1,4 +1,4 @@
-import { type RefObject, useCallback } from "react";
+import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 
 import { bottomOf, isMoving, whenStill } from "../shared/motion/motion";
 import { resizeLauncher } from "./backend";
@@ -32,6 +32,14 @@ export function useFit(
   last: RefObject<WindowSize>,
   isShown: () => boolean,
 ) {
+  // An extension goes with its screen.
+  const isOver = useRef(false);
+  useLayoutEffect(() => {
+    isOver.current = false;
+    return () => {
+      isOver.current = true;
+    };
+  }, []);
   return useCallback((): Promise<void> => {
     const size = sizeOf(root.current!);
     const had = last.current;
@@ -43,17 +51,19 @@ export function useFit(
     const sized = isOther ? resizeLauncher(now) : Promise.resolve();
     if (now.below === 0) return sized;
 
+    // The screen that takes its place has a size of its own.
+    const isLast = () => last.current === now && !isOver.current && isShown();
     const settles = async () => {
       // What React took out is put back only after all of it is done.
       await sized;
-      while (isMoving() && last.current === now) {
+      while (isMoving() && isLast()) {
         await Promise.race([whenStill(), new Promise((resolve) => setTimeout(resolve, REDRAWS))]);
         // Once more at the end, unless it gets smaller then.
-        if (last.current === now && (isMoving() || !isLess)) await resizeLauncher(now);
+        if (isLast() && (isMoving() || !isLess)) await resizeLauncher(now);
       }
       if (!isLess || last.current !== now) return;
       last.current = size;
-      await resizeLauncher(size);
+      if (!isOver.current && isShown()) await resizeLauncher(size);
     };
     return settles();
   }, [root, last, isShown]);

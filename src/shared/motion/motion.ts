@@ -23,7 +23,7 @@ const LONG = 10_000;
 // What goes out of sight, and how to end that.
 const going = new Map<HTMLElement, () => void>();
 // What comes in sight, or changes its height.
-const coming = new Map<HTMLElement, { run: Animation; to: number | undefined }>();
+const coming = new Map<HTMLElement, { runs: Animation[]; to: number | undefined }>();
 // While nothing that closes is to be seen, as while a window hides.
 let isAtOnce = false;
 // Who waits for all of it to be over.
@@ -43,14 +43,17 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) settle();
 });
 
+// Out of sight nothing gets to its end, and would move once the page is seen again.
 function isStill(): boolean {
-  return matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 function timing(name: "--comes" | "--goes"): KeyframeAnimationOptions {
   const style = getComputedStyle(document.documentElement);
+  // The build writes 200ms as .2s.
+  const time = style.getPropertyValue(name).trim();
   return {
-    duration: Number.parseFloat(style.getPropertyValue(name)),
+    duration: Number.parseFloat(time) * (time.endsWith("ms") ? 1 : 1000),
     easing: style.getPropertyValue("--curve").trim(),
   };
 }
@@ -58,7 +61,7 @@ function timing(name: "--comes" | "--goes"): KeyframeAnimationOptions {
 /** Ends at once all that goes, and what changes its height. */
 export function settle() {
   for (const end of going.values()) end();
-  for (const { run } of coming.values()) run.finish();
+  for (const { runs } of coming.values()) for (const run of runs) run.finish();
 }
 
 /** Does something that takes parts out of the page, and none of them is seen going. */
@@ -75,6 +78,11 @@ export function atOnce(act: () => void) {
 /** Whether something that went is still in sight, or something changes its height. */
 export function isMoving(): boolean {
   return going.size > 0 || coming.size > 0;
+}
+
+/** Whether something is a part of the page, and not only seen going out of it. */
+export function isThere(el: Element): boolean {
+  return el.isConnected && el.closest("[data-gone]") === null;
 }
 
 /** Once nothing moves any more. */
@@ -98,11 +106,15 @@ function over() {
   for (const tell of told) tell();
 }
 
-function come(el: HTMLElement, frames: PropertyIndexedKeyframes, to?: number) {
+function come(
+  el: HTMLElement,
+  frames: PropertyIndexedKeyframes,
+  { to, along = [] }: { to?: number; along?: Animation[] } = {},
+) {
   const run = el.animate(frames, timing("--comes"));
-  coming.set(el, { run, to });
+  coming.set(el, { runs: [run, ...along], to });
   const end = () => {
-    if (coming.get(el)?.run !== run) return;
+    if (coming.get(el)?.runs[0] !== run) return;
     coming.delete(el);
     over();
   };
@@ -133,7 +145,9 @@ type Going = {
  */
 function go(out: HTMLElement, { into, place, isReplaced, frames, ...was }: Going) {
   if (isAtOnce || isStill()) return;
-  const [parent, next] = [into ?? out.parentElement!, into ? null : out.nextSibling];
+  const parent = into ?? out.parentElement!;
+  const after: ChildNode[] = [];
+  for (let next = into ? null : out.nextSibling; next; next = next.nextSibling) after.push(next);
   const from = was.from ?? seen(out);
   const el = out.textContent.length > LONG ? frameOf(out) : out;
   const scrolled = scrollsOf(out);
@@ -142,12 +156,14 @@ function go(out: HTMLElement, { into, place, isReplaced, frames, ...was }: Going
     // once to try it.
     if (!parent.isConnected || out.isConnected || isReplaced?.()) return;
     // It is no part of the page any more, by its name either.
-    for (const name of ["id", "role", "aria-live", "aria-modal"]) el.removeAttribute(name);
+    for (const name of ["role", "aria-live", "aria-modal"]) el.removeAttribute(name);
+    for (const named of [el, ...el.querySelectorAll("[id]")]) named.removeAttribute("id");
     el.inert = true;
     el.setAttribute("aria-hidden", "true");
     el.dataset.gone = "";
     Object.assign(el.style, place);
-    parent.insertBefore(el, next?.parentNode === parent ? next : null);
+    // What was right after it can go with it.
+    parent.insertBefore(el, after.find(({ parentNode }) => parentNode === parent) ?? null);
     for (const [box, top] of scrolled) box.scrollTop = top;
 
     const run = el.animate(frames(el, from), { ...timing("--goes"), fill: "forwards" });
@@ -189,7 +205,7 @@ function grow(el: HTMLElement, { x, y }: Point) {
   const { offsetWidth: width, offsetHeight: height } = el;
   el.style.transformOrigin = `${x}px ${y}px`;
   const small = 1 - FAR / Math.max(width, height);
-  come(el, { opacity: [0, 1], scale: [small, 1] }, height);
+  come(el, { opacity: [0, 1], scale: [small, 1] }, { to: height });
 }
 
 /** What stays where it was, whatever becomes of what is around it. */
@@ -245,7 +261,7 @@ export function actions(el: HTMLElement): Leave {
       come(
         el,
         { height: [`${was.height}px`, `${height}px`], overflow: ["hidden", "hidden"] },
-        height,
+        { to: height },
       );
       for (const child of el.children) child.animate({ opacity: [0, 1] }, timing("--comes"));
     } else grow(el, { x: el.offsetWidth, y: el.matches(BELOW) ? 0 : height });
@@ -253,11 +269,8 @@ export function actions(el: HTMLElement): Leave {
   return () => {
     const mine = { parent: el.parentElement!, height: el.offsetHeight };
     taken = mine;
-    // Where it is by then, the window keeps its room for it (launcher/windowSize.ts).
-    const isBelow = el.matches(BELOW);
     const isReplaced = () => taken !== mine;
     go(el, { place: placeOf(el), isReplaced, frames: fades });
-    if (isBelow) el.dataset.below = "";
     queueMicrotask(() => {
       if (!isReplaced()) taken = null;
     });
@@ -288,14 +301,15 @@ export const fold: Comes = (el, isNew) => {
   if (isNew && !isStill()) queueMicrotask(() => el.isConnected && unfold(el));
   return () => {
     const from = seen(el);
-    coming.get(el)?.run.cancel();
+    for (const run of coming.get(el)?.runs ?? []) run.cancel();
     go(el, { from, frames: (el, from) => folding(el, from, 0).frames });
   };
 };
 
 function unfold(el: HTMLElement) {
-  // It opens again while it still closes, and goes on from there.
-  const was = [el.previousElementSibling, el.nextElementSibling].find(
+  // It opens again while it still closes, and goes on from there. One row of a list is another one.
+  const near = el.matches("li") ? [] : [el.previousElementSibling, el.nextElementSibling];
+  const was = near.find(
     (near) => near instanceof HTMLElement && going.has(near) && near.className === el.className,
   ) as HTMLElement | undefined;
   const from = was ? seen(was) : 0;
@@ -304,12 +318,12 @@ function unfold(el: HTMLElement) {
   // A page that scrolls is as long as it will be from the start too, so that it can go right away
   // to where it is to show (`scrollTo`).
   const page = el.closest("[data-scrolled]");
-  page?.animate(
+  const longer = page?.animate(
     // react-doctor-disable-next-line react-doctor/no-layout-property-animation
     { paddingBottom: [`${room * (1 - from)}px`, "0px"] },
     { ...timing("--comes"), composite: "add" },
   );
-  come(el, frames);
+  come(el, frames, { along: longer ? [longer] : [] });
 }
 
 /** How it goes from a part of it in sight to another, and how much room it takes. */
@@ -319,9 +333,11 @@ function folding(el: HTMLElement, from: number, to: number) {
   const { offsetHeight: height, offsetWidth: width } = el;
   const whole = below.at();
   // Out of the way and as wide as it is, so that a long text in it is not laid out again.
-  Object.assign(el.style, { position: "absolute", boxSizing: "border-box", width: `${width}px` });
+  const { style } = el;
+  const { position, boxSizing, width: ownWidth } = style;
+  Object.assign(style, { position: "absolute", boxSizing: "border-box", width: `${width}px` });
   const without = below.at();
-  Object.assign(el.style, { position: "", boxSizing: "", width: "" });
+  Object.assign(style, { position, boxSizing, width: ownWidth });
   const room = whole - without;
   // Margins that meet are one, so the first try can be off by one of them.
   el.style.marginBottom = `${own - room}px`;
@@ -394,8 +410,15 @@ function isInSight(el: HTMLElement): boolean {
   return bottom > 0 && top < innerHeight;
 }
 
-/** Goes to where `show` scrolls a page to, as fast as what opens there does. */
+// Which of them goes to somewhere, and by what.
+const scrolling = new WeakMap<Element, Animation>();
+
+/**
+ * Goes to where `show` scrolls a page to, as fast as what opens there does. Another one takes the
+ * place of the one before.
+ */
 export function scrollTo(page: Element, show: () => void) {
+  scrolling.delete(page);
   const from = page.scrollTop;
   show();
   const to = page.scrollTop;
@@ -404,9 +427,10 @@ export function scrollTo(page: Element, show: () => void) {
   let last = page.scrollTop;
   const run = new Animation(new KeyframeEffect(null, null, timing("--comes")));
   run.play();
+  scrolling.set(page, run);
   const step = () => {
     // The user goes elsewhere.
-    if (Math.abs(page.scrollTop - last) > 1) return;
+    if (scrolling.get(page) !== run || Math.abs(page.scrollTop - last) > 1) return;
     const { progress } = run.effect!.getComputedTiming();
     page.scrollTop = from + (to - from) * (progress ?? 1);
     last = page.scrollTop;

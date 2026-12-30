@@ -74,7 +74,8 @@ export function useFollowing({
   const heard = useRef(said);
 
   const sent = talk.items.filter(({ what }) => what.type === "said").pop()?.id;
-  const lastSent = useRef({ bot: talk.bot, sent });
+  const first = talk.items[0]?.id ?? "";
+  const lastSent = useRef({ bot: talk.bot, sent, first });
 
   const own = question?.id;
   const workers = talk.asking.map(({ question }) => question.id);
@@ -185,13 +186,15 @@ export function useFollowing({
 
   // What was there goes up as far as what the user sent needs, and with it.
   useLayoutEffect(() => {
-    const isNew = talk.bot === lastSent.current.bot && sent !== lastSent.current.sent;
-    lastSent.current = { bot: talk.bot, sent };
-    if (isNew && follows.current && !isAsked) glideToEnd();
-  }, [talk.bot, sent, isAsked, glideToEnd]);
+    const last = lastSent.current;
+    lastSent.current = { bot: talk.bot, sent, first };
+    // What was said before can come later.
+    const isEarlier = last.first !== "" && first !== last.first;
+    if (talk.bot !== last.bot || sent === last.sent || isEarlier) return;
+    if (follows.current && !isAsked) glideToEnd();
+  }, [talk.bot, sent, first, isAsked, glideToEnd]);
 
   // What was there stays where it is when something comes above it.
-  const first = talk.items[0]?.id ?? "";
   useLayoutEffect(() => {
     const box = view.current!;
     if (follows.current) goDown();

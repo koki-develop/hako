@@ -12,6 +12,7 @@ import {
   isMoving,
   menu,
   scrollTo,
+  isThere,
   settle,
   whenStill,
 } from "./motion";
@@ -75,6 +76,7 @@ test("what goes stays in its place for a moment, and is no part of the page", as
   expect(gone.textContent).toBe("b");
   expect(gone.inert).toBe(true);
   expect(gone.id).toBe("");
+  expect(isThere(gone)).toBe(false);
   expect(gone.getAttribute("aria-hidden")).toBe("true");
 
   await page.ends();
@@ -101,14 +103,47 @@ test("the page changes on at once while something goes", async () => {
   expect(words()).toEqual(["d", "e"]);
 });
 
-test("what comes again while it goes takes its place", async () => {
-  render(<List first={["a", "b"]} />);
-  await show(() => setRows(["a"]));
-  expect(page.going()).toHaveLength(1);
+let setShown: (shown: boolean) => void;
+function Part() {
+  const [shown, set] = useState(true);
+  setShown = set;
+  const folds = useComing(fold);
+  return <main>{shown && <section ref={folds}>a</section>}</main>;
+}
 
-  await show(() => setRows(["a", "b"]));
+test("what opens again while it closes takes its place", async () => {
+  render(<Part />);
+  await show(() => setShown(false));
+  expect(page.going()).toHaveLength(1);
+  await show(() => setShown(true));
   expect(page.going()).toEqual([]);
-  expect(words()).toEqual(["a", "b"]);
+  expect(document.querySelectorAll("section")).toHaveLength(1);
+});
+
+test("what goes together stays in its order", async () => {
+  render(<List first={["a", "b", "c", "d"]} />);
+  await show(() => setRows(["c", "d"]));
+  expect(words()).toEqual(["a", "b", "c", "d"]);
+});
+
+// The build writes 200ms as .2s.
+test.each([
+  ["200ms", "120ms"],
+  [".2s", ".12s"],
+])("takes as long as values.css says, also with %s and %s", async (comes, goes) => {
+  const { style } = document.documentElement;
+  style.setProperty("--comes", comes);
+  style.setProperty("--goes", goes);
+  render(<List first={["a", "b"]} />);
+  await show(() => setRows(["a", "c"]));
+  const times = page.all.map(({ el, time }) => [el.textContent, time]);
+  expect(times).toEqual(
+    expect.arrayContaining([
+      ["b", 120],
+      ["c", 200],
+    ]),
+  );
+  style.cssText = "";
 });
 
 test("nothing is left of a page that goes with what goes in it", async () => {
@@ -123,6 +158,14 @@ test("nothing is left of a page that goes with what goes in it", async () => {
 test("nothing moves with Reduce Motion", async () => {
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
   render(<List first={["a", "b"]} />);
+  await show(() => setRows(["b", "c"]));
+  expect(words()).toEqual(["b", "c"]);
+  expect(page.all).toEqual([]);
+});
+
+test("nothing moves in a page that is out of sight, and nothing is left there", async () => {
+  render(<List first={["a", "b"]} />);
+  vi.spyOn(document, "hidden", "get").mockReturnValue(true);
   await show(() => setRows(["b", "c"]));
   expect(words()).toEqual(["b", "c"]);
   expect(page.all).toEqual([]);
@@ -237,4 +280,13 @@ test("a page that scrolls to something gets there, and stops as the user scrolls
   scroller.scrollTop = 40;
   drawn.shift()!(0);
   expect(scroller.scrollTop).toBe(40);
+
+  // More opens in the same moment, and is further down.
+  for (const to of [100, 300]) {
+    scrollTo(scroller, () => {
+      scroller.scrollTop = to;
+    });
+  }
+  for (const draw of drawn.splice(0)) draw(0);
+  expect(scroller.scrollTop).toBe(300);
 });

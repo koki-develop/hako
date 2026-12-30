@@ -147,7 +147,7 @@ export function Conversation({
     said,
     onBelow,
   });
-  useArrivals(column);
+  useArrivals(column, items[0]?.id ?? "");
   useImperativeHandle(
     ref,
     () => ({

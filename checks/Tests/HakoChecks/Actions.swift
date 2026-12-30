@@ -25,7 +25,10 @@ extension Checks {
 
         @Test(
             "the launcher stays as it is while the actions show, below it or over the list",
-            arguments: [(1, true, true), (1, true, false), (5, true, true), (6, false, true)])
+            arguments: [
+                (1, true, true), (1, true, false), (5, true, true), (5, true, false),
+                (6, false, true), (6, false, false),
+            ])
         func staysAsItIs(_ count: Int, _ isBelow: Bool, _ reduceMotion: Bool) async throws {
             let make = { try Self.make(count) }
             let look = Self.look(reduceMotion: reduceMotion)

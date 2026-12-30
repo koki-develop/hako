@@ -12,7 +12,7 @@ import {
 } from "react";
 
 import { isComposing } from "../../shared/keys/keys";
-import { fold } from "../../shared/motion/motion";
+import { fold, isThere } from "../../shared/motion/motion";
 import { useComing } from "../../shared/motion/useComing";
 import { PushButton } from "../../shared/ui/buttons";
 import { named } from "../asking/asks";
@@ -289,7 +289,8 @@ export function Composer({
   // What has the keyboard can go away at any time. Another one of the queue gets it then,
   // or else the box.
   useEffect(() => {
-    if (focused.current?.isConnected !== false || (selected !== null && !gone)) return;
+    if (focused.current === null || isThere(focused.current)) return;
+    if (selected !== null && !gone) return;
     focused.current = null;
     if (document.activeElement === document.body) onLeave();
   });

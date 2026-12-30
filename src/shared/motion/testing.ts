@@ -1,6 +1,12 @@
 import { vi } from "vitest";
 
-type Move = { el: Element; frames: PropertyIndexedKeyframes; run: Animation };
+type Move = {
+  el: Element;
+  frames: PropertyIndexedKeyframes;
+  // How long it takes, in milliseconds.
+  time: unknown;
+  run: Animation;
+};
 
 // Has the page move, which it does not in the other tests (vitest.setup.ts), and gives what moves, as
 // jsdom moves nothing. `ends` has all of it get to its end.
@@ -11,7 +17,7 @@ export function moves() {
     addEventListener: () => {},
     removeEventListener: () => {},
   }));
-  const animate = (el: Element, frames: PropertyIndexedKeyframes) => {
+  const animate = (el: Element, frames: PropertyIndexedKeyframes, time: unknown) => {
     let tell = () => {};
     const over = () => {
       const at = all.findIndex((move) => move.run === run);
@@ -25,11 +31,12 @@ export function moves() {
       finish: over,
       cancel: over,
     } as unknown as Animation;
-    all.push({ el, frames, run });
+    all.push({ el, frames, time, run });
     return run;
   };
-  Element.prototype.animate = function (frames) {
-    return animate(this, frames as PropertyIndexedKeyframes);
+  Element.prototype.animate = function (frames, options) {
+    const { duration } = options as KeyframeAnimationOptions;
+    return animate(this, frames as PropertyIndexedKeyframes, duration);
   };
   vi.stubGlobal(
     "Animation",

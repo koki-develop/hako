@@ -9,6 +9,7 @@ import {
   itemsChanged,
   many,
   menu,
+  press,
   pressCommandK,
   pressInMenu,
   rust,
@@ -197,4 +198,13 @@ test("nothing that goes out of sight is left once the launcher hides", async () 
   await hide();
   expect(gone()).toBe(0);
   await vi.waitFor(() => expect(lastSize()?.below).toBe(0));
+});
+
+test("a key right after they close is for the list", async () => {
+  await openBelow();
+  await pressInMenu({ key: "Escape" });
+  expect(gone()).toBe(1);
+  expect(document.activeElement).toBe(screen.getByRole("combobox"));
+  press({ key: "Enter" });
+  await vi.waitFor(() => expect(callsOf("run_item")).toHaveLength(1));
 });
