@@ -137,7 +137,15 @@ pub fn run() {
             },
         ))
         .manage(app_hotkeys)
-        .manage(base::launcher::State::new())
+        // Every feature with a screen in the launcher, or something over it, is registered here.
+        .manage(base::launcher::State::new(
+            features::clipboard::over::Over,
+            vec![
+                Box::new(features::clipboard::screen::InTheLauncher),
+                Box::new(features::extensions::InTheLauncher),
+                Box::new(features::apps::uninstall::InTheLauncher),
+            ],
+        ))
         .manage(offers)
         .manage(base::permissions::AfterClosing::default())
         .manage(base::permissions::Needed::default())

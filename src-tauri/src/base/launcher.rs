@@ -3,6 +3,7 @@
 mod platform;
 mod progress;
 mod readiness;
+mod steps;
 mod turns;
 
 use std::sync::{Mutex, MutexGuard};
@@ -12,14 +13,12 @@ use tauri::webview::{PageLoadEvent, PageLoadPayload};
 use tauri::{AppHandle, Emitter, Manager, Theme, Webview, WebviewWindow, Window, WindowEvent};
 
 use crate::base::{hotkey, items, toast, windows};
-use crate::features::apps::uninstall;
-use crate::features::clipboard::over::Was;
-use crate::features::{clipboard, extensions};
 use crate::support::panel::{Left, Panel};
 use crate::support::placement::{self, Frame, Point};
 use crate::support::{displays, system};
 use progress::{Progress, Step};
 use readiness::{Readiness, Show};
+use steps::Steps;
 pub use turns::Screen;
 use turns::{Do, Turn, Turns, Way};
 
@@ -74,6 +73,36 @@ const DRAW_WAIT: Duration = Duration::from_secs(2);
 /// few milliseconds.
 const LEAVE_WAIT: Duration = Duration::from_secs(1);
 
+/// A feature with something to show in the launcher. All of it is on the main thread.
+pub trait Part: Send + Sync {
+    /// The launcher was hidden, or its page is about to turn: what the user began there is
+    /// over.
+    fn left(&self, _app: &AppHandle) {}
+
+    /// The page is about to turn to a screen, as the turn `round`: the feature gets ready what
+    /// it shows there, or lets go of what it showed before.
+    fn turns(&self, app: &AppHandle, to: Screen, round: u64);
+
+    /// The launcher was hidden, and its page knows.
+    fn hidden(&self, _app: &AppHandle) {}
+}
+
+/// What can show over the launcher, which stays under it. All of it is on the main thread.
+pub trait Over: Send + Sync {
+    /// Makes it, out of sight, once the launcher that may show in this turn is on the screen.
+    fn make_later(&self, app: &AppHandle);
+
+    /// Whether it is over the launcher, which has lost the keyboard to it.
+    fn covers(&self, app: &AppHandle) -> bool;
+
+    /// Closes it alone, or has it not open any more. The launcher has the keyboard again.
+    /// Says whether it was over the launcher.
+    fn close(&self, app: &AppHandle) -> bool;
+
+    /// Closes it for a launcher that hides.
+    fn close_with_the_launcher(&self, app: &AppHandle);
+}
+
 /// Whether the launcher can be shown yet and how far its page has come, which screen
 /// the page shows, and when Hako started, which the record measures from.
 pub struct State {
@@ -81,26 +110,31 @@ pub struct State {
     progress: Mutex<Progress>,
     turns: Mutex<Turns>,
     started: Instant,
+    over: Box<dyn Over>,
+    parts: Vec<Box<dyn Part>>,
 }
 
 impl State {
-    pub fn new() -> State {
+    /// The `parts` get ready for a screen in their order.
+    pub fn new(over: impl Over + 'static, parts: Vec<Box<dyn Part>>) -> State {
         State {
             readiness: Mutex::default(),
             progress: Mutex::default(),
             turns: Mutex::default(),
             started: Instant::now(),
+            over: Box::new(over),
+            parts,
         }
     }
 }
 
 /// Moves the launcher into its panel. Once, before the launcher is first shown. While
-/// the clipboard history is over it, the launcher has lost the keyboard to that, and
-/// the history says when the user left both.
+/// something is over it, the launcher has lost the keyboard to that, which says when the
+/// user left both.
 pub fn finish(app: &AppHandle) {
     let handle = app.clone();
     PANEL.make(app, move |left| {
-        if clipboard::over::covers(&handle).is_some() {
+        if handle.state::<State>().over.covers(&handle) {
             return;
         }
         match left {
@@ -213,7 +247,7 @@ fn act(app: &AppHandle, asked: Do) {
             }
         }
         Do::Hide => hide(app),
-        Do::Turn(turn) => ask_to_turn(app, turn),
+        Do::Turn(turn) => steps::turn(app, turn),
         Do::Wait => {}
     }
 }
@@ -223,27 +257,6 @@ fn act(app: &AppHandle, asked: Do) {
 fn refresh(app: &AppHandle, screen: Screen) {
     if screen == Screen::Items {
         items::refresh(app);
-    }
-}
-
-/// Asks the page to turn to a screen. The history is read for as long as the
-/// page is to show it, and no longer: one over the launcher closes first.
-fn ask_to_turn(app: &AppHandle, turn: Turn) {
-    clipboard::over::close(app);
-    clipboard::take::stop(app);
-    match turn.to {
-        Screen::Items => clipboard::screen::turn_away(app),
-        Screen::Clipboard => clipboard::screen::turn_to(app, turn.round),
-        Screen::Uninstall | Screen::Extension | Screen::UninstallExtension => {
-            clipboard::screen::turn_away(app);
-        }
-    }
-    extensions::turned(app, turn.to, turn.round);
-    if turn.to != Screen::Uninstall {
-        uninstall::turn_away(app);
-    }
-    if let Err(error) = app.emit_to(WINDOW_LABEL, TURN_EVENT, turn) {
-        log::error!("failed to ask the webview to turn: {error}");
     }
 }
 
@@ -387,15 +400,15 @@ pub fn shows(app: &AppHandle, screen: Screen) -> bool {
 }
 
 /// Shows the launcher with the screen, or hides it when it is showing that
-/// screen. Until it is ready, nothing is on the screen to hide, so it is shown. With the
-/// clipboard history over it, that closes alone.
+/// screen. Until it is ready, nothing is on the screen to hide, so it is shown. With
+/// something over it, that closes alone.
 pub fn toggle(app: &AppHandle, screen: Screen) {
     let ready = readiness(app).is_ready();
     if !ready {
         show(app, screen);
         return;
     }
-    if clipboard::over::close(app) == Was::Open {
+    if app.state::<State>().over.close(app) {
         return;
     }
     if let Some(visible) = is_visible() {
@@ -499,7 +512,7 @@ pub fn has_keyboard() -> bool {
 /// Hides the launcher alone, for when another app is about to take the
 /// keyboard, or has it.
 pub fn hide_window(app: &AppHandle) {
-    if let Err(error) = try_hide_window(app) {
+    if let Err(error) = steps::hide(app) {
         log::error!("failed to hide the launcher: {error}");
     }
 }
@@ -516,7 +529,7 @@ pub fn give_way(app: &AppHandle) {
     match way {
         Way::Clear => {}
         Way::Hide => hide_window(app),
-        Way::TurnBack(turn) => ask_to_turn(app, turn),
+        Way::TurnBack(turn) => steps::turn(app, turn),
     }
 }
 
@@ -610,7 +623,7 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
         act(app, asked);
     }
     toast::make(app);
-    clipboard::over::make_later(app);
+    state.over.make_later(app);
     if let Err(error) = windows::let_go(&window(app)) {
         log::error!("failed to let the launcher's page go: {error}");
     }
@@ -687,7 +700,7 @@ pub fn unhide(app: &AppHandle) {
 fn try_show(app: &AppHandle) -> Result<(), String> {
     platform::stay();
     toast::stop(app);
-    clipboard::over::close(app);
+    app.state::<State>().over.close(app);
     // It comes back as tall as the page last made it: the page gets what it
     // shows ready, and sizes the window to it, while the launcher is hidden.
     place(app)?;
@@ -733,7 +746,7 @@ fn turns(app: &AppHandle) -> MutexGuard<'_, Turns> {
 }
 
 fn try_hide(app: &AppHandle) -> Result<(), String> {
-    try_hide_window(app)?;
+    steps::hide(app)?;
     leave_the_front(app)
 }
 
@@ -753,25 +766,56 @@ fn leave_the_front(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Every way the launcher is hidden comes here, so the webview hears of each.
-/// Hiding it takes its keyboard, which macOS tells of as when the user leaves
-/// the launcher, so it can come here again: the webview then empties itself
-/// twice, which changes nothing. The page turns back to the items, so that none
-/// of the history is left in it, and the history over the launcher closes with it.
-fn try_hide_window(app: &AppHandle) -> Result<(), String> {
-    clipboard::over::close_with_the_launcher(app);
-    PANEL.hide()?;
-    hotkey::on_launcher_hidden(app);
-    clipboard::take::stop(app);
-    let back = turns(app).hide();
-    if let Err(error) = app.emit_to(WINDOW_LABEL, HIDDEN_EVENT, ()) {
-        log::error!("failed to tell the webview the launcher was hidden: {error}");
+impl Steps for AppHandle {
+    fn close_what_is_over(&self) {
+        self.state::<State>().over.close(self);
     }
-    if let Some(turn) = back {
-        ask_to_turn(app, turn);
+
+    fn close_what_is_over_with_the_launcher(&self) {
+        self.state::<State>().over.close_with_the_launcher(self);
     }
-    uninstall::launcher_hidden(app);
-    Ok(())
+
+    fn hide_the_panel(&self) -> Result<(), String> {
+        PANEL.hide()
+    }
+
+    fn stop_hearing(&self) {
+        hotkey::on_launcher_hidden(self);
+    }
+
+    fn leave_the_screen(&self) {
+        for part in &self.state::<State>().parts {
+            part.left(self);
+        }
+    }
+
+    fn turn_back(&self) -> Option<Turn> {
+        turns(self).hide()
+    }
+
+    fn tell_the_page_it_is_hidden(&self) {
+        if let Err(error) = self.emit_to(WINDOW_LABEL, HIDDEN_EVENT, ()) {
+            log::error!("failed to tell the webview the launcher was hidden: {error}");
+        }
+    }
+
+    fn ready_the_features(&self, turn: Turn) {
+        for part in &self.state::<State>().parts {
+            part.turns(self, turn.to, turn.round);
+        }
+    }
+
+    fn ask_the_page_to_turn(&self, turn: Turn) {
+        if let Err(error) = self.emit_to(WINDOW_LABEL, TURN_EVENT, turn) {
+            log::error!("failed to ask the webview to turn: {error}");
+        }
+    }
+
+    fn tell_the_features_it_is_hidden(&self) {
+        for part in &self.state::<State>().parts {
+            part.hidden(self);
+        }
+    }
 }
 
 /// macOS keeps the shadow of the window's shape when it was last drawn, which

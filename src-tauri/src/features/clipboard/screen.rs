@@ -20,6 +20,7 @@ use super::pictures::{Asked, asked_at};
 use super::platform;
 use super::put::bookmarks_of;
 use super::shown::{Answer, WholeOf};
+use super::take;
 use super::tidying::{Tidying, Use};
 use super::view::View;
 use super::{Clipboard, NEEDED};
@@ -87,6 +88,24 @@ impl copying::Follower for Follower {
     fn copied(&self, app: &AppHandle, text: &str) {
         if let Some(clipboard) = app.state::<State>().clipboard.get() {
             clipboard.keep(text, &app.config().identifier);
+        }
+    }
+}
+
+/// The screen of the launcher that shows the history.
+pub struct InTheLauncher;
+
+impl launcher::Part for InTheLauncher {
+    fn left(&self, app: &AppHandle) {
+        take::stop(app);
+    }
+
+    /// The history is read for as long as the page is to show it, and no longer.
+    fn turns(&self, app: &AppHandle, to: launcher::Screen, round: u64) {
+        if to == launcher::Screen::Clipboard {
+            turn_to(app, round);
+        } else {
+            turn_away(app);
         }
     }
 }
@@ -186,7 +205,7 @@ pub fn leave_clipboard(app: AppHandle) {
 /// A page is to show the history, as the turn `round`, so it is read. What was
 /// copied just before is looked for first, which the page selects once it is
 /// kept.
-pub fn turn_to(app: &AppHandle, round: u64) {
+pub(super) fn turn_to(app: &AppHandle, round: u64) {
     let state = app.state::<State>();
     if let Some(clipboard) = state.clipboard.get() {
         clipboard.look();
@@ -209,7 +228,7 @@ pub fn turn_to(app: &AppHandle, round: u64) {
 }
 
 /// The page that showed the history does not any more.
-pub fn turn_away(app: &AppHandle) {
+pub(super) fn turn_away(app: &AppHandle) {
     let state = app.state::<State>();
     state.used.fetch_add(1, Ordering::Relaxed);
     state.view.shown.close();

@@ -13,14 +13,6 @@ const AT_THE_ROOT: [&str; 4] = ["layers.rs", "lib.rs", "main.rs", "testing.rs"];
 /// What of `lib.rs` everything may use.
 const OF_THE_ROOT: [&str; 2] = ["commit", "testing"];
 
-/// What broke the rules before they were there. It only gets shorter: one that is
-/// gone from the code fails too, until it is taken out here.
-const TO_MEND: &[&str] = &[
-    "base/launcher.rs -> features::apps",
-    "base/launcher.rs -> features::clipboard",
-    "base/launcher.rs -> features::extensions",
-];
-
 fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
@@ -187,8 +179,7 @@ fn each_folder_uses_only_those_under_it() {
                 .map(|to| format!("{within} -> {to}")),
         );
     }
-    found.sort();
-    assert_eq!(found, TO_MEND);
+    assert_eq!(found, Vec::<String>::new());
 }
 
 #[test]
