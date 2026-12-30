@@ -202,13 +202,7 @@ fn makes_a_bot_and_gives_it_another_name() {
     assert_eq!(hako.talks.make(" \n", 1, "a").unwrap(), None);
     let made = hako.talks.make("ghasec ", 1, "調べる").unwrap().unwrap();
     assert_eq!((made.name.as_str(), made.mark), ("ghasec", 1));
-    // Two that are made within a millisecond can be in either order.
-    let row = || {
-        let mut rows = hako.talks.rows().unwrap();
-        rows.retain(|row| row.id == made.id);
-        rows.remove(0)
-    };
-    assert_eq!(row(), made);
+    assert_eq!(hako.listed(&made.id), made);
 
     hako.rename(&made.id, "調べもの");
     assert_eq!(hako.row().name, "調べもの");
@@ -216,7 +210,7 @@ fn makes_a_bot_and_gives_it_another_name() {
     for (name, is) in [("a\nb", "a b"), (" ", "a b")] {
         hako.rename(&made.id, name);
         while hako.row().name != is {}
-        assert_eq!(row().name, is);
+        assert_eq!(hako.listed(&made.id).name, is);
     }
 }
 
@@ -337,6 +331,13 @@ impl Outside {
                 told => return told,
             }
         }
+    }
+
+    /// What the list has of the Bot with this ID. Two that are made within a millisecond can
+    /// be in either order there.
+    fn listed(&self, id: &str) -> Row {
+        let mut rows = self.talks.rows().unwrap().into_iter();
+        rows.find(|row| row.id == id).unwrap()
     }
 
     /// The next one of the list.
