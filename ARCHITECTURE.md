@@ -23,7 +23,7 @@ To choose a folder, ask what stops working without the module. If other features
 
 ### When something below has to reach something above
 
-It does not call it. The one above registers, in `lib.rs`, and the one below calls all that registered:
+It does not call it. The one above registers, in `lib.rs`, and the one below calls what registered:
 
 - `items::Source`: what the launcher lists, and what running it does
 - `ai::Feature`: what works in Claude Code
@@ -31,6 +31,7 @@ It does not call it. The one above registers, in `lib.rs`, and the one below cal
 - `permissions::Told`: what goes by the permissions, each time that they were read
 - `hotkey::Action`: what a hotkey does. All but the one of the launcher are in `app/hotkeys.rs`
 - `hotkey::OfItems`: the items of the launcher that the user can give a hotkey
+- `hotkey::AlsoForTheLauncher`: the window of the first start, which waits for the hotkey of the launcher
 - The screens of the launcher are to follow. Until then they are in the list.
 
 Give a new trait only the methods that a caller has today.

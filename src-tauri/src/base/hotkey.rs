@@ -190,8 +190,8 @@ pub struct State {
 }
 
 impl State {
-    /// What the hotkeys do besides the one of the launcher. Where two have the same keys at
-    /// first, the earlier one gets them, and an action before an item.
+    /// What the hotkeys do besides the one of the launcher. Of two actions with the same keys
+    /// at first, the earlier one gets them, unless the user chose them for anything.
     pub fn new(
         actions: Vec<Action>,
         of_items: impl OfItems + 'static,
@@ -678,6 +678,15 @@ mod tests {
         }
         for other in ["setting:sound", "app:", "leftHalf"] {
             assert!(!state().is_of_an_item(&other.into()), "{other}");
+        }
+    }
+
+    #[test]
+    fn the_page_names_what_a_hotkey_is_for_as_hako_does() {
+        for name in ["launcher", "leftHalf", SLACK] {
+            let read: Name = serde_json::from_value(json!(name)).expect("a name");
+            assert_eq!(read, Name::from(name));
+            assert_eq!(serde_json::to_value(read).expect("JSON"), json!(name));
         }
     }
 
