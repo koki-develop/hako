@@ -91,6 +91,8 @@ export const rust = {
   // Whether every kind of item had been listed, which search_items says with
   // each answer.
   complete: true,
+  // Whether an item can be given a hotkey, among its actions.
+  canHaveHotkeys: false,
   // What item_actions answers. A test can hand back a promise to decide when.
   actions: (_id: string): string[] | Promise<string[]> => [],
   // What take_answer answers, once the answer is taken.
@@ -108,6 +110,7 @@ export function standInForRust() {
   rust.calculation = () => ({ state: "other" });
   rust.complete = true;
   rust.actions = () => ["quit", "forceQuit"];
+  rust.canHaveHotkeys = false;
   rust.taking = () => {};
   mockIPC(
     (command, args) => {
@@ -120,6 +123,9 @@ export function standInForRust() {
           ...said,
         }));
       }
+      if (command === "hotkey_of_item" && rust.canHaveHotkeys)
+        return Promise.resolve({ id: (args as { id: string }).id, hotkey: null });
+      if (command === "choose_hotkey") return new Promise(() => {});
       if (command === "take_answer") return rust.taking();
       if (command === "item_actions") {
         return Promise.resolve(rust.actions((args as { id: string }).id)).then((all) =>

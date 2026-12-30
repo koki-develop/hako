@@ -554,8 +554,10 @@ main::before {
   position: relative;
 }
 
-/* What goes out of sight does not make it longer, or it would be scrolled for that. */
+/* What goes out of sight does not make it longer, or it would be scrolled for that. What is below it
+   still comes up from where it was. */
 .column:has([data-gone]) {
+  min-height: 100%;
   overflow-y: clip;
 }
 

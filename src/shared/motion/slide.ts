@@ -39,12 +39,15 @@ export const slide: Comes = (el, isNew) => {
     keepScrolled(el, scrolled);
     for (const part of around(el)) if (!tops.has(part)) tops.set(part, topOf(part));
     const from = seen(el);
+    const { clipPath } = getComputedStyle(el);
+    // What did not come in sight yet does not on its way out either.
+    const clip = isComing(el) && clipPath.startsWith("inset") ? clipPath : clipOf(0);
     go(el, {
       from,
       // It is back in the page, and takes no room there.
       frames: (el) => {
         el.style.marginBottom = `${folding(el, 1, 0).none}px`;
-        return { opacity: [from, 0], clipPath: [clipOf(0), clipOf(el.offsetHeight)] };
+        return { opacity: [from, 0], clipPath: [clip, clipOf(el.offsetHeight)] };
       },
     });
   };
@@ -89,9 +92,15 @@ function move({ came, tops, scrolled }: Step) {
   for (const el of opened) {
     const height = now.get(el)!.height;
     const shown = from.get(el)!;
+    // To cut a long text draws it anew each time, so that comes in sight once the rest is out of its
+    // way.
+    if (isLong(el)) {
+      come(el, { opacity: [shown, shown, 1], offset: [0, 0.9, 1] });
+      continue;
+    }
     // Each by itself: WebKit moves the first without the page.
     come(el, { opacity: [shown, 1] });
-    if (!isLong(el)) come(el, { clipPath: [clipOf(height * (1 - shown)), clipOf(0)] });
+    come(el, { clipPath: [clipOf(height * (1 - shown)), clipOf(0)] });
   }
 }
 

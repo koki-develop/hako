@@ -26,8 +26,8 @@ const going = new Map<HTMLElement, () => void>();
 const coming = new Map<Animation, { el: HTMLElement; to: number | undefined }>();
 // While nothing that closes is to be seen, as while a window hides.
 let isAtOnce = false;
-// Who waits for all of it to be over.
-let waiting: (() => void)[] = [];
+// Who waits for all of it to be over, or for all that is in something.
+let waiting: { within?: Element; tell: () => void }[] = [];
 // Where the user pressed last.
 let pressed = { x: 0, y: 0 };
 
@@ -76,8 +76,9 @@ export function atOnce(act: () => void) {
 }
 
 /** Whether something that went is still in sight, or something changes its height. */
-export function isMoving(): boolean {
-  return going.size > 0 || coming.size > 0;
+export function isMoving(within?: Element): boolean {
+  const moving = [...going.keys(), ...[...coming.values()].map(({ el }) => el)];
+  return moving.some((el) => within === undefined || within.contains(el));
 }
 
 /** Whether something is a part of the page, and not only seen going out of it. */
@@ -86,24 +87,22 @@ export function isThere(el: Element): boolean {
 }
 
 /** Once nothing moves any more. */
-export function whenStill(): Promise<void> {
-  return isMoving() ? new Promise((resolve) => waiting.push(resolve)) : Promise.resolve();
+export function whenStill(within?: Element): Promise<void> {
+  if (!isMoving(within)) return Promise.resolve();
+  return new Promise((tell) => waiting.push({ within, tell }));
 }
 
-/** Where an element ends in the window, or will once it does not move, whichever is further down. */
+/** Where an element ends in the window, or will once it does not move. */
 export function bottomOf(el: HTMLElement): number {
-  const { bottom } = el.getBoundingClientRect();
   const to = [...coming.values()].find((one) => one.el === el)?.to;
-  if (to === undefined) return bottom;
-  const top = el.offsetParent!.getBoundingClientRect().top + el.offsetTop;
-  return Math.max(bottom, top + to);
+  if (to === undefined) return el.getBoundingClientRect().bottom;
+  return el.offsetParent!.getBoundingClientRect().top + el.offsetTop + to;
 }
 
 function over() {
-  if (isMoving()) return;
-  const told = waiting;
-  waiting = [];
-  for (const tell of told) tell();
+  const told = new Set(waiting.filter(({ within }) => !isMoving(within)));
+  waiting = waiting.filter((one) => !told.has(one));
+  for (const { tell } of told) tell();
 }
 
 type Coming = {
@@ -399,14 +398,16 @@ export function clipOf(bottom: number): string {
 function belowOf(el: HTMLElement) {
   const parent = el.parentElement!;
   let next: Element | null = null;
+  let last: Element = el;
   for (let up: Element = el; !next && !scrolls(up) && up !== document.body;) {
+    last = up;
     next = up.nextElementSibling;
     while (next && !isInFlow(next)) next = next.nextElementSibling;
     up = up.parentElement!;
   }
-  // The last one has something below it for as long as that is looked at.
+  // The last one has something below all that it is in, for as long as that is looked at.
   const end = next ? null : document.createElement("div");
-  if (end) el.after(end);
+  if (end) last.after(end);
   const below = next ?? end!;
   return {
     at: () => below.getBoundingClientRect().top - parent.getBoundingClientRect().top,

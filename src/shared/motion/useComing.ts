@@ -9,6 +9,10 @@ export function useComing(comes: Comes, isReady = true): RefCallback<HTMLElement
   const isSettled = useRef(false);
   useEffect(() => {
     isSettled.current = isReady;
+    // In development, React takes all out and back once.
+    return () => {
+      isSettled.current = false;
+    };
   }, [isReady]);
   return useCallback(
     (el: HTMLElement | null) => (el ? comes(el, isSettled.current) : undefined),

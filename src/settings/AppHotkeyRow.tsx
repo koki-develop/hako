@@ -99,7 +99,7 @@ type GoneAppRowProps = { app: AppRow; id: string; selected: boolean; onRemove: (
 export function GoneAppRow({ app, id, selected, onRemove }: GoneAppRowProps) {
   const nameId = useId();
   return (
-    <div className="row app" data-selected={selected} data-gone>
+    <div className="row app" data-selected={selected} data-missing>
       <div id={id} role="group" aria-labelledby={nameId} className="app-line">
         <svg className="app-icon" viewBox="0 0 20 20" aria-hidden="true">
           <rect x="1" y="1" width="18" height="18" rx="4.5" />

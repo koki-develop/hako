@@ -148,6 +148,12 @@ async function openBelow() {
   ) {
     return this.parentElement;
   });
+  // As `layOut` has them, and the choice of a hotkey is less high.
+  const isChoice = () => screen.queryByRole("menu") === null;
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockReturnValue(145 + 8);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() =>
+    isChoice() ? 90 : 204,
+  );
   rust.answer = () => many.slice(0, 1);
   await start();
   layOut();
@@ -183,6 +189,20 @@ test("the window is not made smaller under actions that open again", async () =>
   for (const { args } of callsOf("resize_launcher").slice(before)) {
     expect(args).toEqual({ height: 145, below: 213 });
   }
+});
+
+test("the window gets smaller with what takes the place of the actions, once it is as high as it gets", async () => {
+  rust.actions = () => [];
+  rust.canHaveHotkeys = true;
+  const page = await openBelow();
+  await page.ends();
+  await pressInMenu({ key: "ArrowDown" });
+  await pressInMenu({ key: "Enter" });
+  expect(menu()).toBeNull();
+  expect(document.querySelector(".actions")).not.toBeNull();
+  expect(lastSize()).toEqual({ height: 145, below: 213 });
+  await act(page.ends);
+  await vi.waitFor(() => expect(lastSize()).toEqual({ height: 145, below: 99 }));
 });
 
 test("nothing that goes out of sight is left once the launcher hides", async () => {

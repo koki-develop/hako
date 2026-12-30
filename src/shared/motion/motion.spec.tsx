@@ -59,6 +59,18 @@ test("what was there as a page showed does not move, and what comes later does",
   expect(page.coming().map(({ textContent }) => textContent)).toEqual(["b"]);
 });
 
+test("in development too, where React takes all out and back once", async () => {
+  render(
+    <StrictMode>
+      <List first={["a", "b"]} />
+    </StrictMode>,
+  );
+  await act(async () => {});
+  expect(page.all).toEqual([]);
+  await show(() => setRows(["a", "b", "c"]));
+  expect(page.coming().map(({ textContent }) => textContent)).toEqual(["c"]);
+});
+
 test("nothing moves while a page still gets ready", async () => {
   render(<List isReady={false} />);
   await show(() => setRows(["a", "b"]));
@@ -198,6 +210,24 @@ test("tells once nothing moves any more", async () => {
   expect(isStill).toBe(false);
   await page.ends();
   await vi.waitFor(() => expect(isStill).toBe(true));
+});
+
+test("tells once nothing in one place moves any more, whatever moves elsewhere", async () => {
+  render(<List first={["a", "b"]} />);
+  const elsewhere = document.body.appendChild(document.createElement("div"));
+  menu(elsewhere);
+  await show(() => setRows(["a"]));
+  const list = screen.getByRole("list");
+  expect(isMoving(list)).toBe(true);
+  let isStill = false;
+  void whenStill(list).then(() => {
+    isStill = true;
+  });
+  page.all.find(({ el }) => list.contains(el))!.run.finish();
+  await vi.waitFor(() => expect(isStill).toBe(true));
+  expect(isMoving()).toBe(true);
+  expect(isMoving(list)).toBe(false);
+  elsewhere.remove();
 });
 
 let setOpen: (open: string | null) => void;

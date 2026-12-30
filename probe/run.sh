@@ -18,7 +18,7 @@ gunzip -k ./*.html.gz
 measure() {
   local i which scene page
   for i in 1 2 3 4; do
-    for scene in launcher menu workers output idle diff; do
+    for scene in queue output launcher menu workers diff idle; do
       page=bots
       [[ $scene == launcher ]] && page=launcher
       for which in before after; do

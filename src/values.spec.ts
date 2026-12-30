@@ -224,7 +224,7 @@ test("what changes its shade under the pointer has one for a press too", () => {
     // The launcher is gone, or shows something else, as soon as a row is clicked.
     './launcher/style.css .launcher[data-pointer]:not([data-actions]) .hit:not([aria-selected="true"]):hover',
     // A rule for each of the two.
-    './settings/style.css .hotkey-field:hover .hotkey:enabled:not([data-choosing="true"]), .app:not([data-gone]):hover .hotkey:not([data-choosing="true"])',
+    './settings/style.css .hotkey-field:hover .hotkey:enabled:not([data-choosing="true"]), .app:not([data-missing]):hover .hotkey:not([data-choosing="true"])',
     // Its menu opens on the press.
     "./settings/style.css .select select:hover",
     // A switch does not change its shade, as one of macOS does not.
