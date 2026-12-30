@@ -15,8 +15,9 @@
 # The shares are from 19 pairs of the same Hako, or of what was the same in two, on four
 # Macs of CI. From one time to the next the processor differed by a tenth, that of
 # WindowServer by more, the wakeups by 2% and the memory by 1%. Drawn at random from those,
-# chance alone calls out in about 4 of 100 nights. A fifth more of the processor shows in
-# 4 of 10 nights, and half as much again in nearly each.
+# chance alone calls out in about 4 of 100 nights, and in 12 on the Mac that differed the
+# most. A fifth more of the processor shows in 4 of 10 nights, and half as much again in
+# nearly each.
 #
 # usage: compare-load.sh <what was measured>
 set -euo pipefail
