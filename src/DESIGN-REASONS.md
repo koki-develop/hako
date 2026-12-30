@@ -105,6 +105,9 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - The line has the day and the time, as it can be read days later, and nothing else in a conversation says when it was. When it began five minutes late or more, as the Mac slept, the time that it was for stands behind it. Before that, the two would only look like a mistake.
 - What the Bot did with a schedule has its times behind it: they are what the user checks, and what the Bot can have got wrong.
 - The one that is asked about has the times and all that is to be done in the frame, also what stays as it was. A change of the time alone would not say what runs then.
+- They are listed with what the Bot is, above its memos: both are what it does without being told again, and a schedule does more. All of what is to be done opens below, as with a memo.
+- A switch stops one, as it is on or off and nothing else, and what is off is pale: the user looks for what runs. Deleting is in the menu alone, and asks nothing first, as the Bot makes it again when told to. Not chosen: a button in each row for it, which would stand beside the switch all the time.
+- They are made and changed by telling the Bot, so there is no button for that here.
 
 ## The bubble of what waits for an answer
 

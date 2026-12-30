@@ -83,6 +83,8 @@ pub fn run() {
     let listed = (apps.clone(), system_settings.clone(), extensions.clone());
     let drawn = Arc::clone(&icons);
     let offers = app::updates::Offers::new();
+    #[cfg(feature = "bots")]
+    let schedules = features::bots::listing::Schedules::default();
     // What was used is remembered in memory from the start, and kept once the
     // database is open, in setup.
     let usage = Arc::new(support::usage::Usage::default());
@@ -94,7 +96,9 @@ pub fn run() {
     ];
     let builder = tauri::Builder::default();
     #[cfg(feature = "bots")]
-    let builder = builder.manage(features::bots::screen::State::new(taken));
+    let builder = builder
+        .manage(features::bots::screen::State::new(taken))
+        .manage(schedules.clone());
     let builder = builder
         .plugin(app::updates::plugin())
         .menu(app::menu::build)
@@ -107,6 +111,8 @@ pub fn run() {
                 Box::new(offers.clone()),
                 Box::new(features::window_management::Actions::new()),
                 Box::new(extensions),
+                #[cfg(feature = "bots")]
+                Box::new(schedules),
             ],
             usage,
         ))
@@ -264,6 +270,10 @@ pub fn run() {
             features::bots::screen::setup_of_bot,
             #[cfg(feature = "bots")]
             features::bots::screen::set_up_bot,
+            #[cfg(feature = "bots")]
+            features::bots::screen::pause_schedule,
+            #[cfg(feature = "bots")]
+            features::bots::screen::delete_schedule,
             #[cfg(feature = "bots")]
             features::bots::screen::delete_bot,
             #[cfg(feature = "bots")]

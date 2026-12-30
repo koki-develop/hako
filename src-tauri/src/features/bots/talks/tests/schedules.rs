@@ -272,12 +272,67 @@ fn goes_by_what_the_bot_is_to_do_now() {
 }
 
 #[test]
-fn a_paused_one_does_nothing() {
-    let hako = has(&[("a", every(10))]);
-    let pause = |all: &mut Vec<Schedule>| all[0].paused = true;
-    hako.talks.change_schedules(&hako.bot.id, pause).unwrap();
+fn a_paused_one_does_nothing_until_its_next_time_after_that() {
+    let hako = has(&[("a", every(10)), ("b", once(5))]);
+    let id = &hako.bot.id;
+    hako.after(10);
+    assert_eq!(hako.begins().1.len(), 2);
+    let pause = |which, paused| {
+        hako.talks.pause_schedule(id, which, paused).unwrap();
+        hako.due().len()
+    };
+    assert_eq!(pause("a", true), 1);
+    assert_eq!(pause("b", true), 0);
     assert!(!hako.after(100));
     hako.asks_nothing();
+
+    // What came by then is not made up for, but a single one is yet to be done.
+    assert_eq!((pause("a", false), pause("b", false)), (0, 0));
+    hako.after(9);
+    let due = hako.due();
+    assert!(due.len() == 1 && due[0].text.contains("b の"));
+    // As it is already.
+    assert_eq!(pause("b", false), 1);
+}
+
+#[test]
+fn says_what_the_user_sees_of_them_when_that_changes() {
+    let hako = has(&[]);
+    let id = &hako.bot.id;
+    let told = || loop {
+        if let Told::Schedules(rows) = hako.told.recv_timeout(LIMIT).unwrap() {
+            return json!(rows);
+        }
+    };
+    let made = Schedule {
+        id: "s1".into(),
+        name: "朝".into(),
+        prompt: "見て".into(),
+        when: When::Daily {
+            time: "09:00".into(),
+        },
+        paused: false,
+        since: 0,
+        due: None,
+    };
+    let change = |change: &dyn Fn(&mut Vec<Schedule>)| {
+        hako.talks.change_schedules(id, change).unwrap();
+    };
+    change(&|all| all.push(made.clone()));
+    let row = |paused| json!([{"id": "s1", "name": "朝", "when": "毎日 9:00", "prompt": "見て", "paused": paused}]);
+    assert_eq!(told(), row(false));
+    assert_eq!(
+        json!(hako.talks.setup(id).unwrap())["schedules"],
+        row(false)
+    );
+    // That it is due shows nowhere.
+    change(&|all| all[0].since = 1);
+    hako.talks.pause_schedule(id, "s1", true).unwrap();
+    assert_eq!(told(), row(true));
+    hako.talks.remove_schedule(id, "none").unwrap();
+    hako.talks.remove_schedule(id, "s1").unwrap();
+    assert_eq!(told(), json!([]));
+    assert!(hako.talks.schedule_rows(None).is_empty());
 }
 
 #[test]

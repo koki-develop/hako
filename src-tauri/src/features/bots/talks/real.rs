@@ -377,6 +377,7 @@ impl Hako {
             Told::Held(held) => self.held = held,
             Told::Runs(runs) => self.runs = runs,
             Told::Answered | Told::Commands | Told::GoTo | Told::Task(_) | Told::Awaits(_) => {}
+            Told::Schedules(_) | Told::Setup => {}
             Told::Returned(back) => self.returned.push(said::text(&back.parts)),
         }
     }

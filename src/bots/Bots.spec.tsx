@@ -24,6 +24,7 @@ import type {
   Passed,
   Question,
   Row,
+  Schedule,
   Runs,
   State,
   Tool,
@@ -86,6 +87,7 @@ let takes: boolean | Promise<boolean>;
 let tasks: Record<string, string>;
 let keeps: boolean;
 let notes: Note[];
+let schedules: Schedule[];
 // When what there is to change is there.
 let answers: Promise<void> | undefined;
 let opens: Promise<void> | undefined;
@@ -106,6 +108,7 @@ beforeEach(() => {
   begin = {
     rows: [row("a", "Hako"), row("b", "ghasec", { mark: 1 })],
     open: "a",
+    setup: false,
     drafts: {},
     choosings: {},
     returned: {},
@@ -116,6 +119,7 @@ beforeEach(() => {
   tasks = { b: "短く。" };
   keeps = true;
   notes = [];
+  schedules = [];
   answers = undefined;
   opens = undefined;
   opensPage = true;
@@ -160,7 +164,7 @@ beforeEach(() => {
       return name === "\u200b" ? null : row("c", name, { mark });
     }
     if (command === "setup_of_bot") {
-      const setup = { task: tasks[id] ?? "", notes };
+      const setup = { task: tasks[id] ?? "", schedules, notes };
       return answers ? answers.then(() => setup) : setup;
     }
     if (command === "set_up_bot") {
@@ -2119,6 +2123,105 @@ test("takes a name that is as it was for none that the user changed", async () =
   expect(taskField().value).toBe("");
 });
 
+const daily = (id: string, name: string, paused = false): Schedule => ({
+  id,
+  name,
+  when: "毎日 9:00",
+  prompt: `${name}を**見て**`,
+  paused,
+});
+
+test("shows what a Bot does at set times, which the user stops and deletes there", async () => {
+  schedules = [daily("s1", "朝"), daily("s2", "夜", true)];
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  const list = within(screen.getByRole("region", { name: "スケジュール" }));
+  const lines = () => list.getAllByRole("listitem").map((line) => line.textContent);
+  const isOn = () =>
+    list.getAllByRole("switch").map((each) => each.getAttribute("aria-checked") === "true");
+  expect(lines()).toEqual(["朝 毎日 9:00", "夜 毎日 9:00"]);
+  expect(isOn()).toEqual([true, false]);
+
+  fireEvent.click(list.getByRole("button", { name: "朝 毎日 9:00" }));
+  expect(lines()[0]).toContain("朝を見て");
+
+  // Rust says what comes of it.
+  fireEvent.click(list.getByRole("switch", { name: "朝" }));
+  await settle();
+  expect(callsOf("pause_schedule")).toEqual([{ bot: "b", id: "s1", paused: true }]);
+  expect(isOn()).toEqual([true, false]);
+  const now = async (...value: Schedule[]) => {
+    news.onmessage({ bot: "b", type: "schedules", value });
+    await settle();
+  };
+  await now(daily("s1", "朝", true), daily("s2", "夜", true));
+  expect(isOn()).toEqual([false, false]);
+  fireEvent.click(list.getByRole("switch", { name: "夜" }));
+  await settle();
+  expect(callsOf("pause_schedule")[1]).toEqual({ bot: "b", id: "s2", paused: false });
+
+  fireEvent.contextMenu(list.getByRole("button", { name: /^夜/ }), { button: 2 });
+  fireEvent.click(screen.getByRole("menuitem", { name: "削除" }));
+  await settle();
+  expect(callsOf("delete_schedule")).toEqual([{ bot: "b", id: "s2" }]);
+  expect(screen.queryByRole("menu")).toBeNull();
+  await now();
+  expect(list.queryAllByRole("listitem")).toHaveLength(0);
+  expect(list.getByRole("status").textContent).toBe("スケジュールはありません");
+});
+
+test("shows a schedule that was made while that was on its way", async () => {
+  await start();
+  let answer!: () => void;
+  answers = new Promise((resolve) => (answer = resolve));
+  await menuOf(/^ghasec$/, "設定");
+  news.onmessage({ bot: "b", type: "schedules", value: [daily("s1", "朝")] });
+  answer();
+  await settle();
+  expect(screen.getByRole("switch", { name: "朝" })).toBeTruthy();
+});
+
+test("goes to what a Bot is once the rows are there", async () => {
+  let answer!: () => void;
+  const comes = new Promise<void>((resolve) => (answer = resolve));
+  const found = begin;
+  begin = comes.then(() => found) as unknown as Begin;
+  render(<Bots />);
+  await settle();
+  news.onmessage({ bot: "b", type: "goTo" });
+  news.onmessage({ bot: "b", type: "setup" });
+  answer();
+  await settle();
+  expect(nameField().value).toBe("ghasec");
+});
+
+test("goes to what a Bot is from the launcher and from the line of a schedule", async () => {
+  begin.setup = true;
+  await start();
+  await settle();
+  expect(nameField().value).toBe("Hako");
+  await act(async () => {
+    news.onmessage({ bot: "b", type: "goTo" });
+    news.onmessage({ bot: "b", type: "setup" });
+  });
+  await settle();
+  expect(nameField().value).toBe("ghasec");
+
+  const what = {
+    name: "朝",
+    before: null,
+    did: "created",
+    when: "毎日 9:00",
+    output: true,
+  } as const;
+  kept.a = [{ id: "1", at: null, what: { type: "schedule", ...what } }];
+  fireEvent.click(screen.getByRole("button", { name: "Hako" }));
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "「Hako」の設定" }));
+  await settle();
+  expect(nameField().value).toBe("Hako");
+});
+
 test("gives the keyboard back to where the user wrote in the setup of a Bot", async () => {
   await start();
   await menuOf(/^ghasec$/, "設定");
@@ -2313,7 +2416,8 @@ test("finds the notes that have each of the words, however they are written", as
   expect(find("　公開　RULES ")).toEqual([b]);
   // No word is in two of them.
   expect(find("二タグ")).toEqual([]);
-  expect(screen.getByRole("status").textContent).toBe("見つかりません");
+  const memos = within(screen.getByRole("region", { name: "メモ" }));
+  expect(memos.getByRole("status").textContent).toBe("見つかりません");
   fireEvent.click(screen.getByRole("button", { name: "検索を消去" }));
   expect(document.activeElement).toBe(search());
   expect(noted()).toHaveLength(3);
@@ -2972,7 +3076,7 @@ test("what a Bot tells its worker is a line, which opens all of it", async () =>
   expect(screen.queryByText("直して")).toBeNull();
 
   fireEvent.click(lines()[0]);
-  const [first, second] = lines().map((line) => line.parentElement!);
+  const [first, second] = lines().map((line) => line.closest(".steps")!);
   expect(first.querySelector(".answer")!.innerHTML).toContain("<strong>直して</strong>");
   expect(first.querySelector("br")).toBeTruthy();
   expect(second.textContent).not.toContain("PR も");

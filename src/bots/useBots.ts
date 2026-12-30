@@ -11,6 +11,7 @@ import {
   chooseForBot,
   commandsOfBot,
   deleteBot,
+  deleteSchedule,
   earlierWithBot,
   expandBot,
   followBots,
@@ -25,6 +26,7 @@ import {
   openPageOfQuestion,
   openSettingsOfBot,
   type Part,
+  pauseSchedule,
   readQueueNow,
   type Returned,
   type Row,
@@ -111,12 +113,18 @@ export function useBots() {
     },
     [askFor, show],
   );
-  // What the Bots are to do that changed since the user last asked to see one, by their IDs.
-  const tasks = useRef(new Map<string, string>());
-  const changed = useEffectEvent((id: string, task: string) => {
-    tasks.current.set(id, task);
-    setAsks((asks) => withSetup(asks, id, () => ({ task })));
+  // What changed of what the Bots are since the user last asked to see one, by their IDs.
+  const setups = useRef(new Map<string, Partial<Setup>>());
+  const changed = useEffectEvent((id: string, what: Partial<Setup>) => {
+    setups.current.set(id, { ...setups.current.get(id), ...what });
+    setAsks((asks) => withSetup(asks, id, () => what));
   });
+  const askSetup = useCallback(async (id: string) => {
+    const mine = ++turn.current;
+    const setup = await readSetup(id, setups.current);
+    if (turn.current === mine) setAsks({ bot: id, ...setup });
+  }, []);
+  const seeSetup = useEffectEvent((id: string) => void askSetup(id));
   const answered = useEffectEvent((id: string) => lively.answered(id));
   const goTo = useEffectEvent((id: string) => {
     setNow((now) => ({ ...now, came: now.came + 1 }));
@@ -129,6 +137,8 @@ export function useBots() {
     let begun = false;
     // The one to go to, once they are.
     let goesTo: string | null = null;
+    // Whether to what it is, and not to its conversation.
+    let setsUp: boolean | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const draw = () => {
       clearTimeout(timer);
@@ -138,10 +148,14 @@ export function useBots() {
       setNow((now) => news.reduce(after, now));
     };
     const begin = async () => {
-      const { open: first, ...known } = await followBots((news) => {
+      const {
+        open: first,
+        setup: setupFirst,
+        ...known
+      } = await followBots((news) => {
         if (news.type === "goTo") {
           if (begun) goTo(news.bot);
-          else goesTo = news.bot;
+          else [goesTo, setsUp] = [news.bot, false];
           return;
         }
         if (news.type === "answered") {
@@ -149,7 +163,16 @@ export function useBots() {
           return;
         }
         if (news.type === "task") {
-          changed(news.bot, news.value);
+          changed(news.bot, { task: news.value });
+          return;
+        }
+        if (news.type === "schedules") {
+          changed(news.bot, { schedules: news.value });
+          return;
+        }
+        if (news.type === "setup") {
+          if (begun) seeSetup(news.bot);
+          else setsUp = true;
           return;
         }
         waiting.push(news);
@@ -162,6 +185,7 @@ export function useBots() {
       draw();
       const to = goesTo ?? first;
       if (to !== null) await show(to);
+      if ((setsUp ?? setupFirst) && to !== null) seeSetup(to);
     };
     void begin();
     return () => clearTimeout(timer);
@@ -213,14 +237,9 @@ export function useBots() {
     if (turn.current === mine) setAsks({ mark });
   }, []);
   const back = useCallback(() => askFor(null), [askFor]);
-  const askSetup = useCallback(async (id: string) => {
-    const mine = ++turn.current;
-    const setup = await readSetup(id, tasks.current);
-    if (turn.current === mine) setAsks({ bot: id, ...setup });
-  }, []);
   // What it did can have changed that.
   const readAgain = useCallback((id: string) => {
-    void readSetup(id, tasks.current).then(
+    void readSetup(id, setups.current).then(
       (setup) => setAsks((asks) => withSetup(asks, id, () => setup)),
       () => {},
     );
@@ -316,6 +335,8 @@ export function useBots() {
     // To the conversation that was open.
     onBack: back,
     onSetUp: setUp,
+    onPause: pauseSchedule,
+    onDeleteSchedule: deleteSchedule,
     onMake: make,
     onRename: rename,
     onDelete: remove,
@@ -346,7 +367,6 @@ function withRow(rows: Row[], row: Row): Row[] {
   return [...rows, row].sort((one, other) => (one.id < other.id ? -1 : 1));
 }
 
-// `tasks` gets what the Bots are to do as that changes, by their IDs.
 // Tells of the Bot that is shown when it is done. It says nothing when another one is shown,
 // or none, as when it was deleted.
 function useDone(row: Row | undefined, tell: (id: string) => void) {
@@ -358,11 +378,12 @@ function useDone(row: Row | undefined, tell: (id: string) => void) {
   }, [id, atWork, tell]);
 }
 
-async function readSetup(id: string, tasks: Map<string, string>): Promise<Setup> {
-  tasks.delete(id);
+// `changes` gets what changes of that, by the IDs of the Bots.
+async function readSetup(id: string, changes: Map<string, Partial<Setup>>): Promise<Setup> {
+  changes.delete(id);
   const setup = await setupOfBot(id);
   // It can have changed while that was on its way.
-  return { ...setup, task: tasks.get(id) ?? setup.task };
+  return { ...setup, ...changes.get(id) };
 }
 
 function withSetup(asks: Asks, id: string, change: (setup: Setup) => Partial<Setup>): Asks {

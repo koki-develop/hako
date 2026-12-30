@@ -1,10 +1,9 @@
 import { useRef } from "react";
 
 import type { OfBot } from "../backend";
-import { keepKeyboard } from "../keyboard";
-import { GearMark } from "../marks/marks";
 import { Line, useInSight } from "./Line";
 import { ofBot } from "./past";
+import { ToSetup } from "./ToSetup";
 import { useOutput } from "./useText";
 
 type BotLineProps = {
@@ -33,17 +32,7 @@ export function BotLine({ talk, id, of, onSetup, onOpened }: BotLineProps) {
             </span>
           )}
         </Line>
-        {onSetup && (
-          <button
-            type="button"
-            className="to-setup"
-            aria-label={`「${name}」の設定`}
-            onMouseDown={keepKeyboard}
-            onClick={onSetup}
-          >
-            <GearMark />
-          </button>
-        )}
+        {onSetup && <ToSetup name={name} onPress={onSetup} />}
       </div>
       {output?.type === "changes" && (
         <figure className="code task-lines">

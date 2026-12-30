@@ -225,6 +225,7 @@ fn changes_only_what_the_user_changed_about_a_bot() {
     let id = &hako.bot.id;
     let setup = |task: &str| Setup {
         task: task.into(),
+        schedules: vec![],
         notes: vec![],
     };
     assert_eq!(hako.talks.setup(id).unwrap(), setup(""));
@@ -331,7 +332,7 @@ impl Outside {
     fn told(&self) -> Told {
         loop {
             match self.told.recv_timeout(LIMIT).unwrap() {
-                Told::Row(_) | Told::Answered => {}
+                Told::Row(_) | Told::Answered | Told::Schedules(_) => {}
                 told => return told,
             }
         }

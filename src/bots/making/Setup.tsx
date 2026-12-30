@@ -1,20 +1,25 @@
 import { type Ref, useState } from "react";
 
-import type { Changes, Note, Row } from "../backend";
+import type { Changes, Note, Row, Schedule } from "../backend";
 import type { Box } from "../composer/Composer";
 import { keepKeyboard } from "../keyboard";
 import { CrossMark } from "../marks/marks";
 import { BotForm } from "./BotForm";
 import { Notes } from "./Notes";
+import { Schedules } from "./Schedules";
 
 type SetupProps = {
   ref: Ref<Box>;
   row: Row;
   // What the Bot is to do, as it was kept last.
   task: string;
+  schedules: Schedule[];
   notes: Note[];
   // Answers with whether the changes are kept.
   onSave: (changes: Changes) => Promise<boolean>;
+  onPause: (schedule: string, paused: boolean) => void;
+  onDelete: (schedule: string) => void;
+  onLeave: () => void;
   onClose: () => void;
 };
 
@@ -54,6 +59,12 @@ export function Setup(props: SetupProps) {
         isReady={Object.keys(changes).length > 0}
         onAct={() => void save()}
         onClose={onClose}
+      />
+      <Schedules
+        schedules={props.schedules}
+        onPause={props.onPause}
+        onDelete={props.onDelete}
+        onLeave={props.onLeave}
       />
       <Notes notes={notes} />
     </div>

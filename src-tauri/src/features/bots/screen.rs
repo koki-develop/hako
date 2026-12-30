@@ -23,6 +23,7 @@ use super::commands::Offer;
 use super::conversation::question::Answer;
 use super::conversation::{Item, Output};
 use super::hako_bots;
+use super::listing::Schedules;
 use super::notices::{self, Notices};
 use super::picture::asked_at;
 use super::said::Part;
@@ -65,6 +66,8 @@ pub struct State {
     /// The Bot or worker that the window of the Hako before showed, until the page goes to
     /// one.
     begins_with: Mutex<Option<String>>,
+    /// Whether the page is to go to what that one is first.
+    begins_in_setup: AtomicBool,
 }
 
 /// What there is of the Bots besides [`Talks`], for the next Hako. Every later one has to
@@ -143,6 +146,8 @@ pub struct Begin {
     rows: Vec<Row>,
     /// The Bot or worker to open first.
     open: Option<String>,
+    /// Whether to show what that is, and not the conversation.
+    setup: bool,
     drafts: HashMap<String, Vec<Part>>,
     choosings: HashMap<String, serde_json::Value>,
     /// What goes back into the drafts, above what is there. The page can get one as
@@ -340,10 +345,40 @@ fn show_bot(app: &AppHandle, bot: &str) -> Result<(), String> {
     // Before the look at the page, which reads it once it is there.
     preferences::write(LAST_OPEN, &bot)?;
     *lock(&app.state::<State>().begins_with) = None;
+    (app.state::<State>().begins_in_setup).store(false, Ordering::Relaxed);
     if lock(&app.state::<State>().page).is_none() {
         return Ok(());
     }
     talks.go_to(bot).map_err(|error| error.to_string())
+}
+
+/// Opens the window with what this Bot is.
+pub fn open_setup(app: &AppHandle, bot: &str) -> Result<(), String> {
+    show_bot(app, bot)?;
+    let state = app.state::<State>();
+    let is_there = {
+        // The page asks for the other once it is here.
+        let page = lock(&state.page);
+        let is_there = page.is_some();
+        state.begins_in_setup.store(!is_there, Ordering::Relaxed);
+        is_there
+    };
+    if is_there {
+        talks(app)?.go_to_setup(bot);
+    }
+    open(app);
+    Ok(())
+}
+
+/// The schedules of all Bots by what tells them apart, with their names. None while the AI
+/// features are off, as nothing comes of them then.
+pub fn schedules(app: &AppHandle) -> Vec<(String, String)> {
+    let Some(talks) = ai::is_on(app).then(|| talks(app).ok()).flatten() else {
+        return Vec::new();
+    };
+    let rows = talks.schedule_rows(None).into_iter();
+    rows.map(|(bot, row)| (format!("{bot}/{}", row.id), row.name))
+        .collect()
 }
 
 /// Hako quits.
@@ -439,6 +474,10 @@ fn talks(app: &AppHandle) -> Result<&Talks, String> {
     let (handle, notified, asking) = (app.clone(), app.clone(), app.clone());
     Ok(talks.get_or_init(|| {
         let tell = move |bot: &str, told| {
+            // Also in the launcher, which can be open.
+            if matches!(told, Told::Schedules(_) | Told::Gone) {
+                handle.state::<Schedules>().look(&handle);
+            }
             if let Some(page) = &*lock(&handle.state::<State>().page) {
                 let bot = bot.into();
                 // The page is gone when it fails.
@@ -486,6 +525,7 @@ pub async fn follow_bots(app: AppHandle, news: Channel<News>) -> Result<Begin, S
     Ok(Begin {
         rows,
         open,
+        setup: state.begins_in_setup.swap(false, Ordering::Relaxed),
         returned,
         drafts,
         choosings: lock(&state.choosings).clone(),
@@ -554,6 +594,28 @@ pub async fn setup_of_bot(app: AppHandle, id: String) -> Result<Setup, String> {
 pub async fn set_up_bot(app: AppHandle, id: String, changes: Changes) -> Result<Row, String> {
     let row = talks(&app)?.set_up(&id, changes);
     row.map_err(|error| record(format!("failed to change something about a Bot: {error}")))
+}
+
+/// The user has a schedule of a Bot wait, or go on.
+#[tauri::command]
+pub async fn pause_schedule(
+    app: AppHandle,
+    bot: String,
+    id: String,
+    paused: bool,
+) -> Result<(), String> {
+    let done = talks(&app)?.pause_schedule(&bot, &id, paused);
+    done.map_err(|error| {
+        record(format!(
+            "failed to stop a schedule or go on with it: {error}"
+        ))
+    })
+}
+
+#[tauri::command]
+pub async fn delete_schedule(app: AppHandle, bot: String, id: String) -> Result<(), String> {
+    let done = talks(&app)?.remove_schedule(&bot, &id);
+    done.map_err(|error| record(format!("failed to delete a schedule: {error}")))
 }
 
 /// Deletes a Bot. It is gone for the page at once, and the rest takes some seconds.

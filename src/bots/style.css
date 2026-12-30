@@ -1310,13 +1310,13 @@ code[data-goes-on]::after {
   text-overflow: ellipsis;
 }
 
-.of-bot .head {
+.steps > .head {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.of-bot .line {
+.head > .line {
   min-width: 0;
 }
 
@@ -2608,6 +2608,36 @@ main > .bot-form {
   font-variant-numeric: tabular-nums;
 }
 
+.schedule > :first-child {
+  display: flex;
+  align-items: flex-start;
+}
+
+.schedule[data-menu="true"] > :first-child {
+  background: var(--lit);
+}
+
+.schedule .note {
+  flex: 1;
+  min-width: 0;
+  padding-right: 0;
+}
+
+.schedule .switch {
+  margin: 10px 10px 0;
+  --over: color-mix(in srgb, var(--ink) 10%, var(--switch-off));
+  --down: color-mix(in srgb, var(--ink) 20%, var(--switch-off));
+}
+
+.schedule .switch[aria-checked="true"] {
+  --over: var(--strong-lit);
+  --down: var(--strong-pressed);
+}
+
+.schedule[data-paused="true"] .note > span {
+  color: var(--quiet);
+}
+
 .notes .answer {
   margin: 0 10px 12px 32px;
   line-height: var(--lines-many);
@@ -2931,11 +2961,14 @@ main > .bot-form {
 
 .menu > div[data-danger] {
   position: relative;
-  margin-top: 11px;
   color: var(--danger);
 }
 
-.menu > div[data-danger]::before {
+.menu > div[data-danger]:not(:first-child) {
+  margin-top: 11px;
+}
+
+.menu > div[data-danger]:not(:first-child)::before {
   position: absolute;
   inset: -6px 10px auto;
   height: 1px;

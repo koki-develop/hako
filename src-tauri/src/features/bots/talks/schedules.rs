@@ -10,18 +10,43 @@ use std::io;
 
 use hako_runner::messages::{Ask, ChangedSchedule, Due, NewSchedule, OneSchedule, When};
 use hako_runner::reports::{self, OfSchedule as At};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::super::bot;
 use super::super::conversation::OfSchedule;
 use super::super::schedules::{Clock, Schedule};
-use super::{Conversation, Stage, Talks, new_uuid};
+use super::super::words;
+use super::{Conversation, Stage, Talks, Told, new_uuid};
 
 const NO_NAME: &str = "The name is empty, or nothing in it can be seen.";
 const NO_PROMPT: &str = "The prompt is empty.";
 const NO_SCHEDULE: &str = "There is no schedule with this ID. list_schedules has yours.";
 
 type Done = Result<String, String>;
+
+/// A schedule as the user sees it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ScheduleRow {
+    pub id: String,
+    pub name: String,
+    /// In words.
+    when: String,
+    prompt: String,
+    paused: bool,
+}
+
+impl ScheduleRow {
+    fn of(schedule: &Schedule) -> ScheduleRow {
+        ScheduleRow {
+            id: schedule.id.clone(),
+            name: schedule.name.clone(),
+            when: words::when(&schedule.when),
+            prompt: schedule.prompt.clone(),
+            paused: schedule.paused,
+        }
+    }
+}
 
 impl Talks {
     /// Looks at the clock, for each Bot that is to do something by now. It can take a moment,
@@ -148,9 +173,53 @@ impl Talks {
         if now != before {
             let kept = now.clone();
             self.0.bots.change(bot, |bot| bot.schedules = kept)?;
+            let rows = |of: &[Schedule]| of.iter().map(ScheduleRow::of).collect::<Vec<_>>();
+            let shown = rows(&now);
+            let is_new = shown != rows(&before);
             all.insert(bot.into(), now);
+            if is_new {
+                (self.0.tell)(bot, Told::Schedules(shown));
+            }
         }
         Ok(done)
+    }
+
+    /// Those of all Bots, or of the one with this ID, with the IDs of the Bots.
+    pub fn schedule_rows(&self, bot: Option<&str>) -> Vec<(String, ScheduleRow)> {
+        let all = self.schedules();
+        let mut all: Vec<_> = all.iter().collect();
+        all.retain(|(id, _)| bot.is_none_or(|bot| bot == *id));
+        // In the order the Bots are in the list.
+        all.sort_by_key(|(id, _)| *id);
+        let rows = |(id, schedules): (&String, &Vec<Schedule>)| {
+            let rows = schedules.iter().map(ScheduleRow::of);
+            rows.map(|row| (id.clone(), row)).collect::<Vec<_>>()
+        };
+        all.into_iter().flat_map(rows).collect()
+    }
+
+    /// The user has one of the Bot wait, or go on with the next of its times. One that is not
+    /// there any more is left as it is.
+    pub fn pause_schedule(&self, bot: &str, id: &str, paused: bool) -> io::Result<()> {
+        let now = Clock::now().now;
+        self.change_schedules(bot, |all| {
+            let is_other = |is: &&mut Schedule| is.id == id && is.paused != paused;
+            if let Some(schedule) = all.iter_mut().find(is_other) {
+                schedule.paused = paused;
+                // What came until now is not to be made up for.
+                schedule.due = None;
+                schedule.since = now;
+            }
+        })?;
+        self.is_due(bot);
+        Ok(())
+    }
+
+    /// The user deletes one of the Bot.
+    pub fn remove_schedule(&self, bot: &str, id: &str) -> io::Result<()> {
+        self.change_schedules(bot, |all| all.retain(|schedule| schedule.id != id))?;
+        self.is_due(bot);
+        Ok(())
     }
 
     pub(super) fn list_schedules(&self, bot: &str) -> Done {

@@ -37,6 +37,7 @@ const worker = { id: "a/1", title: "調べる", runs: true, atWork: true, asks: 
 const begin: Begin = {
   rows: [row("a", "Hako", { workers: [worker], expanded: true }), row("b", "ghasec")],
   open: "a",
+  setup: false,
   // So that it can be sent.
   drafts: { a: [{ type: "text", value: "x" }] },
   choosings: {},
@@ -126,7 +127,9 @@ beforeEach(() => {
     if (command === "setup_of_bot") {
       const [when, source] = [null, "https://a.example/b"];
       const note = { file: "a.md", about: "短く", when, source, text: "短く。", at: 0 };
-      return { task: "", notes: [note] };
+      const does = { id: "s", name: "朝", when: "毎日 9:00", prompt: "見て", paused: false };
+      const paused = { ...does, id: "t", name: "夜", paused: true };
+      return { task: "", schedules: [does, paused], notes: [note] };
     }
     return [];
   });
@@ -184,7 +187,8 @@ function before(element: Element): string {
 
 const CHOSEN = [
   '[aria-current="true"]',
-  '[aria-checked="true"]',
+  // A switch that is on can still be pressed.
+  '[aria-checked="true"]:not([role="switch"])',
   '[aria-haspopup][aria-expanded="true"]',
   '[data-checked="true"]',
 ].join();

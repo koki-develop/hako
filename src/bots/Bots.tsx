@@ -92,8 +92,12 @@ export function Bots() {
             ref={box}
             row={setup.row}
             task={setup.task}
+            schedules={setup.schedules}
             notes={setup.notes}
             onSave={(changes) => bots.onSetUp(setup.row.id, changes)}
+            onPause={(id, paused) => void bots.onPause(setup.row.id, id, paused)}
+            onDelete={(id) => void bots.onDeleteSchedule(setup.row.id, id)}
+            onLeave={() => box.current?.focus()}
             onClose={bots.onBack}
           />
         )}
