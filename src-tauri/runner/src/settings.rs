@@ -14,8 +14,8 @@ pub fn with(name: &str, value: Value) -> Value {
         // begin by itself, and no conversation says so.
         // <https://code.claude.com/docs/en/cross-session-messaging>
         "crossSessionInbound": "refuse",
-        // Without the list it finds nobody to message there. `SendMessage` itself is for its
-        // subagents too.
+        // Without the list it does not look for one either. It could still message one that
+        // it knows the name of: `SendMessage` is for its subagents too.
         "permissions": {"deny": ["ListAgents"]},
     });
     all[name] = value;

@@ -315,6 +315,10 @@ fn starts_a_worker_with_what_the_bot_has_and_what_is_for_workers() {
         "{of_worker}"
     );
     assert!(!of_worker.contains("mcp__hako"), "{of_worker}");
+    assert!(
+        of_worker.contains(r#""crossSessionInbound":"refuse""#),
+        "{of_worker}"
+    );
     let of_bot = host.written("arguments");
     // What it does with the Bots besides listing them is for the check of auto mode.
     assert!(
