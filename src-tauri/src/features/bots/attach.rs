@@ -18,8 +18,8 @@ use std::time::Duration;
 use percent_encoding::percent_decode_str;
 
 use super::picture::About;
-use crate::features::clipboard::image::{Images, Mac, is_named_as_one};
-use crate::features::clipboard::message::{self, End, Sender};
+use crate::support::clipboard::image::{Images, Mac, is_named_as_one};
+use crate::support::clipboard::message::{self, End, Sender};
 use crate::support::system::end_this_process_after;
 
 /// What Hako is started with for this. It is told what to look at through standard
@@ -198,7 +198,7 @@ fn for_claude(images: &impl Images, data: Vec<u8>) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::features::bots::picture::testing::png;
-    use crate::features::clipboard::image;
+    use crate::support::clipboard::image;
     use crate::testing::Folder;
 
     /// Knows images that Claude takes, and "heic". Those that end in one of the words

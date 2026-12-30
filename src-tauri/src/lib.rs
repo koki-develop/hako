@@ -117,6 +117,10 @@ pub fn run() {
             usage,
         ))
         .manage(base::ai::State::new(ai_features))
+        // What follows the clipboard is registered here.
+        .manage(base::copying::State::new(
+            features::clipboard::screen::Follower,
+        ))
         .manage(features::apps::uninstall::State::default())
         .manage(features::clipboard::over::State::default())
         .manage(features::clipboard::screen::State::default())

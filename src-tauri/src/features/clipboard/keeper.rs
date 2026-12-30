@@ -10,10 +10,11 @@ use std::thread;
 use super::convert;
 use super::files;
 use super::history::{Clip, Digest, History, Kind};
-use super::message::Content;
 use super::on_the_way::{Counted, OnTheWay};
 use super::read;
 use super::recorder::{Copied, What, record_not_kept};
+use crate::support::clipboard::TEXT;
+use crate::support::clipboard::message::Content;
 use crate::support::store::Failure;
 use crate::support::usage;
 
@@ -108,7 +109,7 @@ fn write(history: &History, copied: Copied) -> Result<i64, Failure> {
         } => {
             // One that was late was read after the ones behind it.
             contents.sort_by_key(|content| content.item);
-            let clip = clip(Kind::Text, texts_of(&contents, read::TEXT).join("\n"));
+            let clip = clip(Kind::Text, texts_of(&contents, TEXT).join("\n"));
             let digest = Digest::of(Kind::Text, &contents);
             history.keep(&clip, &contents, digest, whole)
         }
@@ -143,12 +144,12 @@ mod tests {
     use crate::features::clipboard::files::testing::{FOLDER, PHOTO, REPORT};
     use crate::features::clipboard::files::{BOOKMARK, name};
     use crate::features::clipboard::history::key::testing::Memory;
-    use crate::features::clipboard::image::TIFF;
-    use crate::features::clipboard::image::testing::image;
-    use crate::features::clipboard::message::testing::content;
     use crate::features::clipboard::recorder::Recorder;
     use crate::features::clipboard::recorder::testing::{READS, plays};
     use crate::features::clipboard::watch::Watch;
+    use crate::support::clipboard::image::TIFF;
+    use crate::support::clipboard::image::testing::image;
+    use crate::support::clipboard::message::testing::content;
     use crate::testing::{Folder, PATIENCE, keep_the_record, recorded_with, wait};
 
     /// Nothing is too old for the history.
@@ -369,7 +370,7 @@ mod tests {
     fn a_text_of_several_items_shows_them_all() {
         let folder = Folder::new();
         let history = open(&folder);
-        let second = content(1, read::TEXT, "two");
+        let second = content(1, TEXT, "two");
         write(&history, copied(vec![Content::text("one"), second])).unwrap();
         assert_eq!(texts(&history), ["one\ntwo"]);
     }
@@ -379,7 +380,7 @@ mod tests {
     fn a_text_of_several_items_is_in_their_order_whichever_was_read_first() {
         let folder = Folder::new();
         let history = open(&folder);
-        let second = content(1, read::TEXT, "two");
+        let second = content(1, TEXT, "two");
 
         write(&history, copied(vec![second, Content::text("one")])).unwrap();
 

@@ -3,9 +3,9 @@
 use ring::digest;
 
 use super::Kind;
-use crate::features::clipboard::image::Image;
-use crate::features::clipboard::message::Content;
 use crate::features::clipboard::read;
+use crate::support::clipboard::image::Image;
+use crate::support::clipboard::message::Content;
 
 /// Tells whether two clips are the same: it is, when all that counts for that
 /// is. What counts is for each kind to say, but what is not seen never does.

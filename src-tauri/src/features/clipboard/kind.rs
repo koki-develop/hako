@@ -2,8 +2,9 @@
 //! in several forms at once, such as an image with the place of its file, so
 //! what is there says it only in the order it is asked for here. No Tauri types.
 
-use super::image;
-use super::read::{FILE, FROM_ANOTHER_DEVICE, TEXT};
+use super::read::{FILE, FROM_ANOTHER_DEVICE};
+use crate::support::clipboard::TEXT;
+use crate::support::clipboard::image;
 
 /// The Finder marks the files it copies with this. It is listed for the
 /// clipboard as a whole, and for none of its items. On some Macs, the Finder

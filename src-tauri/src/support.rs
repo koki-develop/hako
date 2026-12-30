@@ -2,6 +2,7 @@ pub mod backup;
 pub mod beep;
 pub mod bundle;
 pub mod calculation;
+pub mod clipboard;
 pub mod dialog;
 pub mod displays;
 pub mod handover;
