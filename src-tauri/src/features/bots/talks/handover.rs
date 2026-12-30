@@ -16,11 +16,12 @@ use std::mem;
 use std::os::fd::OwnedFd;
 use std::sync::MutexGuard;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hako_runner::claude::Says;
 use hako_runner::messages::{Event, NO_CONVERSATION};
 use hako_runner::{HakoBots, Paused};
+use serde::Deserializer;
 use serde_json::Value;
 
 use super::*;
@@ -29,6 +30,34 @@ use crate::base::ai::Pipes;
 /// How long Hako Bots gets to pause. What it was asked for before that has to be written,
 /// which is a lot with an image.
 const PAUSES_WITHIN: Duration = Duration::from_secs(5);
+
+/// How long after the time of its timer Claude Code goes on at the latest, in milliseconds.
+/// It took half a second.
+const WAKES_WITHIN: u64 = 60_000;
+
+/// The longest that a timer of Claude Code runs, in milliseconds: an hour, and up to the next
+/// full minute.
+const LONGEST_TIMER: u64 = 61 * 60_000;
+
+/// The Hakos up to 0.34 only gave whether there ever was a timer, or something to do at a set
+/// time. One that there was could still run.
+pub(super) fn wakes_at<'a, D: Deserializer<'a>>(from: D) -> Result<Option<u64>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Given {
+        Whether(bool),
+        At(Option<u64>),
+    }
+    Ok(match Given::deserialize(from)? {
+        Given::Whether(is) => is.then(|| now() + LONGEST_TIMER),
+        Given::At(at) => at,
+    })
+}
+
+fn now() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| since.as_millis() as u64)
+}
 
 /// What a Bot said before, for the next Hako to know what is new in the conversation that
 /// it reads itself.
@@ -265,7 +294,8 @@ impl Talks {
 
     /// Has the Hako Bots of an older Hako end, for the next one to be of this Hako. That is
     /// before the user says something, as nothing runs then that would be cut off, nor is
-    /// anything on its way that would be lost.
+    /// anything on its way that would be lost. A Bot that does something at set times runs
+    /// again at once: Claude Code has those of a conversation that it goes on with.
     pub(super) fn renew(&self) {
         let mut all = self.lock();
         let is_ready = all.is_old && all.deleting.is_empty() && !all.is_ending;
@@ -273,7 +303,7 @@ impl Talks {
         if !is_ready
             || is_unread
             || !all.to_start.is_empty()
-            || !all.talks.values().all(Talk::is_at_rest)
+            || !all.talks.values().all(|talk| talk.is_at_rest(now()))
         {
             return;
         }
@@ -281,6 +311,11 @@ impl Talks {
         all.hako_bots = None;
         all.is_old = false;
         log::info!("the Hako Bots of the Hako before ends");
+        let schedule = all.talks.iter().filter(|(_, talk)| {
+            let conversation = talk.conversation.as_ref();
+            talk.stage == Stage::On && conversation.is_some_and(Conversation::schedules)
+        });
+        let schedule: Vec<_> = schedule.map(|(id, _)| id.clone()).collect();
         for id in in_order(&all) {
             self.change(&mut all, &id, |talk, _| {
                 talk.forget();
@@ -289,6 +324,10 @@ impl Talks {
                     _ => Vec::new(),
                 }
             });
+        }
+        drop(all);
+        for id in schedule {
+            self.start(&id);
         }
     }
 
@@ -305,16 +344,18 @@ impl Talks {
 }
 
 impl Talk {
-    /// Whether nothing is lost when its Claude Code ends now.
-    fn is_at_rest(&self) -> bool {
+    /// Whether nothing is lost when its Claude Code ends `now`, but for what it does at set
+    /// times.
+    fn is_at_rest(&self, now: u64) -> bool {
+        // It is at work from then on.
+        let is_to_wake = self.wakes_at.is_some_and(|at| now < at + WAKES_WITHIN);
         !(self.runs_something()
             || self.is_at_work()
             || self.stage == Stage::Preparing
             || self.waiting.is_any()
             || !self.unheard.is_empty()
-            || self.later
-            || self.stage == Stage::On
-                && (self.conversation.as_ref()).is_some_and(Conversation::schedules))
+            || is_to_wake
+            || self.left_schedules)
     }
 }
 
@@ -374,6 +415,7 @@ mod tests {
         let samples = [
             include_str!("handover/1.json"),
             include_str!("handover/2.json"),
+            include_str!("handover/3.json"),
         ];
         for sample in samples {
             let got: Got = serde_json::from_str(sample).unwrap();
@@ -397,5 +439,22 @@ mod tests {
         let now = serde_json::to_value(given).unwrap();
         let last: Value = serde_json::from_str(last).unwrap();
         assert_eq!(now, last);
+    }
+
+    /// The Hakos before did not say when, nor that it was over.
+    #[test]
+    fn waits_as_long_as_a_timer_can_run_when_no_time_was_given() {
+        let mut given: Value = serde_json::from_str(include_str!("handover/2.json")).unwrap();
+        let talks = given["talks"].as_object_mut().unwrap();
+        for talk in talks.values_mut() {
+            talk["later"] = true.into();
+        }
+        let before = now();
+        let got: Got = serde_json::from_value(given).unwrap();
+        for talk in got.talks.values() {
+            let hour = 60 * 60_000;
+            let at = talk.wakes_at.unwrap() - before;
+            assert!((hour..hour + 2 * 60_000).contains(&at), "{at}");
+        }
     }
 }

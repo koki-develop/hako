@@ -257,8 +257,13 @@ struct Talk {
     held_up: Option<Holdup>,
     /// Whether commands that it left running still do.
     background: bool,
-    /// Whether it goes on by itself later, as far as its Claude Code lasts.
-    later: bool,
+    /// When it goes on by itself, if its Claude Code still runs then.
+    #[serde(alias = "later", deserialize_with = "handover::wakes_at")]
+    wakes_at: Option<u64>,
+    /// Whether it did something at set times before a `/clear`. Its Claude Code still does,
+    /// and the next one would not.
+    #[serde(default)]
+    left_schedules: bool,
     /// The workers of a Bot that said something, or broke off, which it did not hear of yet.
     unheard: Vec<u64>,
     /// What Hako Bots said to it and Claude Code may not have kept yet. What it never gets

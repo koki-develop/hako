@@ -45,7 +45,8 @@ impl Talk {
             busy: false,
             held_up: None,
             background: false,
-            later: false,
+            wakes_at: None,
+            left_schedules: false,
             asks: Vec::new(),
             is_taken: false,
             unanswered: Vec::new(),
@@ -269,7 +270,8 @@ impl Talk {
         self.busy = false;
         self.held_up = None;
         self.background = false;
-        self.later = false;
+        self.wakes_at = None;
+        self.left_schedules = false;
         self.goes_by = None;
         let held = self.hooks.end();
         let held = held.map_or(Vec::new(), |held| self.hold(held));

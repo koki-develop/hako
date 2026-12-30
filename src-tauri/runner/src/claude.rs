@@ -201,6 +201,9 @@ pub enum Says {
     Hook(Notice),
     /// Whether commands that it left running still do.
     Background(bool),
+    /// When it goes on by itself, in milliseconds since 1970, or None when it does not any
+    /// more. It has one such timer at most, which is gone when it ends.
+    Wakes(Option<u64>),
     /// It waits for an answer to the question with this ID, in words for the
     /// model, or no longer does.
     Asks(String, String),
@@ -227,13 +230,7 @@ pub struct Wrote {
     pub unknown: bool,
     /// Whether it uses a tool, and so is not the end of what it has to say.
     pub uses: bool,
-    /// Whether that tool has it go on by itself later ([`LATER`]). It does so only as long
-    /// as this Claude Code runs.
-    pub later: bool,
 }
-
-/// The tools that have Claude Code go on by itself later.
-pub const LATER: [&str; 2] = ["ScheduleWakeup", "CronCreate"];
 
 /// What it runs with, and what the settings say of that.
 #[derive(Debug, PartialEq)]
@@ -423,6 +420,25 @@ struct Replayed {
     is_replay: bool,
 }
 
+/// What came of `ScheduleWakeup`. No other tool says anything like it.
+#[derive(Deserialize)]
+struct Timer {
+    tool_use_result: Scheduled,
+}
+
+#[derive(Deserialize)]
+struct Scheduled {
+    /// It is 0 when the timer was stopped.
+    #[serde(rename = "scheduledFor")]
+    scheduled_for: u64,
+}
+
+impl Timer {
+    fn wakes(&self) -> Option<u64> {
+        Some(self.tool_use_result.scheduled_for).filter(|at| *at > 0)
+    }
+}
+
 #[derive(Deserialize)]
 struct Lifecycle {
     command_uuid: String,
@@ -522,9 +538,6 @@ struct Part {
     /// One that Hako does not know can have anything here.
     #[serde(default)]
     text: Value,
-    /// Of a tool.
-    #[serde(default)]
-    name: Value,
 }
 
 /// Whether Hako knows this part of an answer: all there are in the types of the API
@@ -580,7 +593,6 @@ fn wrote(line: &str) -> Wrote {
         text: texts.join("\n\n"),
         unknown: message.content.iter().any(Part::is_unknown),
         uses: uses().next().is_some(),
-        later: uses().any(|part| LATER.iter().any(|tool| part.name == *tool)),
         answer: message.id,
     }
 }
@@ -686,9 +698,10 @@ impl Says {
             ("system", Some("informational")) => {
                 read::<Held>(&mend(line)).map(|held| Says::Hook(held.notice()))
             }
-            ("user", _) => read::<Replayed>(line)
-                .filter(|said| said.is_replay)
-                .map(|said| Says::Began(said.uuid)),
+            ("user", _) => match read::<Replayed>(line) {
+                Some(said) if said.is_replay => Some(Says::Began(said.uuid)),
+                _ => read::<Timer>(line).map(|timer| Says::Wakes(timer.wakes())),
+            },
             // What a person said comes back too, a moment later. Anything else
             // may not.
             ("command_lifecycle", _) => {

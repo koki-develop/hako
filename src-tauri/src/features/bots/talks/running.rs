@@ -634,10 +634,8 @@ impl Talks {
                     Some(Says::Background(runs)) => talk.background = runs,
                     // It goes on, also for something else than what it broke off at.
                     Some(Says::Writes(_)) => talk.failure = None,
-                    Some(Says::Wrote(_, wrote)) => {
-                        talk.failure = None;
-                        talk.later |= wrote.later;
-                    }
+                    Some(Says::Wrote(..)) => talk.failure = None,
+                    Some(Says::Wakes(at)) => talk.wakes_at = at,
                     Some(Says::Began(said)) => {
                         talk.stopped = false;
                         talk.is_signed_in = false;
@@ -693,7 +691,9 @@ impl Talks {
                 let back = talk.waiting.ended_one(&line);
                 changes.extend(talk.get_back(back));
                 if let Some(conversation) = &mut talk.conversation {
+                    let schedules = conversation.schedules();
                     changes.extend(conversation.take(&line));
+                    talk.left_schedules |= schedules && !conversation.schedules();
                 }
                 if changes.iter().any(Change::is_shorter) {
                     talk.seen.clear();
