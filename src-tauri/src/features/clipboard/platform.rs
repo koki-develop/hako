@@ -13,10 +13,9 @@ mod imp {
     use objc2::rc::Retained;
     use objc2::rc::autoreleasepool;
     use objc2::runtime::{NSObjectProtocol, ProtocolObject};
-    use objc2::sel;
     use objc2_app_kit::{
-        NSPasteboard, NSPasteboardAccessBehavior, NSRunningApplication, NSWorkspace,
-        NSWorkspaceApplicationKey, NSWorkspaceDidActivateApplicationNotification,
+        NSPasteboard, NSRunningApplication, NSWorkspace, NSWorkspaceApplicationKey,
+        NSWorkspaceDidActivateApplicationNotification,
     };
     use objc2_foundation::{
         NSActivityOptions, NSFileManager, NSNotification, NSOperationQueue, NSProcessInfo,
@@ -27,7 +26,6 @@ mod imp {
     use crate::features::clipboard::lock;
     use crate::features::clipboard::pictures::Icon;
     use crate::features::clipboard::read::Board;
-    use crate::features::clipboard::watch::Access;
     use crate::support::icon::png_of;
 
     /// The clipboard every app copies to. Reading what is in it belongs in the
@@ -88,33 +86,6 @@ mod imp {
     /// that the clipboard may be used on another.
     pub fn count() -> i64 {
         NSPasteboard::generalPasteboard().changeCount() as i64
-    }
-
-    /// What macOS says of Hako reading the clipboard, which asks nobody. Called
-    /// on the main thread.
-    pub fn access() -> Access {
-        let clipboard = NSPasteboard::generalPasteboard();
-        // It came with macOS 15.4.
-        if !clipboard.respondsToSelector(sel!(accessBehavior)) {
-            return Access::NoSetting;
-        }
-        match clipboard.accessBehavior() {
-            NSPasteboardAccessBehavior::AlwaysAllow => Access::AlwaysAllowed,
-            NSPasteboardAccessBehavior::AlwaysDeny => Access::Denied,
-            NSPasteboardAccessBehavior::Default => Access::NotAskedYet,
-            _ => Access::Asks,
-        }
-    }
-
-    /// Reads one form of what is on the clipboard, whatever it is, and lets it go.
-    /// macOS asks for nothing when an app reads a form that is not there, such as
-    /// the text of an image.
-    pub fn read_any() {
-        autoreleasepool(|_| {
-            let clipboard = NSPasteboard::generalPasteboard();
-            let form = clipboard.types().and_then(|forms| forms.firstObject());
-            drop(form.and_then(|form| clipboard.dataForType(&form)));
-        });
     }
 
     /// The identifier of the app in front. Called on the main thread.
@@ -297,7 +268,6 @@ mod imp {
 
     use crate::features::clipboard::pictures::Icon;
     use crate::features::clipboard::read::Board;
-    use crate::features::clipboard::watch::Access;
 
     pub struct General;
 
@@ -326,12 +296,6 @@ mod imp {
     pub fn count() -> i64 {
         0
     }
-
-    pub fn access() -> Access {
-        Access::NoSetting
-    }
-
-    pub fn read_any() {}
 
     pub fn in_front() -> Option<String> {
         None

@@ -5,29 +5,6 @@
 //! front, and it may be behind another by then: Hako looks when an app comes to
 //! the front as well, and takes the one that was there before.
 
-/// What macOS lets Hako do with what other apps copied.
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Access {
-    AlwaysAllowed,
-    /// The first time Hako reads, macOS asks the user, and only from then on
-    /// System Settings lists it.
-    NotAskedYet,
-    /// Reading asks the user each time.
-    Asks,
-    Denied,
-    /// macOS before 15.4 lets every app read, and has nothing to ask it.
-    NoSetting,
-}
-
-impl Access {
-    /// The process that reads would not make macOS ask, even where Hako itself
-    /// would, so what macOS says of Hako decides.
-    pub fn lets_read(self) -> bool {
-        matches!(self, Access::AlwaysAllowed | Access::NoSetting)
-    }
-}
-
 /// A copy to read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
@@ -140,19 +117,6 @@ mod tests {
         watch.put(3);
         // Another app copied right after, before Hako looked.
         assert_eq!(watch.look(4, ALLOWED), found(4, "Safari"));
-    }
-
-    #[test]
-    fn hako_reads_only_what_macos_always_allows_it() {
-        for (access, read) in [
-            (Access::AlwaysAllowed, true),
-            (Access::NoSetting, true),
-            (Access::NotAskedYet, false),
-            (Access::Asks, false),
-            (Access::Denied, false),
-        ] {
-            assert_eq!(access.lets_read(), read, "{access:?}");
-        }
     }
 
     #[test]
