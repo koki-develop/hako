@@ -1,13 +1,13 @@
-//! The hotkeys the user gave to apps: how they are kept, and which rows the
-//! settings list for them. An app is told by its place alone, as two can share
-//! an identifier, such as Xcode and its beta. No Tauri types.
+//! Which apps have a hotkey, how that is kept, and which rows the settings list for them.
+//! An app is told by its place alone, as two can share an identifier, such as Xcode and its
+//! beta. No Tauri types.
 
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::key::Hotkey;
+use crate::base::hotkey::key::Hotkey;
 use crate::base::items::{self, Item};
 use crate::features::apps::KIND;
 use crate::support::search::{self, Searchable};

@@ -13,8 +13,8 @@ use super::{screen, take};
 use crate::base::{launcher, windows};
 use crate::support::panel::{Left, Panel};
 use crate::support::placement;
-use showing::Showing;
-pub use showing::{Pressed, Was, Way, way};
+pub use showing::{Pressed, Way, way};
+use showing::{Showing, Was};
 
 /// The label `tauri.conf.json` gives the window.
 pub const WINDOW_LABEL: &str = "over";
@@ -45,6 +45,27 @@ pub struct State {
     showing: Mutex<Showing>,
 }
 
+/// What the launcher asks of it.
+pub struct Over;
+
+impl launcher::Over for Over {
+    fn make_later(&self, app: &AppHandle) {
+        a_turn_later(app, make);
+    }
+
+    fn covers(&self, app: &AppHandle) -> bool {
+        covers(app).is_some()
+    }
+
+    fn close(&self, app: &AppHandle) -> bool {
+        close(app) == Was::Open
+    }
+
+    fn close_with_the_launcher(&self, app: &AppHandle) {
+        end(app);
+    }
+}
+
 /// Makes the window of the history, out of sight, and its panel. Once, after the
 /// launcher's page has drawn, so that this page does not load beside it. The window is
 /// made without focus, as Tauri would bring Hako to the front otherwise, so the page is
@@ -59,11 +80,6 @@ fn make(app: &AppHandle) {
     }
     let handle = app.clone();
     PANEL.make(app, move |how| left(&handle, how));
-}
-
-/// Makes it once the launcher, which may show in this turn, is on the screen.
-pub fn make_later(app: &AppHandle) {
-    a_turn_later(app, make);
 }
 
 /// Off the main thread and back, which is after what the main thread does now.
@@ -168,11 +184,6 @@ pub fn close(app: &AppHandle) -> Was {
         launcher::uncover(app);
     }
     was
-}
-
-/// Closes the history for a launcher that hides.
-pub fn close_with_the_launcher(app: &AppHandle) {
-    end(app);
 }
 
 /// The page asks to close the history, which it does on Escape.

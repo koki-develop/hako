@@ -17,8 +17,8 @@ mod platform;
 )]
 mod stood;
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use tauri::utils::config::WindowConfig;
@@ -27,9 +27,7 @@ use tauri::{
     Window, WindowEvent,
 };
 
-use crate::base::permissions::steps;
-use crate::base::{launcher, toast};
-use crate::features::{clipboard, switcher};
+use crate::base::launcher;
 use crate::support::{displays, placement};
 use opening::{Ask, Opening, Openings};
 pub use platform::{keep_running, let_go, once_drawn};
@@ -247,11 +245,14 @@ pub fn config<'a>(app: &'a AppHandle, label: &str) -> &'a WindowConfig {
 
 fn with_opening<T>(app: &AppHandle, label: &str, with: impl FnOnce(&mut Opening) -> T) -> T {
     let state = app.state::<State>();
-    let mut openings = state
+    with(openings(&state).of(label))
+}
+
+fn openings(state: &State) -> MutexGuard<'_, Openings> {
+    state
         .openings
         .lock()
-        .expect("where the windows are never gets poisoned");
-    with(openings.of(label))
+        .expect("where the windows are never gets poisoned")
 }
 
 /// Puts Hako in the Dock and makes a window, out of sight and with Hako not in
@@ -280,9 +281,13 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 }
 
 /// Whether an ordinary window is open: on the screen, behind other
-/// apps or hidden with Hako.
+/// apps or hidden with Hako. The launcher and the other panels are not, nor are the steps to a
+/// permission: they are not opened here.
 pub fn is_any_open(app: &AppHandle) -> bool {
-    any_ordinary(app.webview_windows().keys())
+    let windows = app.webview_windows();
+    let state = app.state::<State>();
+    let openings = openings(&state);
+    windows.keys().any(|label| openings.has_made(label))
 }
 
 /// Has Hako in the Dock while a window is open. When the last one closes,
@@ -314,44 +319,4 @@ fn set_in_the_dock(app: &AppHandle, in_the_dock: bool) {
         }
     }
     log::info!("Hako is in the Dock: {in_the_dock}");
-}
-
-fn any_ordinary<'a>(labels: impl IntoIterator<Item = &'a String>) -> bool {
-    labels.into_iter().any(|label| is_ordinary(label))
-}
-
-/// Neither the launcher, the clipboard history over it, the list to switch between windows,
-/// the notice that something was copied nor the steps beside System Settings are.
-fn is_ordinary(label: &str) -> bool {
-    ![
-        launcher::WINDOW_LABEL,
-        clipboard::over::WINDOW_LABEL,
-        switcher::WINDOW_LABEL,
-        steps::WINDOW_LABEL,
-        toast::WINDOW_LABEL,
-    ]
-    .contains(&label)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn open(labels: &[&str]) -> bool {
-        any_ordinary(&labels.iter().map(ToString::to_string).collect::<Vec<_>>())
-    }
-
-    #[test]
-    fn the_launcher_alone_is_no_open_window() {
-        assert!(!open(&["launcher"]));
-        assert!(!open(&["launcher", "over", "switcher", "steps", "toast"]));
-    }
-
-    #[test]
-    fn a_window_is_open_until_the_last_one_closes() {
-        assert!(open(&["launcher", "settings", "welcome"]));
-        assert!(open(&["launcher", "welcome"]));
-        assert!(open(&["launcher", "permissions", "steps"]));
-        assert!(!open(&["launcher"]));
-    }
 }

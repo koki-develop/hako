@@ -19,6 +19,9 @@ fail() {
 if [[ "$names" =~ (^|[[:space:]/])Update(/|[[:space:]]|$) ]]; then
   fail "the checks of Update need an old Hako, which only CI builds: mark the pull request ready to run them"
 fi
+if [[ "$names" =~ (^|[[:space:]/])Load(/|[[:space:]]|$) ]]; then
+  fail "Load measures and checks nothing: start load.yml instead"
+fi
 [[ "$times" =~ ^[1-9][0-9]?$ ]] || fail "times is to be a whole number from 1 to 99, not \"$times\""
 [[ "$macos" == 26 || "$macos" == 27 ]] || fail "macos is to be 26 or 27, not \"$macos\""
 echo "ok: to run in $times rounds on macOS $macos: $names"

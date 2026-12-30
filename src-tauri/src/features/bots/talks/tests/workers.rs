@@ -401,10 +401,11 @@ fn a_worker_goes_on_while_its_bot_does_not_run() {
 fn a_bot_is_at_work_when_it_a_worker_or_a_command_that_it_left_running_is() {
     let (hako, hear) = running();
     let other = hako.talks.make("レビュー", 4, "").unwrap().unwrap();
-    let at_work = || {
-        let rows = hako.talks.at_work().into_iter();
-        rows.map(|row| (row.name, row.mark)).collect::<Vec<_>>()
+    let named = |rows: Vec<Row>| -> Vec<_> {
+        let rows = rows.into_iter();
+        rows.map(|row| (row.name, row.mark)).collect()
     };
+    let at_work = || named(hako.talks.at_work());
     let the_bot = [("Hako".to_string(), 0)];
     assert_eq!(at_work(), []);
     assert!(!hako.talks.is_any_at_work());
@@ -435,10 +436,7 @@ fn a_bot_is_at_work_when_it_a_worker_or_a_command_that_it_left_running_is() {
     // In the order of the list.
     hako.talks.open(&other.id).unwrap();
     hako.talks.say(&other.id, &["b".into()], false).unwrap();
-    assert_eq!(
-        at_work(),
-        [&the_bot[..], &[("レビュー".into(), 4)]].concat()
-    );
+    assert_eq!(at_work(), named(hako.talks.rows().unwrap()));
     assert!(hako.talks.is_any_at_work());
 }
 

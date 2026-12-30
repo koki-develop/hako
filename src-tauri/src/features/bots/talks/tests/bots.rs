@@ -63,9 +63,11 @@ impl Outside {
         serde_json::from_str(&done.unwrap()).unwrap()
     }
 
-    /// All but the first.
+    /// All but the Bot itself.
     fn others(&self) -> Vec<Bot> {
-        self.bots.all().unwrap().unwrap().split_off(1)
+        let mut bots = self.bots.all().unwrap().unwrap();
+        bots.retain(|bot| bot.id != self.bot.id);
+        bots
     }
 
     fn write_task(&self, id: &str, task: &str) {
@@ -92,11 +94,12 @@ fn makes_bots_for_a_bot() {
     // It is in the list at once, with nothing that the user has to see.
     let row = hako.row();
     assert!(row.id == made.id && !row.unread);
-    assert_eq!(hako.talks.rows().unwrap()[1], row);
+    assert_eq!(hako.listed(&made.id), row);
 
     // The names can be the same.
     let (done, did) = hako.wants(&hear, create("レビュー", None));
-    let next = hako.others().remove(1);
+    let mut others = hako.others().into_iter();
+    let next = others.find(|bot| bot.id != made.id).unwrap();
     let of = format!(
         "Made. Its ID is {}. There is another one with this name: {}.",
         next.id, made.id
@@ -105,12 +108,14 @@ fn makes_bots_for_a_bot() {
     assert_eq!(did.unwrap().hunks, []);
 
     let own = &hako.bot.id;
-    let expected = json!([
-        {"id": own, "name": "Hako", "instructions": "", "you": true},
-        {"id": made.id, "name": "レビュー", "instructions": "短く。\nやさしく。"},
-        {"id": next.id, "name": "レビュー", "instructions": ""},
-    ]);
-    assert_eq!(hako.list(&hear), expected);
+    let mut expected = [
+        json!({"id": own, "name": "Hako", "instructions": "", "you": true}),
+        json!({"id": made.id, "name": "レビュー", "instructions": "短く。\nやさしく。"}),
+        json!({"id": next.id, "name": "レビュー", "instructions": ""}),
+    ];
+    // By their IDs, as in the list: two made within a millisecond can be in either order.
+    expected.sort_by_key(|bot| bot["id"].to_string());
+    assert_eq!(hako.list(&hear), json!(expected));
 }
 
 #[test]

@@ -1,0 +1,140 @@
+# Measures every night what Hako takes of a Mac, and fails when main takes more than
+# the version in checks/load-base.txt. That is one version for long, not the last one:
+# a little more in each release would never show against that. How the two are compared
+# is in compare-load.sh, and what to do when it fails in checks/AGENTS.md.
+#
+# It holds up no pull request and no release. It is on one Mac for less than 40 minutes, at
+# an hour when nothing else asks for the Macs, and builds the app first when no run made it.
+#
+# To compare two releases, as to find the one that takes more:
+#
+#   gh api repos/koki-develop/hako/actions/workflows/load.yml/dispatches \
+#     -f ref=main -f 'inputs[old]=0.34.0' -f 'inputs[new]=0.34.1' -F return_run_details=true
+name: Load
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  schedule:
+    - cron: "37 17 * * *" # 2:37 in Japan
+  workflow_dispatch:
+    inputs:
+      old:
+        description: The release to compare with, as in 0.34.0, or the one in checks/load-base.txt
+        type: string
+        default: ""
+      new:
+        description: The release to measure, or what is checked out
+        type: string
+        default: ""
+
+concurrency:
+  # Each comparison someone asked for is one of its own.
+  group: load-${{ github.ref }}-${{ github.event_name }}-${{ inputs.old }}-${{ inputs.new }}
+  cancel-in-progress: true
+
+jobs:
+  # An app that CI already made from the same files saves building it again.
+  find:
+    permissions:
+      contents: read
+      actions: read # for the artifacts of other runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      old: ${{ steps.versions.outputs.old }}
+      name: ${{ steps.app.outputs.name }}
+      run: ${{ steps.app.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: versions
+        run: |
+          old="${OLD:-$(<checks/load-base.txt)}"
+          for version in "$old" ${NEW:+"$NEW"}; do
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "FAILED: \"$version\" is not a version as in 0.34.0" >&2
+              exit 1
+            fi
+          done
+          echo "old=$old" | tee -a "$GITHUB_OUTPUT"
+        env:
+          OLD: ${{ inputs.old }}
+          NEW: ${{ inputs.new }}
+      - id: app
+        if: inputs.new == ''
+        run: .github/scripts/find-app.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  app:
+    needs: find
+    if: inputs.new == '' && needs.find.outputs.run == ''
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_app.yml
+    # Not the key to notarize with: that is for release.yml alone.
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+
+  measure:
+    needs: [find, app]
+    # With an app to use, the job before is skipped, and this one is not.
+    if: ${{ !failure() && !cancelled() }}
+    permissions:
+      contents: read
+      actions: read # for the app of another run
+    runs-on: macos-latest
+    timeout-minutes: 50
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        if: inputs.new == ''
+        with:
+          name: ${{ needs.find.outputs.name }}
+          path: new
+          run-id: ${{ needs.find.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+      - run: |
+          download() {
+            gh release download "v$1" --pattern "Hako_$1_*.dmg" --dir "$2"
+          }
+          download "$OLD" old
+          if [[ -n "$NEW" ]]; then download "$NEW" new; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD: ${{ needs.find.outputs.old }}
+          NEW: ${{ inputs.new }}
+      # An old release finds a newer one there, and looks every 10 seconds whether it
+      # can update to it, which the new one does not. Without an answer both do the same.
+      - run: echo "127.0.0.1 github.com" | sudo tee -a /etc/hosts
+      - run: .github/scripts/measure-load.sh old/*.dmg new/*.dmg measured.jsonl
+        timeout-minutes: 45
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: load
+          path: measured.jsonl
+          if-no-files-found: ignore
+          # A job run again replaces what its earlier run uploaded.
+          overwrite: true
+          retention-days: 90
+      # What the screen and Hako looked like in each run that failed.
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: check-evidence-load
+          path: ${{ runner.temp }}/check-evidence
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7

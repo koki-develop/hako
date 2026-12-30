@@ -2,11 +2,12 @@
 //! of them rebuilt in the look macOS draws their icons in, opening one and
 //! quitting or uninstalling one. The list is in `catalog`, looking for the apps
 //! on disk is in `scan`, which of the running apps is one of the list is in
-//! `running`, uninstalling one is in `uninstall`, and what only macOS can do is in
-//! `platform`.
+//! `running`, the hotkeys of apps are in `hotkeys`, uninstalling one is in `uninstall`, and
+//! what only macOS can do is in `platform`.
 
 mod catalog;
 mod copies;
+pub mod hotkeys;
 mod platform;
 mod running;
 mod scan;

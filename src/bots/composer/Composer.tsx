@@ -15,7 +15,6 @@ import { isComposing } from "../../shared/keys/keys";
 import { fold, isThere } from "../../shared/motion/motion";
 import { useComing } from "../../shared/motion/useComing";
 import { PushButton } from "../../shared/ui/buttons";
-import { named } from "../asking/asks";
 import {
   type Choice,
   chooseFiles,
@@ -27,6 +26,7 @@ import {
 } from "../backend";
 import { keepKeyboard } from "../keyboard";
 import { AddMark, SendMark, StopMark } from "../marks/marks";
+import { named } from "../who";
 import { Attachments } from "./Attachments";
 import { ChoiceMenu } from "./ChoiceMenu";
 import { edit, type Editor, type Point } from "./editor";

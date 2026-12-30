@@ -1,8 +1,9 @@
 // What a Bot did between two things that were said, which is one line until it is opened.
 // Nothing here draws or asks anything.
 
-import { decided, named as withSpace } from "../asking/asks";
+import { decided } from "../asking/asks";
 import type { End, Hunk, Item, OfBot, OfSchedule, Output, Passed, Tool, What } from "../backend";
+import { named as withSpace } from "../who";
 import { type Code, fileName, firstLine, siteOf, time } from "./work";
 
 // One that has ended.

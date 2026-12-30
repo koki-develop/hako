@@ -83,6 +83,7 @@ pub fn run() {
     let listed = (apps.clone(), system_settings.clone(), extensions.clone());
     let drawn = Arc::clone(&icons);
     let offers = app::updates::Offers::new();
+    let app_hotkeys = features::apps::hotkeys::Hotkeys::default();
     #[cfg(feature = "bots")]
     let schedules = features::bots::listing::Schedules::default();
     // What was used is remembered in memory from the start, and kept once the
@@ -117,16 +118,41 @@ pub fn run() {
             usage,
         ))
         .manage(base::ai::State::new(ai_features))
+        // What follows the clipboard is registered here.
+        .manage(base::copying::State::new(
+            features::clipboard::screen::Follower,
+        ))
         .manage(features::apps::uninstall::State::default())
         .manage(features::clipboard::over::State::default())
         .manage(features::clipboard::screen::State::default())
         .manage(features::clipboard::take::State::default())
         .manage(features::extensions::State::default())
-        .manage(base::hotkey::State::new())
-        .manage(base::launcher::State::new())
+        // What the hotkeys do is registered here.
+        .manage(base::hotkey::State::new(
+            app::hotkeys::all_there(),
+            app_hotkeys.clone(),
+            base::hotkey::AlsoForTheLauncher {
+                pressed: app::welcome::hotkey_pressed,
+                chosen: app::welcome::hotkey_chosen,
+            },
+        ))
+        .manage(app_hotkeys)
+        // Every feature with a screen in the launcher, or something over it, is registered here.
+        .manage(base::launcher::State::new(
+            features::clipboard::over::Over,
+            vec![
+                Box::new(features::clipboard::screen::InTheLauncher),
+                Box::new(features::extensions::InTheLauncher),
+                Box::new(features::apps::uninstall::InTheLauncher),
+            ],
+        ))
         .manage(offers)
         .manage(base::permissions::AfterClosing::default())
         .manage(base::permissions::Needed::default())
+        // Every feature that goes by the permissions is registered here.
+        .manage(base::permissions::Told(vec![
+            features::switcher::permissions_read,
+        ]))
         .manage(base::permissions::steps::State::default())
         .manage(app::quit::State::default())
         .manage(app::welcome::State::default())
@@ -247,7 +273,7 @@ pub fn run() {
             base::hotkey::remove_hotkey,
             base::hotkey::remove_hotkey_of,
             base::hotkey::hotkey_of_item,
-            base::hotkey::search_app_hotkeys,
+            features::apps::hotkeys::search_app_hotkeys,
             app::welcome::welcome_shows,
             app::welcome::welcome_finished,
             base::permissions::read_permissions,

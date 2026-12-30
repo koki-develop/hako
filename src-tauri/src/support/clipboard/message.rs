@@ -1,7 +1,6 @@
-//! What the process that reads the clipboard (`read.rs`) tells Hako, and what
-//! Hako and the one that looks for files (`files.rs`) tell each other, through a
-//! pipe: each message is a line of JSON, and what was copied follows its line as
-//! it is. The process can be stopped at any byte, so a message that did not
+//! What Hako and a process of its own that reads the clipboard, converts an image or
+//! looks at a file tell each other through a pipe: each message is a line of JSON, and
+//! what was copied follows its line as it is. The process can be stopped at any byte, so a message that did not
 //! come whole counts as not sent.
 
 use std::fmt;
@@ -9,8 +8,8 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 
 use serde::{Deserialize, Serialize};
 
+use super::TEXT;
 use super::image::{About, Image};
-use super::read::TEXT;
 
 /// One form of what was copied, such as its text or its HTML. An app can copy
 /// several items at once, each with forms of its own.
@@ -202,7 +201,7 @@ pub mod testing {
 mod tests {
     use super::testing::content;
     use super::*;
-    use crate::features::clipboard::image::testing::image;
+    use crate::support::clipboard::image::testing::image;
 
     fn sent() -> Vec<u8> {
         let mut sender = Sender::new(Vec::new());

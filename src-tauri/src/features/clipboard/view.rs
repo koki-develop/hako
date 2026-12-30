@@ -181,10 +181,10 @@ mod tests {
     use super::super::convert::Converted;
     use super::super::history::key::testing::Memory;
     use super::super::history::{Clip, Digest};
-    use super::super::image::testing::image;
-    use super::super::message::Content;
     use super::super::shown::{Answer, RowOf};
     use super::*;
+    use crate::support::clipboard::image::testing::image;
+    use crate::support::clipboard::message::Content;
     use crate::support::icon::Appearance;
     use crate::testing::Folder;
 

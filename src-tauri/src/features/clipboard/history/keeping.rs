@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use super::digest::is_seen;
 use super::{Clip, Digest, History, begin, contents_of};
-use crate::features::clipboard::message::Content;
+use crate::support::clipboard::message::Content;
 use crate::support::store::Failure;
 
 impl History {
@@ -195,8 +195,8 @@ mod tests {
     };
     use super::super::{FILE_NAME, Kind};
     use super::*;
-    use crate::features::clipboard::message::testing::content;
     use crate::features::clipboard::read;
+    use crate::support::clipboard::message::testing::content;
     use crate::testing::Folder;
 
     #[test]

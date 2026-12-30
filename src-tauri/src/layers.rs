@@ -13,27 +13,6 @@ const AT_THE_ROOT: [&str; 4] = ["layers.rs", "lib.rs", "main.rs", "testing.rs"];
 /// What of `lib.rs` everything may use.
 const OF_THE_ROOT: [&str; 2] = ["commit", "testing"];
 
-/// What broke the rules before they were there. It only gets shorter: one that is
-/// gone from the code fails too, until it is taken out here.
-const TO_MEND: &[&str] = &[
-    "base/hotkey.rs -> app::commands",
-    "base/hotkey.rs -> app::welcome",
-    "base/hotkey.rs -> features::apps",
-    "base/hotkey.rs -> features::clipboard",
-    "base/hotkey.rs -> features::switcher",
-    "base/hotkey.rs -> features::window_management",
-    "base/hotkey/apps.rs -> features::apps",
-    "base/launcher.rs -> features::apps",
-    "base/launcher.rs -> features::clipboard",
-    "base/launcher.rs -> features::extensions",
-    "base/permissions.rs -> features::clipboard",
-    "base/permissions.rs -> features::switcher",
-    "base/windows.rs -> features::clipboard",
-    "base/windows.rs -> features::switcher",
-    "features/bots/attach.rs -> features::clipboard",
-    "features/bots/screen.rs -> features::clipboard",
-];
-
 fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
@@ -200,8 +179,7 @@ fn each_folder_uses_only_those_under_it() {
                 .map(|to| format!("{within} -> {to}")),
         );
     }
-    found.sort();
-    assert_eq!(found, TO_MEND);
+    assert_eq!(found, Vec::<String>::new());
 }
 
 #[test]

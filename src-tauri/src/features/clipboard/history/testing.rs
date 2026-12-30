@@ -4,8 +4,8 @@ use std::fs;
 use std::path::Path;
 
 use super::{Clip, Digest, History, Kind};
-use crate::features::clipboard::message::Content;
-use crate::features::clipboard::message::testing::content;
+use crate::support::clipboard::message::Content;
+use crate::support::clipboard::message::testing::content;
 use crate::support::store::Failure;
 
 /// Some time in December 2026.

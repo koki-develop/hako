@@ -15,7 +15,7 @@ use super::files::{Key, Sealed, unseal};
 use super::keeping::{add_clip, move_to, same_as};
 use super::{Clip, Digest, History, begin};
 use crate::features::clipboard::convert::Converted;
-use crate::features::clipboard::image::{About, Image, PNG};
+use crate::support::clipboard::image::{About, Image, PNG};
 use crate::support::store::Failure;
 
 /// An image in the history, which is read on its own.
@@ -290,8 +290,8 @@ mod tests {
     use super::super::testing::{NOW, SINCE, holds, names_in};
     use super::super::{FILE_NAME, IMAGES, Kind};
     use super::*;
-    use crate::features::clipboard::image::TIFF;
-    use crate::features::clipboard::image::testing::image;
+    use crate::support::clipboard::image::TIFF;
+    use crate::support::clipboard::image::testing::image;
     use crate::testing::Folder;
 
     fn open(folder: &Folder) -> History {

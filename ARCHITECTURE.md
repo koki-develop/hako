@@ -4,7 +4,7 @@ Where new code goes, and what may use what. Read it before you add a module or h
 
 ## The folders of `src-tauri/src/`
 
-`main.rs` and `lib.rs` put Hako together and may use everything. Beside them are only `testing.rs` and `layers.rs`. Every other module is in one of four folders, and uses only its own folder and those below it:
+`main.rs` and `lib.rs` put Hako together and may use everything. Beside them are only `testing.rs`, `layers.rs` and the lists of the modules in each folder. Every other module is in one of four folders, and uses only its own folder and those below it:
 
 | Folder      | What is in it                                                                                                                   |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -19,15 +19,22 @@ Where new code goes, and what may use what. Read it before you add a module or h
 
 To choose a folder, ask what stops working without the module. If other features do, it is `base/`, or `support/` when it knows nothing of the launcher or of what a window shows.
 
-`src-tauri/src/layers.rs` checks, in `cargo test`, that nothing uses a folder above its own and no feature another. Only `mod tests` at the bottom of a file may. What broke that before the rules were there is listed in it (`TO_MEND`). The list only gets shorter.
+`src-tauri/src/layers.rs` checks, in `cargo test`, that nothing uses a folder above its own and no feature another. Only a module for tests inside a file may.
 
 ### When something below has to reach something above
 
-It does not call it. The one above registers, in `lib.rs`, and the one below calls all that registered:
+It does not call it. The one above registers, in `lib.rs`, and the one below calls what registered:
 
 - `items::Source`: what the launcher lists, and what running it does
 - `ai::Feature`: what works in Claude Code
-- The hotkeys, the screens of the launcher and who hears of a permission are to follow. Until then they are in the list.
+- `copying::Follower`: what hears of what Hako puts on the clipboard itself
+- `icons::serve`: where the icon of an item comes from
+- `permissions::Told`: what goes by the permissions, each time that they were read
+- `hotkey::Action`: what a hotkey does. All but the one of the launcher are in `app/hotkeys.rs`
+- `hotkey::OfItems`: the items of the launcher that the user can give a hotkey
+- `hotkey::AlsoForTheLauncher`: the window of the first start, which waits for the hotkey of the launcher
+- `launcher::Part`: a feature with a screen in the launcher
+- `launcher::Over`: what shows over the launcher, which is the clipboard history
 
 Give a new trait only the methods that a caller has today.
 
@@ -45,8 +52,8 @@ A folder for each window, and `shared/` for what more than one of them uses:
 ## Where a new feature goes
 
 1. Its code in `features/<name>`.
-2. Registered in `lib.rs`. A thing Hako does from the launcher is an entry in `app/commands.rs`. A setting or a permission of its own goes where the others are.
-3. Its page in a folder of its own in `src/` of the root, or in `src/launcher/<name>/` when it is a screen of the launcher.
+2. Registered in `lib.rs`. A thing Hako does from the launcher is an entry in `app/commands.rs`, and one with a global hotkey in `app/hotkeys.rs` too. A setting or a permission of its own goes where the others are.
+3. Its page in a folder of its own in `src/` of the root, or in `src/launcher/<name>/` when it is a screen of the launcher. Such a screen is named in `Screen` (`base/launcher/turns.rs`) too, and gets ready and lets go as a `launcher::Part`.
 4. When it needs something that is inside another feature, move that to `base/` first, in a pull request of its own.
 
 ## Decided against

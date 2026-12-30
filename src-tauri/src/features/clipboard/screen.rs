@@ -20,14 +20,15 @@ use super::pictures::{Asked, asked_at};
 use super::platform;
 use super::put::bookmarks_of;
 use super::shown::{Answer, WholeOf};
+use super::take;
 use super::tidying::{Tidying, Use};
 use super::view::View;
 use super::{Clipboard, NEEDED};
 use crate::base::launcher::{self, WINDOW_LABEL};
-use crate::base::permissions;
+use crate::base::{copying, permissions};
 use crate::support::icon::{Appearance, with_pool};
 use crate::support::store::Failure;
-use crate::support::usage;
+use crate::support::{clipboard, usage};
 
 /// Tells the webview that the history it shows has changed, so it searches
 /// again with what is typed.
@@ -57,7 +58,7 @@ pub fn start(app: &AppHandle) {
     let followed = data_folder(app).and_then(|folder| {
         Clipboard::follow(
             move || super::open(&folder, period::kept_since()).map(Arc::new),
-            || super::access().lets_read(),
+            || clipboard::access().lets_read(),
             move |news| hear(&told, news),
         )
         .map_err(|error| error.to_string())
@@ -70,6 +71,41 @@ pub fn start(app: &AppHandle) {
         Err(error) => {
             log::error!("nothing is kept in the clipboard history: {error}");
             hear(app, News::Broke);
+        }
+    }
+}
+
+/// Hears of what Hako puts on the clipboard itself.
+pub struct Follower;
+
+impl copying::Follower for Follower {
+    fn put(&self, app: &AppHandle, count: i64) {
+        if let Some(clipboard) = app.state::<State>().clipboard.get() {
+            clipboard.put(count);
+        }
+    }
+
+    fn copied(&self, app: &AppHandle, text: &str) {
+        if let Some(clipboard) = app.state::<State>().clipboard.get() {
+            clipboard.keep(text, &app.config().identifier);
+        }
+    }
+}
+
+/// The screen of the launcher that shows the history.
+pub struct InTheLauncher;
+
+impl launcher::Part for InTheLauncher {
+    fn left(&self, app: &AppHandle) {
+        take::stop(app);
+    }
+
+    /// The history is read for as long as the page is to show it, and no longer.
+    fn turns(&self, app: &AppHandle, to: launcher::Screen, round: u64) {
+        if to == launcher::Screen::Clipboard {
+            turn_to(app, round);
+        } else {
+            turn_away(app);
         }
     }
 }
@@ -169,7 +205,7 @@ pub fn leave_clipboard(app: AppHandle) {
 /// A page is to show the history, as the turn `round`, so it is read. What was
 /// copied just before is looked for first, which the page selects once it is
 /// kept.
-pub fn turn_to(app: &AppHandle, round: u64) {
+pub(super) fn turn_to(app: &AppHandle, round: u64) {
     let state = app.state::<State>();
     if let Some(clipboard) = state.clipboard.get() {
         clipboard.look();
@@ -192,7 +228,7 @@ pub fn turn_to(app: &AppHandle, round: u64) {
 }
 
 /// The page that showed the history does not any more.
-pub fn turn_away(app: &AppHandle) {
+pub(super) fn turn_away(app: &AppHandle) {
     let state = app.state::<State>();
     state.used.fetch_add(1, Ordering::Relaxed);
     state.view.shown.close();

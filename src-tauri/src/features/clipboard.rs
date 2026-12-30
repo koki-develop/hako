@@ -10,10 +10,8 @@
 mod convert;
 mod files;
 mod history;
-pub mod image;
 mod keeper;
 mod kind;
-pub mod message;
 mod on_the_way;
 pub mod over;
 pub mod period;
@@ -40,7 +38,6 @@ pub use convert::convert_if_asked;
 pub use files::find_if_asked;
 pub use pictures::SCHEME as PICTURE_SCHEME;
 pub use read::read_if_asked;
-pub use watch::Access;
 
 use history::{History, TeamKeychain};
 use keeper::News;
@@ -49,6 +46,7 @@ use recorder::{Recorder, Unread};
 use watch::{Found, Watch};
 
 use crate::base::permissions::Permission;
+use crate::support::clipboard;
 
 /// What the history cannot be used without.
 pub const NEEDED: [Permission; 2] = [Permission::ControlApps, Permission::ReadClipboard];
@@ -228,21 +226,7 @@ fn open(data_folder: &Path, since: i64) -> Result<History, String> {
 /// Records whether macOS lets Hako read what is copied. Called on the main
 /// thread.
 pub fn record_whether_allowed() {
-    log::info!("reading what other apps copied: {:?}", access());
-}
-
-/// What macOS lets Hako do with what other apps copied. Called on the main
-/// thread.
-pub fn access() -> Access {
-    platform::access()
-}
-
-/// Reads the clipboard once in Hako itself, for macOS to ask the user whether it
-/// may: it asks for no other process, and lists Hako in System Settings only
-/// from then on. What is read is let go. Returns once the user answered, or
-/// never when the app it was copied in hangs, so not on the main thread.
-pub fn ask_by_reading() {
-    platform::read_any();
+    log::info!("reading what other apps copied: {:?}", clipboard::access());
 }
 
 #[cfg(test)]

@@ -17,8 +17,8 @@ mod imp {
         kCGImageSourceThumbnailMaxPixelSize,
     };
 
-    use crate::features::clipboard::image::whole::is_whole;
-    use crate::features::clipboard::image::{About, Images, PNG, TIFF};
+    use crate::support::clipboard::image::whole::is_whole;
+    use crate::support::clipboard::image::{About, Images, PNG, TIFF};
 
     pub struct Mac;
 
@@ -221,7 +221,7 @@ mod imp {
 // Linux has nothing that reads images.
 #[cfg(not(target_os = "macos"))]
 mod imp {
-    use crate::features::clipboard::image::{About, Images};
+    use crate::support::clipboard::image::{About, Images};
 
     pub struct Mac;
 
@@ -260,7 +260,7 @@ mod tests {
 
     use super::Mac;
     use super::imp::written;
-    use crate::features::clipboard::image::{About, Images, PNG, TIFF};
+    use crate::support::clipboard::image::{About, Images, PNG, TIFF};
 
     const JPEG: &str = "public.jpeg";
 
