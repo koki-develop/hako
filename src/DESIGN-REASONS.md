@@ -204,7 +204,7 @@ The box to write to a Bot in, the form of a Bot and the search of the launcher h
 - At once, as it is done many times a day, mostly with keys: the launcher that shows, what is selected, switching windows, another screen, category or conversation, and an entry or an attachment that ⌫ takes out, as a letter goes.
 - Of a long text only the frame is seen going: to lay it out once more for that holds up the page.
 - Only what happens moves. What a window has as it opens, what was said before and what gets there late are just there.
-- What pushes others down is as high as it will be from the start, and they lie over it. So its text is laid out once, and a long output opens as smoothly as a short one.
+- What pushes others down is as high as it will be from the start, and they lie over it, so its text is laid out once. In the long pages, a conversation and the list of the Bots, all else is in its last place from the start too, and only what is in sight goes there from where it was: so a long conversation moves as smoothly as a short one.
 - Some have a pace of their own. The sign of the first start takes 420 ms, as it goes a long way. An answer comes letter by letter (`conversation/useComing.ts`), and the way to the end of a conversation is as far as it is (`conversation/useFollowing.ts`). The mark on the box to write in falls faster and faster as it goes down behind it.
 
 ## The marks of the Bots that move
