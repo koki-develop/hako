@@ -18,19 +18,25 @@ type MessageLineProps = {
   // While it is open.
   text: string | null;
   onToggle?: () => void;
+  // What can be done from beside the line.
+  beside?: ReactNode;
   children?: ReactNode;
 };
 
 // That a Bot was told something that the user did not write, or had it for another one. It opens
 // the text.
-export function MessageLine({ kind, picture, words, text, onToggle, children }: MessageLineProps) {
+export function MessageLine(props: MessageLineProps) {
+  const { kind, picture, words, text, onToggle, beside, children } = props;
   const place = useRef<HTMLDivElement>(null);
   useInSight(place, text !== null);
   return (
     <div className={`steps ${kind}`} ref={place}>
-      <Line picture={picture} words={words} isOpen={text !== null} onToggle={onToggle}>
-        {children}
-      </Line>
+      <div className="head">
+        <Line picture={picture} words={words} isOpen={text !== null} onToggle={onToggle}>
+          {children}
+        </Line>
+        {beside}
+      </div>
       {text !== null && (
         <div className="answer plan">
           <Markdown text={text} lines />

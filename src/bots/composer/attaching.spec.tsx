@@ -65,6 +65,7 @@ beforeEach(() => {
   begin = {
     rows: [row("a", "Hako"), row("b", "ghasec")],
     open: "a",
+    setup: null,
     drafts: {},
     choosings: {},
     returned: {},
@@ -82,7 +83,7 @@ beforeEach(() => {
     }
     if (command === "open_bot") tellOfTalk(id);
     if (command === "say_to_bot") return true;
-    if (command === "setup_of_bot") return { task: "", notes: [] };
+    if (command === "setup_of_bot") return { task: "", schedules: [], notes: [] };
     if (command === "commands_of_bot") return commands;
     if (["pasted_files", "dropped_files", "choose_files"].includes(command)) return urls;
     if (command === "attach_file") return there[url] ?? null;

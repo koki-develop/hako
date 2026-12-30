@@ -26,8 +26,12 @@ export type Row = {
   expanded: boolean;
 };
 
-// `task` is what the user has the Bot do, and `notes` what it noted down, the newest first.
-export type Setup = { task: string; notes: Note[] };
+// `task` is what the user has the Bot do, `schedules` what it does at set times, and `notes`
+// what it noted down, the newest first.
+export type Setup = { task: string; schedules: Schedule[]; notes: Note[] };
+
+// `when` is in words, and `prompt` is what the Bot is to do then.
+export type Schedule = { id: string; name: string; when: string; prompt: string; paused: boolean };
 
 // `file` is where it is among the notes, `about` one line, and `text` Markdown. `when` says
 // what the Bot does when it needs it, and `source` where it is from, which can be an address.
@@ -358,6 +362,9 @@ export type News = { bot: string } &
     // It is done with an answer that the user does not see.
     | { type: "answered" }
     | { type: "task"; value: string }
+    | { type: "schedules"; value: Schedule[] }
+    // The user wants to see what it is, from outside the window.
+    | { type: "setup" }
     | { type: "known"; value: Known[] }
     | { type: "awaits"; value: Awaited[] }
   );
@@ -365,6 +372,8 @@ export type News = { bot: string } &
 export type Begin = {
   rows: Row[];
   open: string | null;
+  // The Bot to show the settings of, in the place of that conversation.
+  setup: string | null;
   drafts: Record<string, Part[]>;
   choosings: Record<string, Asked>;
   // What is not in the drafts yet.
@@ -412,6 +421,16 @@ export function setupOfBot(id: string): Promise<Setup> {
 // Answers with the row, with the name that the Bot has then.
 export function setUpBot(id: string, changes: Changes): Promise<Row> {
   return inTurn("set_up_bot", { id, changes });
+}
+
+// The news have what comes of it. It does not wait for what else was asked, such as to delete
+// a Bot, which first has to stop.
+export function pauseSchedule(bot: string, id: string, paused: boolean): Promise<void> {
+  return invoke("pause_schedule", { bot, id, paused });
+}
+
+export function deleteSchedule(bot: string, id: string): Promise<void> {
+  return invoke("delete_schedule", { bot, id });
 }
 
 // The Bot is gone with the news of that, and its conversations a moment later.

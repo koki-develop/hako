@@ -14,6 +14,7 @@ mod drafts;
 pub mod hako_bots;
 pub mod holdup;
 mod instructions;
+pub mod listing;
 pub mod login_shell;
 mod markdown;
 mod news;

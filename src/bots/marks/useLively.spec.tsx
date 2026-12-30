@@ -79,7 +79,7 @@ beforeEach(async () => {
       const rows = [HAKO, REVIEW, NIGHT];
       return { rows, open: "a", drafts: {}, choosings: {}, returned: {} };
     }
-    if (command === "setup_of_bot") return { task: "", notes: [] };
+    if (command === "setup_of_bot") return { task: "", schedules: [], notes: [] };
   });
   return () => {
     blinked.disconnect();

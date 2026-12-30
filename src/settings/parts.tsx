@@ -8,6 +8,7 @@ import { useChoosing } from "../shared/keys/useChoosing";
 import { UsedBy } from "../shared/keys/UsedBy";
 import type { Action, Hotkeys, InUse } from "../shared/page/backend";
 import { CrossButton } from "../shared/ui/CrossButton";
+import { Switch } from "../shared/ui/Switch";
 import { useStopElsewhere } from "./useStopElsewhere";
 
 type PageProps = {
@@ -89,18 +90,12 @@ export function SwitchRow({ name, description, on, onChange }: SwitchRowProps) {
           </small>
         )}
       </span>
-      <button
-        type="button"
-        role="switch"
-        className="switch"
-        aria-checked={on ?? false}
+      <Switch
+        on={on}
+        onChange={onChange}
         aria-labelledby={id}
         aria-describedby={description && descriptionId}
-        disabled={on === undefined}
-        onClick={() => onChange(!on)}
-      >
-        <span className="knob" />
-      </button>
+      />
     </div>
   );
 }

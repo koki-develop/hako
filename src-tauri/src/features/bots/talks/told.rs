@@ -10,6 +10,7 @@ use super::super::holdup::Holdup;
 use super::super::said::Part;
 use super::super::trouble::Trouble;
 use super::super::waiting::Text;
+use super::schedules::ScheduleRow;
 use super::workers::WorkerRow;
 
 /// What there is to tell of a Bot or a worker, in order. All but what is of the list is
@@ -69,6 +70,10 @@ pub enum Told {
     Known(Vec<Known>),
     /// What any of the Bots is to do is now this.
     Task(String),
+    /// What any of the Bots does at set times is now this.
+    Schedules(Vec<ScheduleRow>),
+    /// The page is to show what this Bot is.
+    Setup,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

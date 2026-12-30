@@ -269,7 +269,16 @@ export function Conversation({
           if (what.type === "schedule" || what.type === "scheduled") {
             const { at } = part.item;
             return (
-              <ScheduleLine key={id} talk={talk.bot} id={id} at={at} what={what} onOpened={stay} />
+              <ScheduleLine
+                key={id}
+                talk={talk.bot}
+                id={id}
+                at={at}
+                what={what}
+                name={bot.name}
+                onSetup={() => onSetup(bot.id)}
+                onOpened={stay}
+              />
             );
           }
           const came = talk.came[id];

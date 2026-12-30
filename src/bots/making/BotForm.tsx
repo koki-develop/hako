@@ -30,7 +30,8 @@ export function BotForm(props: BotFormProps) {
   const form = useRef<HTMLFormElement>(null);
   // Where the user wrote last, which is in the name at first.
   const field = useRef<HTMLElement>(null);
-  const focus = () => field.current!.focus();
+  // Who presses something further down stays there.
+  const focus = () => field.current!.focus({ preventScroll: true });
   useImperativeHandle(ref, () => ({ focus }), []);
   useEffect(() => {
     const input = form.current!.querySelector("input")!;

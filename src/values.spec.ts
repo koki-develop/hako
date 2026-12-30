@@ -92,8 +92,8 @@ test("a shadow that blurs is one that values.css names", () => {
 
   // The knob of a switch, as macOS draws it.
   expect(strays).toEqual([
-    "./settings/style.css 0 0.5px 2px rgb(0 0 0 / 25%)",
     "./shared/ui/screen.css 0 0.5px 2px rgb(0 0 0 / 25%)",
+    "./shared/ui/switch.css 0 0.5px 2px rgb(0 0 0 / 25%)",
     // The pictures of the windows, which are windows and not parts of the page.
     "./switcher/style.css drop-shadow(0 0 0.5px light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 50%))) drop-shadow(0 2px 7px light-dark(rgb(0 0 0 / 20%), transparent))",
   ]);
@@ -216,6 +216,8 @@ test("what changes its shade under the pointer has one for a press too", () => {
     "./bots/style.css .copy:is(:hover, :focus-visible)",
     // Its buttons come in sight. It is none itself.
     "./bots/style.css .queue li:is(:hover, :focus-within)",
+    // As the row of a Bot above.
+    './bots/style.css .schedule > :first-child:hover, .schedule[data-menu="true"] > :first-child',
     // The launcher is gone, or shows something else, as soon as a row is clicked.
     './launcher/style.css .launcher[data-pointer]:not([data-actions]) .hit:not([aria-selected="true"]):hover',
     // A rule for each of the two.

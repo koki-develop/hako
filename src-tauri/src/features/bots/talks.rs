@@ -48,6 +48,7 @@ use listing::row;
 use workers::{Hand, Heard};
 
 pub use handover::Taken;
+pub use schedules::ScheduleRow;
 pub use told::{Known, Now, Returned, Row, Runs, State, Told, WorkerAsks};
 pub use workers::bot_of;
 
@@ -149,7 +150,7 @@ struct Inner {
     pictures: Pictures,
     drafts: Drafts,
     /// What the Bots do at set times, by their IDs. It is taken after `all`, never before, and
-    /// only the files of the Bots are waited for while it is held.
+    /// only the files of the Bots and the page are waited for while it is held.
     schedules: Mutex<HashMap<String, Vec<Schedule>>>,
     /// Nothing else waits for it, unlike for `all`.
     preparing_notes: Mutex<()>,
@@ -349,6 +350,8 @@ enum Stage {
 pub struct Setup {
     /// What the user has it do.
     task: String,
+    /// What it does at set times.
+    schedules: Vec<ScheduleRow>,
     /// What it noted down, the newest first.
     notes: Vec<Note>,
 }
@@ -429,6 +432,10 @@ impl Talks {
         self.prepare_notes(id);
         Ok(Setup {
             task: self.0.bots.task(id)?,
+            schedules: {
+                let rows = self.schedule_rows(Some(id)).into_iter();
+                rows.map(|(_, row)| row).collect()
+            },
             notes: notes::all(&self.notes_of(id))?,
         })
     }
@@ -618,6 +625,11 @@ impl Talks {
         self.open(id)?;
         (self.0.tell)(id, Told::GoTo);
         Ok(())
+    }
+
+    /// The user goes to what a Bot is, but not in the page.
+    pub fn go_to_setup(&self, id: &str) {
+        (self.0.tell)(id, Told::Setup);
     }
 
     /// The first file with settings that keep a Bot from going on.
