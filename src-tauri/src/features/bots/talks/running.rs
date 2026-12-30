@@ -666,9 +666,23 @@ impl Talks {
                     Some(Says::Background(runs)) => talk.background = runs,
                     // It goes on, also for something else than what it broke off at.
                     Some(Says::Writes(_)) => talk.failure = None,
-                    Some(Says::Wrote(..)) => talk.failure = None,
-                    Some(Says::Wakes(at)) => talk.wakes_at = at,
+                    Some(Says::Wrote(_, wrote)) => {
+                        talk.failure = None;
+                        if wrote.timer.is_some() {
+                            talk.timer = wrote.timer;
+                        }
+                    }
+                    Some(Says::Wakes(at)) => {
+                        talk.wakes_at = at;
+                        // Two that are set at once share the last of the prompts.
+                        if self.sets_timer(id, at, talk.timer.clone()) {
+                            ask(Ask::Due(self.due(id)));
+                        }
+                    }
                     Some(Says::Began(said)) => {
+                        if let Some(at) = claude::woke(&line) {
+                            self.woke(id, at);
+                        }
                         talk.stopped = false;
                         talk.is_signed_in = false;
                         self.is_over(id, talk, &said, ask);

@@ -77,6 +77,7 @@ impl Talks {
             (self.0.tell)(id, Told::Gone);
         }
         self.schedules().remove(id);
+        self.wakeups().remove(id);
         let deleted = self
             .stop_all(id)
             .and_then(|workers| self.delete_files(id, &workers));
@@ -91,6 +92,8 @@ impl Talks {
             }
             if let Ok(bot) = self.bot(id) {
                 self.schedules().insert(id.into(), bot.schedules.clone());
+                let wakeup = bot.wakeup.clone();
+                (self.wakeups()).extend(wakeup.map(|wakeup| (id.into(), wakeup)));
                 let all = self.lock();
                 let row = all
                     .list

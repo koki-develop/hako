@@ -337,7 +337,7 @@ pub struct Conversation {
     told: Option<String>,
     /// The IDs of what it said in turns before that was not for the user ([`Turn::is_quiet`]).
     quiet: HashSet<String>,
-    /// The IDs of the items.
+    /// The IDs of the items, and of what no person said.
     ids: HashSet<String>,
     /// The IDs of the items of a line, by its own, when they have others.
     of_line: HashMap<String, Vec<String>>,
@@ -689,6 +689,8 @@ impl Conversation {
             }
         }
         self.hear(id, at, text, changes);
+        // Not all of it is an item.
+        self.ids.insert(id.into());
     }
 
     fn hear(&mut self, id: &str, at: Option<String>, text: &str, changes: &mut Vec<Change>) {

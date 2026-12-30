@@ -46,6 +46,7 @@ impl Talk {
             held_up: None,
             background: false,
             wakes_at: None,
+            timer: None,
             left_schedules: false,
             asks: Vec::new(),
             is_taken: false,
