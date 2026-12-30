@@ -3,8 +3,8 @@
 //! its own, and the answer goes back the same way (`claude.rs`).
 //!
 //! In here is how it is asked and answered. What the tools do is in
-//! `workers.rs`, which knows nothing of MCP, so that a command could be another
-//! way to it, and for the Bots in Hako.
+//! `workers.rs` and `between.rs`, which know nothing of MCP, so that a command
+//! could be another way to it, and for the Bots in Hako.
 
 use std::path::PathBuf;
 
@@ -25,10 +25,11 @@ const STOP: &str = "stop_worker";
 const LIST: &str = "list_bots";
 const CREATE: &str = "create_bot";
 const UPDATE: &str = "update_bot";
+const TELL: &str = "message_bot";
 
 /// The ones that Claude Code does not look into before it uses them. A Bot can have read
-/// something that wants it to make or change one, so those two are not among them: the
-/// check of auto mode has to find nothing wrong first.
+/// something that wants it to make or change one, or to have one do something, so those are
+/// not among them: the check of auto mode has to find nothing wrong first.
 const ALLOWED: [&str; 4] = [START, MESSAGE, STOP, LIST];
 
 /// The error that JSON-RPC has for what is not there.
@@ -61,6 +62,17 @@ pub enum Tool {
     CreateBot(NewBot),
     #[serde(rename = "update_bot")]
     UpdateBot(ChangedBot),
+    #[serde(rename = "message_bot")]
+    MessageBot(Letter),
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+pub struct Letter {
+    /// The ID of the one that is to get it.
+    pub bot: String,
+    pub message: String,
+    /// The ID of the request that it replies to.
+    pub reply_to: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
@@ -80,7 +92,7 @@ pub fn allowed() -> String {
 /// Whether this is one of them, as Claude Code has it.
 pub fn is_tool(name: &str) -> bool {
     let name = name.strip_prefix(&format!("mcp__{NAME}__"));
-    name.is_some_and(|name| ALLOWED.contains(&name) || [CREATE, UPDATE].contains(&name))
+    name.is_some_and(|name| ALLOWED.contains(&name) || [CREATE, UPDATE, TELL].contains(&name))
 }
 
 /// What a Bot has done with this, if it is one of them.
@@ -231,6 +243,17 @@ fn tools() -> Value {
                 "instructions": text("All of them, as they are to be."),
             }),
             &["bot"],
+        ),
+        tool(
+            TELL,
+            "Sends a message to another Bot, to ask something of it or to reply. Its reply \
+             comes to you as a message after your turn.",
+            json!({
+                "bot": text("Its ID."),
+                "message": text("It sees nothing of this conversation."),
+                "reply_to": text("The ID of the request that this is the reply to."),
+            }),
+            &["bot", "message"],
         ),
     ]);
     // Longer than it is without this, Claude Code keeps it in a file, and the Bot sees only

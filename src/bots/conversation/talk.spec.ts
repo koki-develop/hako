@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 
-import type { Change, Did, Item, News, Runs } from "../backend";
+import type { Change, Did, Item, News, Passed, Runs } from "../backend";
 import { lastItem, saidIn, type Talk, told, withEarlier } from "./talk";
 
 const item = (id: string, text = id): Item => ({
@@ -25,6 +25,7 @@ const talk: Talk = {
   whole: false,
   asking: [],
   known: [],
+  awaits: [],
   compacting: null,
   wentOn: 0,
 };
@@ -123,6 +124,7 @@ test("takes nothing of a Bot that is not open, or not told of yet", () => {
       runs: RUNS,
       asking: [],
       known: [],
+      awaits: [],
     };
   const opened: News = { bot: "b", type: "opened", value };
   expect(told(talk, "a", opened)).toBe(talk);
@@ -181,8 +183,21 @@ test("only what came from a worker does not count as the last thing", () => {
     what: { type: "worker", worker: 1, did, output: false },
   });
   const last = (...items: Item[]) => lastItem(items)?.id;
-  const others = [did("done"), did("failed"), did("notAllowed")];
-  for (const item of [did("started"), did("messaged"), did("finished")]) {
+  const passed = (did: Passed["did"]): Item => ({
+    id: did,
+    at: null,
+    what: { type: "message", bot: "b", name: "", did, request: "r", output: false },
+  });
+  const others = [
+    did("done"),
+    did("failed"),
+    did("notAllowed"),
+    passed("received"),
+    passed("gotReply"),
+    passed("ended"),
+  ];
+  const own = [passed("sent"), passed("replied")];
+  for (const item of [did("started"), did("messaged"), did("finished"), ...own]) {
     expect(last(did("done"), item, ...others)).toBe(item.id);
   }
   expect(last(...others)).toBeUndefined();

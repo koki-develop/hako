@@ -6,6 +6,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { named } from "./asking/asks";
 import type { Asked } from "./asking/choosing";
 import type {
+  Awaited,
   Became,
   Did,
   Begin,
@@ -19,6 +20,7 @@ import type {
   OfBot,
   Output,
   Part,
+  Passed,
   Question,
   Row,
   Runs,
@@ -43,6 +45,7 @@ const row = (id: string, name: string, more: Partial<Row> = {}): Row => ({
   asks: false,
   unread: false,
   atWork: false,
+  awaits: false,
   workers: [],
   expanded: false,
   ...more,
@@ -185,6 +188,7 @@ function tell(bot: string, type: "opened", items: Item[]) {
       runs: begins,
       asking: [],
       known: [],
+      awaits: [],
     },
   });
 }
@@ -3769,4 +3773,124 @@ test("shows what became of what MCP servers asked", async () => {
   fireEvent.click(pressed(`${from}質問が取り消されました`));
   // Nothing of it is Markdown.
   expect([...screen.getAllByText("**どこ**？")].pop()?.tagName).toBe("P");
+});
+
+const passed = (id: string, did: Passed["did"], request: string, output = true): Item => ({
+  id,
+  at: null,
+  what: { type: "message", bot: "b", name: "ghasec", did, request, output },
+});
+const ofBots = () => [...document.querySelectorAll(".of-message .line")];
+
+test("what goes between two Bots is a line each, which opens the message", async () => {
+  kept.a = [
+    passed("1", "received", "r1"),
+    passed("2", "replied", "r1"),
+    passed("3", "sent", "r2"),
+    passed("4", "gotReply", "r2"),
+    passed("5", "ended", "r3", false),
+  ];
+  outputs["3"] = { type: "text", value: "**見て**ください\nテストも" };
+  await start();
+  expect(ofBots().map((line) => line.textContent)).toEqual([
+    "ghasec からメッセージが届きました",
+    "ghasec に返事を送信しました",
+    "ghasec にメッセージを送信しました",
+    "ghasec から返事が届きました",
+    "ghasec から返事は届きませんでした",
+  ]);
+  expect(document.querySelectorAll(".of-message .bot-mark")).toHaveLength(5);
+  // Only that one starts something new.
+  expect(ofBots().map((line) => line.closest(".begins") !== null)).toEqual([
+    true,
+    false,
+    false,
+    false,
+    false,
+  ]);
+  expect(ofBots()[4].tagName).toBe("DIV");
+
+  fireEvent.click(ofBots()[2]);
+  await settle();
+  const text = document.querySelector(".of-message .answer")!;
+  expect(text.innerHTML).toContain("<strong>見て</strong>");
+  expect(text.querySelector("br")).toBeTruthy();
+  fireEvent.click(ofBots()[2]);
+  await settle();
+  expect(document.querySelector(".of-message .answer")).toBeNull();
+
+  // The face goes with the Bot, and what was said stays.
+  news.onmessage({ bot: "b", type: "gone" });
+  await settle();
+  expect(ofBots()).toHaveLength(5);
+  expect(document.querySelector(".of-message .bot-mark")).toBeNull();
+});
+
+test("a line says that the Bot waits for the reply, and since when", async () => {
+  kept.a = [passed("1", "sent", "r1"), passed("2", "sent", "r2")];
+  outputs["2"] = { type: "text", value: "見て" };
+  await start();
+  const awaits = async (...value: Awaited[]) => {
+    news.onmessage({ bot: "a", type: "awaits", value });
+    await settle();
+    return ofBots().map((line) => line.textContent);
+  };
+  const sent = "ghasec にメッセージを送信しました";
+  const waits = "ghasec の返事を待っています";
+  expect(await awaits({ request: "r2", since: Date.now() })).toEqual([sent, `${waits} `]);
+  expect(ofBots()[1].querySelector(".spinner")).toBeTruthy();
+  expect(await awaits({ request: "r2", since: Date.now() - 125_000 })).toEqual([
+    sent,
+    `${waits} 2分`,
+  ]);
+  // It goes by the name it has now.
+  news.onmessage({ bot: "b", type: "row", value: row("b", "レビュー") });
+  const sentNow = "レビューにメッセージを送信しました";
+  const waitsNow = "レビューの返事を待っています ";
+  expect(await awaits({ request: "r2", since: Date.now() })).toEqual([sentNow, waitsNow]);
+  // The text stays open when the reply is there.
+  fireEvent.click(ofBots()[1]);
+  await settle();
+  expect(document.querySelector(".of-message .answer")).toBeTruthy();
+  expect(await awaits()).toEqual([sentNow, sentNow]);
+  expect(document.querySelector(".of-message .answer")).toBeTruthy();
+  expect(document.querySelector(".spinner")).toBeNull();
+
+  // One that broke off goes on only once the user has it do so.
+  await awaits({ request: "r2", since: Date.now() });
+  const broke = trouble("異常終了しました。", { why: "", goesOn: "再開" });
+  await now({ type: "failed", value: broke }, false);
+  await settle();
+  expect(ofBots().map((line) => line.textContent)).toEqual([sentNow, sentNow]);
+});
+
+test("the list shows that a Bot waits for another one, but not over what is new", async () => {
+  await start();
+  const is = async (more: Partial<Row>) => {
+    news.onmessage({ bot: "a", type: "row", value: row("a", "Hako", more) });
+    await settle();
+    const signs = document.querySelectorAll(".bots .sign [role=img]");
+    return [...signs].map((sign) => sign.ariaLabel);
+  };
+  expect(await is({ awaits: true })).toEqual(["ほかの Bot の返事待ち"]);
+  expect(await is({ awaits: true, atWork: true })).toEqual(["実行中"]);
+  expect(await is({ awaits: true, unread: true })).toEqual(["未読"]);
+  expect(await is({})).toEqual([]);
+});
+
+test("asks whether a message may go to a Bot with all of it", async () => {
+  await start();
+  await asks({
+    id: "q",
+    item: "i",
+    filled: null,
+    sentence: "Bot「ghasec」へのメッセージの送信を許可しますか？",
+    description: null,
+    shown: { type: "message", text: "**見て**\n<b>" },
+  });
+  const frame = screen.getByRole("form", {
+    name: "Bot「ghasec」へのメッセージの送信を許可しますか？",
+  });
+  const lines = [...frame.querySelectorAll("pre > div")].map((line) => line.textContent);
+  expect(lines).toEqual(["**見て**", "<b>"]);
 });

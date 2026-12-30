@@ -81,6 +81,7 @@ impl Talks {
         let is_preparing = |talk: &Talk| talk.stage == Stage::Preparing;
         let signs_in = |signing_in: &SignIn| signing_in.since.elapsed() < SIGN_IN_TIME;
         !all.deleting.is_empty()
+            || all.checking > 0
             || all.signing_in.as_ref().is_some_and(signs_in)
             || all.talks.values().any(is_preparing)
     }
@@ -138,6 +139,8 @@ impl Talks {
         // As its conversation has it, so that the question is there wherever the list says so.
         listed.row.asks = matches!(now, State::Asks(_));
         listed.row.at_work = talk.is_at_work() && talk.asks.is_empty();
+        // One that cannot go on does not do so once the reply is there.
+        listed.row.awaits = !talk.awaits.is_empty() && talk.failure.is_none();
         listed.row.workers = workers::rows(&workers);
         let sees = |id: &str| view.in_front && view.shows(id);
         let asks = talk.asks.iter().map(|asks| (asks.id.clone(), sees(bot)));
@@ -157,12 +160,14 @@ impl Talks {
             Some((held.id(id), sees(id)))
         });
         let at_work = talk.is_at_work();
+        let words = conversation.map_or(0, Conversation::words);
         let came = listed.news.look(news::Now {
             seen: sees(bot),
             at_work,
             failed: talk.failure.is_some(),
             stopped: talk.stopped || all.is_ending,
-            words: conversation.map_or(0, Conversation::words),
+            words,
+            new: conversation.map_or(0, |of| of.new_among(listed.news.unknown_of(words))),
             asks: asks.chain(of_workers).collect(),
             held: held.chain(of_each).collect(),
         });
@@ -267,6 +272,7 @@ pub(super) fn row(bot: &Bot) -> Row {
         asks: false,
         unread: bot.unread,
         at_work: false,
+        awaits: false,
         workers: workers::rows_before(&bot.id, &bot.workers),
         expanded: bot.expanded,
     }

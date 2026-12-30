@@ -51,6 +51,8 @@ impl Talk {
             is_taken: false,
             unanswered: Vec::new(),
             unheard: Vec::new(),
+            awaits: Vec::new(),
+            is_next: false,
             heard: Vec::new(),
             is_needed: false,
             is_signed_in: false,
@@ -214,7 +216,7 @@ impl Talk {
         }
         let is_it = |heard: &&Heard| texts.contains(&heard.id);
         let heard = self.heard.iter().filter(is_it);
-        // What a Bot heard of its workers has lines of its own.
+        // What a Bot heard of its workers and of others has lines of its own.
         let told: Vec<_> = heard
             .map(|heard| (heard.id.clone(), heard.text.clone()))
             .collect();
@@ -234,6 +236,25 @@ impl Talk {
             changes.extend(conversation.hold(&held));
         }
         changes
+    }
+
+    /// Whether a Bot is to run for what others have for it.
+    pub(super) fn is_to_begin(&self) -> bool {
+        self.is_next && self.stage == Stage::Off && self.failure.is_none()
+    }
+
+    /// Something keeps a Bot from that, and is to be seen to by the user. The others are not
+    /// to wait for it until then.
+    pub(super) fn is_not_reached(&mut self, ask: &dyn Fn(Ask)) {
+        if self.stage == Stage::Off && self.failure.is_some() && mem::take(&mut self.is_next) {
+            ask(Ask::NotReached);
+        }
+    }
+
+    /// Hako Bots is gone, and what the Bots have for each other with it.
+    pub(super) fn is_alone(&mut self) {
+        self.awaits.clear();
+        self.is_next = false;
     }
 
     /// Nothing of it runs any more, and it is started again first.

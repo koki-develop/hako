@@ -63,6 +63,8 @@ pub enum About {
     ChangeBot(String),
     /// To give the Bot with this name another one, and to change nothing else.
     RenameBot(String),
+    /// To send something to the Bot with this name.
+    MessageBot(String),
     /// To use the tool with this name.
     Use(String),
     /// To know this, and maybe more.
@@ -101,6 +103,10 @@ pub enum Shown {
     },
     /// In Markdown.
     Plan {
+        text: String,
+    },
+    /// To another Bot, as it is.
+    Message {
         text: String,
     },
     Choices {
@@ -511,6 +517,11 @@ fn of_bot(tool: &str, input: &RawValue, bot: &LookUp) -> Option<(About, Shown)> 
             let lines = whole(&task, new.as_deref().unwrap_or(&task));
             Some((About::ChangeBot(name), change(renamed, lines)))
         }
+        hako_runner::Tool::MessageBot(letter) => {
+            let (name, _) = bot(&letter.bot)?;
+            let text = letter.message;
+            Some((About::MessageBot(name), Shown::Message { text }))
+        }
         _ => None,
     }
 }
@@ -645,6 +656,15 @@ mod tests {
                     path: None,
                     renamed: Some(("レビュー".into(), "調べもの".into())),
                     lines: [" a", "-b"].map(String::from).into(),
+                },
+            ),
+            (
+                "mcp__hako__message_bot",
+                r#"{"bot":"a1","message":"見て\n<b>"}"#,
+                About::MessageBot("レビュー".into()),
+                None,
+                Shown::Message {
+                    text: "見て\n<b>".into(),
                 },
             ),
             // One that is not there.

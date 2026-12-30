@@ -1,7 +1,7 @@
-// Text in a block that shows all of it.
-export function Whole({ text }: { text: string }) {
+// Text in a block that shows all of it. `isProse` when it is written for someone to read.
+export function Whole({ text, isProse = false }: { text: string; isProse?: boolean }) {
   return (
-    <figure className="code whole">
+    <figure className={isProse ? "code whole prose" : "code whole"}>
       <Wrapped text={text} />
     </figure>
   );

@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use std::{fs, io, mem};
 
 use hako_runner::hooks::Hooks;
-use hako_runner::messages::{Ask, Choice, Request};
+use hako_runner::messages::{Ask, Awaited, Choice, Request};
 use hako_runner::{HakoBots, Said, keep};
 use serde::{Deserialize, Serialize};
 
@@ -180,6 +180,8 @@ struct All {
     to_start: Vec<String>,
     /// How often Hako Bots was asked to pause.
     pauses: u64,
+    /// How many messages wait for whether they can get to another Bot ([`Talks::may_message`]).
+    checking: usize,
     signing_in: Option<SignIn>,
     /// How often the user was to sign in.
     sign_ins: u64,
@@ -266,6 +268,12 @@ struct Talk {
     left_schedules: bool,
     /// The workers of a Bot that said something, or broke off, which it did not hear of yet.
     unheard: Vec<u64>,
+    /// What a Bot waits for others to reply to.
+    #[serde(default)]
+    awaits: Vec<Awaited>,
+    /// Whether others have something for a Bot that it is to begin with.
+    #[serde(default)]
+    is_next: bool,
     /// What Hako Bots said to it and Claude Code may not have kept yet. What it never gets
     /// to is not in here.
     heard: Vec<Heard>,
@@ -562,6 +570,7 @@ impl Talks {
             asking: Vec::new(),
             known: Vec::new(),
             compacting: None,
+            awaits: Vec::new(),
         };
         (self.0.tell)(id, opened);
     }
@@ -586,6 +595,7 @@ impl Talks {
             runs: Box::new(talk.runs.clone()),
             asking,
             known,
+            awaits: talk.awaits.clone(),
         };
         (self.0.tell)(id, opened);
     }
@@ -878,12 +888,14 @@ impl Talks {
         let (queue, runs) = (talk.waiting.queue().to_vec(), talk.runs.clone());
         let (commands, held) = (talk.commands.clone(), talk.whys());
         let (unanswered, unfinished) = (talk.unanswered(), talk.unfinished());
-        let asked = talk.asked.len();
-        let changes = change(talk, &|what| {
+        let (asked, awaits) = (talk.asked.len(), talk.awaits.clone());
+        let ask = |what| {
             if let Some((_, ask)) = &hako_bots {
                 ask.ask(request(id, what));
             }
-        });
+        };
+        let changes = change(talk, &ask);
+        talk.is_not_reached(&ask);
         let only_writes = !changes.is_empty()
             && changes
                 .iter()
@@ -925,6 +937,9 @@ impl Talks {
             }
             if talk.whys() != held {
                 (self.0.tell)(id, Told::Held(talk.whys()));
+            }
+            if talk.awaits != awaits {
+                (self.0.tell)(id, Told::Awaits(talk.awaits.clone()));
             }
             if talk.runs != runs {
                 (self.0.tell)(id, Told::Runs(talk.runs.clone()));

@@ -67,12 +67,15 @@ pub struct Team {
     tasks: Vec<(Call, Task)>,
     /// The tools that wait for Hako.
     asked: Vec<Call>,
+    /// What it has for other Bots, with the question of the tool, until that is taken
+    /// ([`crate::between`]).
+    to_bots: Vec<(String, mcp::Letter)>,
     /// The ID of the conversation of the Bot. `/clear` makes another one, which
     /// knows nothing of the workers.
     session: String,
     cleared: bool,
     /// Whether the plan of the user is used up, or nobody is signed in. The Bot
-    /// is left alone until the user writes to it.
+    /// is left alone until the user writes to it, or another Bot asks something of it.
     refused: bool,
 }
 
@@ -187,6 +190,7 @@ impl Team {
             attached: Vec::new(),
             tasks: Vec::new(),
             asked: Vec::new(),
+            to_bots: Vec::new(),
             session: String::new(),
             cleared: false,
             refused: false,
@@ -402,8 +406,8 @@ impl Team {
         }
     }
 
-    /// Whether the Bot is to answer to what waits for it.
-    fn wakes(&self) -> bool {
+    /// Whether a worker said something that the Bot is to answer to.
+    pub fn wakes(&self) -> bool {
         !self.refused && self.replies.iter().any(|reply| reply.wakes)
     }
 
@@ -561,6 +565,10 @@ impl Team {
             Tool::ListBots {} => self.ask(conversations, call, OfBots::List),
             Tool::CreateBot(bot) => self.ask(conversations, call, OfBots::Create(bot)),
             Tool::UpdateBot(bot) => self.ask(conversations, call, OfBots::Update(bot)),
+            Tool::MessageBot(letter) => {
+                self.to_bots.push((call.question.clone(), letter));
+                self.asked.push(call);
+            }
         }
     }
 
@@ -569,6 +577,41 @@ impl Team {
         let question = call.question.clone();
         conversations.tell(&self.bot, What::Asks { question, what });
         self.asked.push(call);
+    }
+
+    pub fn take_letters(&mut self) -> Vec<(String, mcp::Letter)> {
+        mem::take(&mut self.to_bots)
+    }
+
+    /// Whether the Bot still waits for the tool with this question.
+    pub fn waits_for(&self, question: &str) -> bool {
+        self.asked.iter().any(|call| call.question == question)
+    }
+
+    /// Whether this has it have another conversation, which knows nothing of the one before.
+    pub fn is_cleared_by(&self, news: &News) -> bool {
+        matches!(news, News::Says(Says::Has { session, .. }) if *session != self.session)
+    }
+
+    pub fn is_refused(&self) -> bool {
+        self.refused
+    }
+
+    /// The Bot is not left alone any more, until it runs into that again.
+    pub fn tries_again(&mut self) {
+        self.refused = false;
+    }
+
+    /// Whether the Bot will hear of a worker by itself. A command that one left running does
+    /// not count.
+    pub fn goes_on(&self, conversations: &Conversations) -> bool {
+        let is_at_work = |hand: &Hand| {
+            let at = conversations.get(&self.name(hand.is.number));
+            !hand.waiting.is_empty()
+                || !hand.calls.is_empty()
+                || at.is_some_and(|at| at.is_running() && !at.is_free())
+        };
+        self.wakes() || self.workers.iter().any(is_at_work)
     }
 
     /// Hako did what this question asked for, unless nobody waits for it any more.
@@ -1324,7 +1367,7 @@ fn reason(why: NotStarted) -> String {
 
 /// A random UUID, which Claude Code wants for what is said and for each
 /// conversation.
-fn uuid() -> String {
+pub fn uuid() -> String {
     let mut bytes = [0; 16];
     File::open("/dev/urandom")
         .and_then(|mut random| random.read_exact(&mut bytes))

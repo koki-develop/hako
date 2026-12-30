@@ -10,6 +10,7 @@ pub fn sentence(about: &About) -> String {
         About::MakeBot(name) => format!("Bot「{name}」の作成を許可しますか？"),
         About::ChangeBot(name) => format!("Bot「{name}」の更新を許可しますか？"),
         About::RenameBot(name) => format!("Bot「{name}」の名前の変更を許可しますか？"),
+        About::MessageBot(name) => format!("Bot「{name}」へのメッセージの送信を許可しますか？"),
         About::Use(tool) => spaced(tool, "の使用を許可しますか？"),
         About::Ask(question)
         | About::OfServer {
@@ -61,6 +62,7 @@ fn kind(about: &About) -> String {
         About::MakeBot(_) => "Bot の作成の許可".into(),
         About::ChangeBot(_) => "Bot の更新の許可".into(),
         About::RenameBot(_) => "Bot の名前の変更の許可".into(),
+        About::MessageBot(_) => "メッセージの送信の許可".into(),
         About::Ask(_) => "質問への回答".into(),
         About::OfServer { wants, .. } => format!("MCP サーバーからの{}", of_server(*wants)),
     }
@@ -119,6 +121,10 @@ mod tests {
             (
                 About::RenameBot("レビュー".into()),
                 "Bot の名前の変更の許可を求めています",
+            ),
+            (
+                About::MessageBot("レビュー".into()),
+                "メッセージの送信の許可を求めています",
             ),
             (
                 server_asks(Wanted::Answer),

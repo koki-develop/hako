@@ -89,6 +89,7 @@ fn says_what_the_user_says_and_shows_what_comes_of_it() {
         runs: Box::default(),
         asking: vec![],
         known: vec![],
+        awaits: vec![],
     };
     assert_eq!(hako.told(), empty(State::Idle));
     assert_eq!(hako.told(), Told::Now(State::Preparing));

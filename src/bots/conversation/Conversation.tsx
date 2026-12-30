@@ -15,7 +15,14 @@ import { Asking } from "../asking/Asking";
 import { wholeOf } from "../asking/asks";
 import { answersOf, type Asked, type Choosing } from "../asking/choosing";
 import type { Filled } from "../asking/filling";
-import { type Answer, outputOfStep, type Question, type Row, type What } from "../backend";
+import {
+  type Answer,
+  type Awaited,
+  outputOfStep,
+  type Question,
+  type Row,
+  type What,
+} from "../backend";
 import { Answers } from "./Answers";
 import { BotLine } from "./BotLine";
 import { Compacted } from "./Compacted";
@@ -23,9 +30,9 @@ import { Decided } from "./Decided";
 import { Finished } from "./Finished";
 import { Markdown } from "./Markdown";
 import { plain } from "./markup";
-import { MessageLine } from "./MessageLine";
+import { PassedLine, ToldLine } from "./MessageLine";
 import { Outcome } from "./Outcome";
-import { NOTHING_OPEN, ofMessage, openedOne, type Opened, partsOf } from "./past";
+import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";
 import { Bubble } from "./Said";
 import { Steps } from "./Steps";
 import { lastAnswer, lastItem, lastTrouble, saidIn, type Talk } from "./talk";
@@ -240,6 +247,24 @@ export function Conversation({
               />
             );
           }
+          if (what.type === "message") {
+            const other = bots.find((bot) => bot.id === what.bot);
+            // One that broke off does not go on once the reply is there.
+            const waits = what.did === "sent" && talk.state.type !== "failed";
+            const isOf = ({ request }: Awaited) => request === what.request;
+            const awaited = waits ? talk.awaits.find(isOf) : undefined;
+            return (
+              <PassedLine
+                key={id}
+                talk={talk.bot}
+                id={id}
+                of={{ ...what, name: other?.name ?? what.name }}
+                picture={other !== undefined && <BotMark mark={other.mark} small />}
+                awaited={awaited}
+                onOpened={stay}
+              />
+            );
+          }
           const came = talk.came[id];
           if (came !== undefined && what.type === "answer") {
             const isComing = coming?.item === id;
@@ -387,7 +412,7 @@ type ShownProps = {
   // The ID of the conversation.
   talk: string;
   id: string;
-  what: Exclude<What, { type: "worker" | "bot" }>;
+  what: Exclude<What, { type: "worker" | "bot" | "message" }>;
   name: string;
   // The Bot.
   by: string;
@@ -413,9 +438,9 @@ const Shown = memo(function Shown({
       return <Bubble parts={what.parts} />;
     case "told":
       return (
-        <MessageLine
+        <ToldLine
           picture={<BotMark mark={mark} small />}
-          words={ofMessage(by)}
+          name={by}
           text={what.text}
           onOpened={onOpened}
         />

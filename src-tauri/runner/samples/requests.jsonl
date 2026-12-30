@@ -4,6 +4,9 @@
 {"conversation":"b1/w1","ask":{"Choose":{"model":"opus","effort":null}}}
 {"conversation":"b1","ask":{"Answer":{"question":"q1","done":{"Ok":"done"},"meta":{"name":"n"}}}}
 {"conversation":"b1","ask":{"Answer":{"question":"q2","done":{"Err":"not done"},"meta":null}}}
+{"conversation":"b1","ask":{"MayMessage":{"question":"q1","names":{"Ok":{"from":"n","to":"m"}}}}}
+{"conversation":"b1","ask":{"MayMessage":{"question":"q2","names":{"Err":"not there"}}}}
+{"conversation":"b1","ask":"NotReached"}
 {"conversation":"b1/w1","ask":{"CatchUp":{"after":3}}}
 {"conversation":"b1/w1","ask":{"Forget":{"through":3}}}
 {"conversation":"b1","ask":"Stop"}

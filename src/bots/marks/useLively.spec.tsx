@@ -16,6 +16,7 @@ const row = (id: string, name: string, more: Partial<Row> = {}): Row => ({
   asks: false,
   unread: false,
   atWork: false,
+  awaits: false,
   workers: [],
   expanded: false,
   ...more,
@@ -151,6 +152,7 @@ test("keeps still the small mark over the conversation with a worker", async () 
     runs: { chosen: { model: null, effort: null }, now: null, models: [] },
     asking: [],
     known: [],
+    awaits: [],
   };
   act(() => news.onmessage({ bot: worker.id, type: "opened", value: talk }));
   await passes(0.1);

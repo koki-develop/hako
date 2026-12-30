@@ -94,7 +94,11 @@ fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
     let messages = messages.take_while(|message| message["role"] != "assistant");
     let said: Vec<&str> = messages.flat_map(texts).collect();
     let to_use = said.iter().find_map(|text| {
+        // Another Bot can say it too, and give the ID of what it asks for.
+        let text = text.trim_end().trim_end_matches("\n</bot>");
         let (tool, input) = text.lines().last()?.strip_prefix("use ")?.split_once(' ')?;
+        let request = text.split_once("request=\"").map(|(_, rest)| &rest[..8]);
+        let input = input.replace("REQUEST", request.unwrap_or("REQUEST"));
         let id = format!("toolu_{}", input.len());
         // The questions that Claude Code asks for itself have none. What was said
         // before the user stopped it comes along with what was said after.
@@ -371,7 +375,7 @@ impl Hako {
             Told::Queue(queue) => self.queue = queue,
             Told::Held(held) => self.held = held,
             Told::Runs(runs) => self.runs = runs,
-            Told::Answered | Told::Commands | Told::GoTo | Told::Task(_) => {}
+            Told::Answered | Told::Commands | Told::GoTo | Told::Task(_) | Told::Awaits(_) => {}
             Told::Returned(back) => self.returned.push(said::text(&back.parts)),
         }
     }
@@ -466,6 +470,7 @@ impl Hako {
                 ..
             } => format!("{name} {before:?} +{added} -{removed}"),
             Shown::Server(of) => format!("{:?}", of.became),
+            Shown::Message { name, did, .. } => format!("{name} {did:?}"),
             other => panic!("{other:?}"),
         };
         self.items.iter().map(words).collect()
@@ -980,6 +985,88 @@ fn makes_and_changes_bots_and_shows_it_the_same_after_hako_quit() {
     assert!(last().contains("厳しく。") && last().contains("調べもの"));
 }
 
+/// The user has Claude Code not look into it, as nobody does so here.
+#[test]
+#[ignore = "needs Claude Code"]
+fn asks_another_bot_and_is_told_what_it_replied_or_that_it_did_not() {
+    let (folder, questions, bots, bot, claude_code) = ready();
+    let allow = json!({ "permissions": { "allow": ["mcp__hako__message_bot"] } });
+    settings(&folder, &allow);
+    let other = bots.make("レビュー", 1, "").unwrap().id;
+    let sends = |input: &Value| format!("use mcp__hako__message_bot {input}");
+    let was_asked = |text: &str| {
+        let questions = questions.lock().unwrap();
+        questions.iter().any(|question| question.contains(text))
+    };
+
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let reply = sends(&json!({"bot": bot, "message": "見た", "reply_to": "REQUEST"}));
+    hako.send(&sends(
+        &json!({"bot": other, "message": format!("見て\n{reply}")}),
+    ));
+    let count = |hako: &Hako, words: &str| hako.shown().iter().filter(|is| *is == words).count();
+    hako.until(|hako| count(hako, "レビュー GotReply") == 1 && count(hako, "fine") == 2);
+    hako.until_idle();
+    assert!(was_asked("name=\\\"Hako\\\" kind=\\\"request"));
+    assert!(was_asked("name=\\\"レビュー\\\" kind=\\\"reply"));
+
+    // It says something, and that is all.
+    hako.send(&sends(&json!({"bot": other, "message": "忘れて"})));
+    hako.until(|hako| count(hako, "レビュー Ended") == 1 && count(hako, "fine") == 4);
+    hako.until_idle();
+    let shown: Vec<_> = hako
+        .shown()
+        .into_iter()
+        .filter(|is| is.starts_with("レビュー"))
+        .collect();
+    let expected = ["Sent", "GotReply", "Sent", "Ended"];
+    assert_eq!(shown, expected.map(|did| format!("レビュー {did}")));
+    let rows = hako.talks.rows().unwrap();
+    assert!(rows.iter().all(|row| !row.awaits));
+    assert!(rows.iter().any(|row| row.id == other && !row.unread));
+
+    // The first times are Hako's own.
+    let shown = hako.shown();
+    drop(hako.quit());
+    let mut next = self::hako(&folder, &bot, &claude_code);
+    assert_eq!(next.shown(), shown);
+    next.open(&other);
+    assert_eq!(
+        next.shown(),
+        [
+            "Hako Received",
+            "Hako Replied",
+            "fine",
+            "Hako Received",
+            "fine"
+        ]
+    );
+}
+
+/// Without it, the one that asked hears so too.
+#[test]
+#[ignore = "needs Claude Code"]
+fn a_bot_whose_reply_claude_code_did_not_let_through_did_not_reply() {
+    let (folder, questions, bots, bot, claude_code) = ready();
+    let other = bots.make("レビュー", 1, "").unwrap().id;
+    let sends = |input: &Value| format!("use mcp__hako__message_bot {input}");
+    // Only the one to the other Bot is let through.
+    let hook = json!({"hookEventName": "PreToolUse", "permissionDecision": "allow"});
+    let out = json!({ "hookSpecificOutput": hook });
+    let command = format!("grep -q 'reply_to\":' || echo '{out}'");
+    settings(
+        &folder,
+        &json!({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": command}]}]}}),
+    );
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let reply = sends(&json!({"bot": bot, "message": "見た", "reply_to": "REQUEST"}));
+    let asks = json!({"bot": other, "message": format!("見て\n{reply}")});
+    hako.send(&sends(&asks));
+    hako.until(|hako| hako.shown().contains(&"レビュー Ended".to_string()));
+    let questions = questions.lock().unwrap();
+    assert!(questions.iter().any(|all| all.contains("was not run")));
+}
+
 /// Here the check of auto mode has nobody to ask, and what it did not let through is not
 /// done.
 #[test]
@@ -1351,6 +1438,12 @@ fn deletes_nothing_old_that_the_user_has_in_claude_code() {
     looked("a worker");
 }
 
+/// The Bot with this ID, as two that were made at once can come in any order.
+fn one(bots: &Bots, id: &str) -> Bot {
+    let mut all = bots.all().unwrap().unwrap().into_iter();
+    all.find(|bot| bot.id == id).unwrap()
+}
+
 /// All that Claude Code has of it, but nothing of the user and of another Bot. With the
 /// settings of the user in a git repository, Claude Code takes the Bots for a part of it.
 #[test]
@@ -1390,7 +1483,7 @@ fn deletes_a_bot_with_its_worker() {
         let since = Instant::now();
         let of_worker = loop {
             assert!(since.elapsed() < LIMIT);
-            let workers = bots.all().unwrap().unwrap().remove(0).workers;
+            let workers = one(&bots, &bot).workers;
             // It gets a file a moment after it began.
             let mut sessions = workers.iter().flat_map(|worker| &worker.sessions);
             if let Some(file) = sessions.find_map(|id| hako.talks.log(id).unwrap()) {
@@ -1398,7 +1491,7 @@ fn deletes_a_bot_with_its_worker() {
             }
             thread::sleep(Duration::from_millis(20));
         };
-        let own = hako.talks.log(&bots.all().unwrap().unwrap()[0].sessions[0]);
+        let own = hako.talks.log(&one(&bots, &bot).sessions[0]);
         let own = own.unwrap().unwrap();
         let memory = own.with_file_name("memory");
         write(&memory.join("MEMORY.md"), "a");

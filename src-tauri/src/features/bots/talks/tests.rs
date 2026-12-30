@@ -26,6 +26,7 @@ mod bots;
 mod deleting;
 mod hooks;
 mod listing;
+mod messages;
 mod running;
 mod saying;
 mod unfinished;

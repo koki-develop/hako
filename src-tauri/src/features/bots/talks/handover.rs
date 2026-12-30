@@ -116,8 +116,9 @@ impl Talks {
         &self,
         give: impl FnOnce(Value, Pipes) -> Result<(), String>,
     ) -> Result<(), String> {
-        // One that is on its way to the Trash is so for some seconds.
-        let deletes = |all: &mut All| !all.deleting.is_empty();
+        // One that is on its way to the Trash is so for some seconds, and a conversation that a
+        // Bot has something for can be long.
+        let deletes = |all: &mut All| !all.deleting.is_empty() || all.checking > 0;
         let waited = self
             .0
             .stopped
@@ -354,6 +355,8 @@ impl Talk {
             || self.stage == Stage::Preparing
             || self.waiting.is_any()
             || !self.unheard.is_empty()
+            || !self.awaits.is_empty()
+            || self.is_next
             || is_to_wake
             || self.left_schedules)
     }
@@ -376,6 +379,8 @@ fn may_hand_on(all: &All) -> Result<(), String> {
         Err("the Bots are ending".into())
     } else if !all.deleting.is_empty() {
         Err("a Bot is being deleted".into())
+    } else if all.checking > 0 {
+        Err("a Bot is about to message another one".into())
     } else {
         Ok(())
     }
@@ -416,6 +421,7 @@ mod tests {
             include_str!("handover/1.json"),
             include_str!("handover/2.json"),
             include_str!("handover/3.json"),
+            include_str!("handover/4.json"),
         ];
         for sample in samples {
             let got: Got = serde_json::from_str(sample).unwrap();

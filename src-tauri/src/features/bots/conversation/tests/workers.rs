@@ -40,7 +40,7 @@ pub fn called(id: &str, name: &str, input: &Value) -> String {
         .to_string()
 }
 
-fn gave(id: &str, text: &str, is_error: bool) -> String {
+pub fn gave(id: &str, text: &str, is_error: bool) -> String {
     let content = json!([{"type": "tool_result", "tool_use_id": id, "is_error": is_error,
         "content": [{"type": "text", "text": text}]}]);
     json!({"type": "user", "uuid": format!("{id}-gave"), "timestamp": "t",
@@ -49,7 +49,7 @@ fn gave(id: &str, text: &str, is_error: bool) -> String {
 }
 
 /// What Claude Code keeps of what the Bot was told, and of what waited together with it.
-fn kept_told(ids: &[&str], text: &str) -> String {
+pub fn kept_told(ids: &[&str], text: &str) -> String {
     let (id, merged) = ids.split_last().unwrap();
     json!({"type": "user", "uuid": id, "isMeta": true, "timestamp": "t",
         "origin": {"kind": "unclassified"}, "mergedSendUuids": merged,
@@ -57,7 +57,7 @@ fn kept_told(ids: &[&str], text: &str) -> String {
     .to_string()
 }
 
-fn said(id: &str, text: &str) -> String {
+pub fn said(id: &str, text: &str) -> String {
     json!({"type": "user", "uuid": id, "timestamp": "t", "origin": {"kind": "human"},
         "message": {"content": text}})
     .to_string()

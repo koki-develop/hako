@@ -2,6 +2,7 @@
 // here draws or asks anything.
 
 import type {
+  Awaited,
   Change,
   Item,
   Known,
@@ -39,6 +40,8 @@ export type Talk = {
   asking: WorkerAsks[];
   // The workers that it ever had.
   known: Known[];
+  // What it waits for other Bots to reply to.
+  awaits: Awaited[];
   // Whether there is nothing before the first item.
   whole: boolean;
   // When it last went on, in milliseconds, after it waited for an answer or the
@@ -76,6 +79,7 @@ export function told(talk: Talk | null, open: string | null, news: News): Talk |
   if (news.type === "commands") return { ...talk, offers: talk.offers + 1 };
   if (news.type === "asking") return { ...talk, asking: news.value };
   if (news.type === "known") return { ...talk, known: news.value };
+  if (news.type === "awaits") return { ...talk, awaits: news.value };
   if (news.type === "changed") return withChanges(talk, news.value);
   return talk;
 }
@@ -181,14 +185,15 @@ function isSaid({ what }: Item): boolean {
   return ["printed", "unknown", "trouble"].includes(what.type);
 }
 
-// The last one but for what came from the workers, which can be at any time.
+// The last one but for what came from the workers and other Bots, which can be at any time.
 export function lastItem(items: Item[]): Item | undefined {
   let at = items.length - 1;
-  while (at >= 0 && isFromWorker(items[at])) at--;
+  while (at >= 0 && isAside(items[at])) at--;
   return items[at];
 }
 
-function isFromWorker({ what }: Item): boolean {
+function isAside({ what }: Item): boolean {
+  if (what.type === "message") return ["received", "gotReply", "ended"].includes(what.did);
   return what.type === "worker" && ["done", "failed", "notAllowed"].includes(what.did);
 }
 

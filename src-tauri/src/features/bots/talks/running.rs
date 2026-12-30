@@ -10,7 +10,8 @@ use hako_runner::app::Why;
 use hako_runner::claude::{self, Answered, Says, State as Doing, session};
 use hako_runner::keep;
 use hako_runner::messages::{
-    Ask, Event, INITIALIZED, Keep, Message, NotStarted, Numbered, Session, Start, What, Workers,
+    Ask, Event, INITIALIZED, Keep, Message, NotStarted, Numbered, OfBots, Session, Start, What,
+    Workers,
 };
 use hako_runner::{Over, Said, settings};
 use serde_json::json;
@@ -22,6 +23,7 @@ use super::super::conversation::{Change, Conversation, said_at};
 use super::super::holdup::Holdup;
 use super::super::instructions;
 use super::super::trouble::Trouble;
+use super::bots::NO_BOT;
 use super::workers::{self, Hand, bot_of};
 use super::{
     All, Asks, GO_ON, Now, PATIENCE, SignIn, Stage, Talk, Talks, deleting, in_order, new_uuid,
@@ -355,7 +357,7 @@ impl Talks {
     /// Takes in what the Hako Bots with this number says.
     fn hear(&self, number: u64, said: Said) {
         let mut all = self.lock();
-        let is_it = |(is, _): &(u64, Asks)| *is == number;
+        let is_it = move |(is, _): &(u64, Asks)| *is == number;
         if !all.hako_bots.as_ref().is_some_and(is_it) {
             return;
         }
@@ -398,6 +400,33 @@ impl Talks {
             }) => self.caught_up(&mut all, &id, kept, unanswered),
             Said::Message(Message {
                 conversation: id,
+                what:
+                    What::Asks {
+                        question,
+                        what: OfBots::Message(to),
+                    },
+            }) => {
+                // The one that is to get it may have to be read first.
+                all.checking += 1;
+                drop(all);
+                let talks = self.clone();
+                thread::spawn(move || {
+                    let names = talks.may_message(&id, &to);
+                    let mut all = talks.lock();
+                    all.checking -= 1;
+                    talks.0.stopped.notify_all();
+                    // It can be deleted by now, and Hako Bots was told so before this.
+                    let names = names.and_then(|names| {
+                        let is_there = all.list.contains_key(&to.bot);
+                        is_there.then_some(names).ok_or(NO_BOT.into())
+                    });
+                    if let Some((_, ask)) = all.hako_bots.as_ref().filter(|bots| is_it(bots)) {
+                        ask.ask(request(&id, Ask::MayMessage { question, names }));
+                    }
+                });
+            }
+            Said::Message(Message {
+                conversation: id,
                 what: What::Asks { question, what },
             }) => {
                 drop(all);
@@ -438,6 +467,7 @@ impl Talks {
             let any_worker = of_bot.iter().any(|(_, hand, _)| hand.is.working);
             self.change(all, &id, |talk, _| {
                 talk.unheard.clear();
+                talk.is_alone();
                 let was_at_work = talk.is_at_work();
                 talk.forget();
                 let of_worker = talk.worker.as_mut().is_some_and(Hand::over);
@@ -492,6 +522,7 @@ impl Talks {
         for id in in_order(all) {
             self.change(all, &id, |talk, _| {
                 talk.unheard.clear();
+                talk.is_alone();
                 talk.forget();
                 if let Some(hand) = &mut talk.worker {
                     hand.over();
@@ -557,7 +588,7 @@ impl Talks {
             self.start_with_bot(all, id);
         }
         let talk = all.talks.get_mut(id);
-        talk.is_some_and(|talk| mem::take(&mut talk.is_needed))
+        talk.is_some_and(|talk| mem::take(&mut talk.is_needed) || talk.is_to_begin())
     }
 
     /// Takes in what happened to a Bot or a worker.
@@ -704,6 +735,11 @@ impl Talks {
                 let any_new = unheard.iter().any(|worker| !talk.unheard.contains(worker));
                 talk.is_needed = any_new && talk.stage == Stage::Off && talk.failure.is_none();
                 talk.unheard = unheard;
+                Vec::new()
+            }
+            Event::WithBots { awaits, next } => {
+                talk.awaits = awaits;
+                talk.is_next = next;
                 Vec::new()
             }
             Event::Runs { model, effort } => {

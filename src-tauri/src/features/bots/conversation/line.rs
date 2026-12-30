@@ -46,6 +46,9 @@ pub struct Line {
     #[serde(rename = "noCommandRan", default)]
     pub no_command_ran: bool,
     pub origin: Option<Origin>,
+    /// Of what is kept: what is said to Claude in one turn has the same.
+    #[serde(rename = "promptId")]
+    pub prompt: Option<String>,
 
     pub message: Option<Message>,
     /// What a command of Claude Code itself printed, as it is kept.

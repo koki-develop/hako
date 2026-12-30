@@ -28,7 +28,7 @@ The parts there are, and what each is for. Take one of these before you make ano
 | ask before something is lost                         | `Question.tsx`                                                                                                                                  |
 | say what failed                                      | one line in `--danger` where it happened; in a conversation `bots/conversation/Trouble.tsx`, above the box to write in `bots/composer/Held.tsx` |
 | say in a conversation what is no failure             | the quiet line of a step (`bots/conversation/Line.tsx`), which opens what it is about                                                           |
-| say that a message came which the user did not write | the same line with a picture of who sent it (`bots/conversation/MessageLine.tsx`), which opens the message                                      |
+| say what went between two Bots, or was told a worker | the same line with a picture of the other Bot (`bots/conversation/MessageLine.tsx`), which opens the message                                    |
 | warn of what may deceive the user                    | `AlertMark` and a line in `--danger`, below the question (`bots/asking/OfServer.tsx`)                                                           |
 | say that a list is empty                             | one quiet line in its place                                                                                                                     |
 | let something float                                  | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                                                                                             |
@@ -86,13 +86,17 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - It is blue. It was as dark as text, and so was lost among it and looked like the mark of a chosen answer, which is a dark round as well. What is new is another thing than what is chosen, so it looks like another thing.
 - Not red: an answer that came is no failure. [Mail](https://support.apple.com/en-gb/guide/mail/mlhlp1010) on the Mac has a blue dot for the same.
 - The ring of the keyboard is the same blue. A dot and a line around something are told apart by their shape, and a second blue would only be one more to tell apart.
+- What a Bot says when another one asked, and not the user, brings neither the dot in the list nor a notice: the one that asked tells the user what comes of it, and there would be two for one thing. When it needs the user, for a permission or as it broke off, it says so as ever.
 
-## What a Bot tells its worker
+## What Bots say to each other, and to their workers
 
 - Only what the user said is in a bubble, their answers to a question included. What the Bot wrote was in one too, with its picture, and read as if the user had said it.
-- It is a line that opens, as a step is. The user wants what comes of it, and seldom how the Bot put it. The answers can be read with it closed, as what the worker is for stands above the conversation.
-- It has more room above it than a step, 24px, as it starts something new. With less, it reads as part of the answer before it.
+- It is a line that opens, as a step is. The user wants what comes of it, and seldom how the Bot put it. The answers can be read with it closed, as what the worker is for stands above the conversation, and a Bot tells the user what another one replied.
+- What comes unasked has more room above it than a step, 24px, as it starts something new. With less, it reads as part of the answer before it. What the Bot sends, and a reply it gets, goes on with what it is at, and has the room of a step.
 - The picture is that of the list, so that the Bot is known before its name is read. It is 20px, as the line is 23px high.
+- While a Bot waits for a reply, the line of what it sent says so, with a spinner and the time, and says that it was sent once that is over. The Bot can be done with its answer by then or go on with something else, so a line at the end, as while it works, would be wrong. Its row in the list has the spinner too: with no sign it looks as if it were done.
+- The Bot that was asked has a line for its reply as well. Without it, the short answer after that reads as if it were for the user.
+- That no reply comes is a line which does not open, as there is no message.
 
 ## The bubble of what waits for an answer
 

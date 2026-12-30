@@ -1,9 +1,11 @@
-//! What a Bot is told of its workers. It is text in the conversation of the Bot, as
-//! that is all there is to say something to Claude Code with, and Hako finds it there
-//! again to show it. So how it is written and how it is read are both in here.
+//! What a Bot is told of its workers, and by the other Bots. It is text in the conversation
+//! of the Bot, as that is all there is to say something to Claude Code with, and Hako finds
+//! it there again to show it. So how it is written and how it is read are both in here.
 
 use std::fmt::Write;
 use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
 
 use crate::messages::Worker;
 
@@ -27,19 +29,24 @@ pub const HALTED: &str = "stopped by a hook of the user";
 /// when Hako is closed, and nothing else tells the two apart.
 const BY_ITSELF: &str = "Claude Code ended by itself: ";
 
-const START: &str = "<worker id=\"w";
-const END: &str = "\n</worker>";
+const WORKER: (&str, &str) = ("<worker id=\"w", "\n</worker>");
+const BOT: (&str, &str) = ("<bot id=\"", "\n</bot>");
 const ROSTER: (&str, &str) = ("<workers>\n", "</workers>");
 
-/// Something of a worker that is worth a line in the conversation of its Bot.
+/// Something that is worth a line in the conversation of the Bot that is told of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Report {
     /// Which one of the text it is, from 0, with those that are not worth a line.
     pub at: usize,
-    pub worker: u64,
-    pub how: How,
-    /// What the worker said, or what went wrong.
+    pub of: Of,
+    /// What the worker or the Bot said, or what went wrong.
     pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Of {
+    Worker(u64, How),
+    Bot(OfBot),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,10 +57,60 @@ pub enum How {
     NotAllowed,
 }
 
+/// What came from another Bot, or of what it was asked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OfBot {
+    /// The ID of that Bot.
+    pub bot: String,
+    pub name: String,
+    pub kind: Kind,
+    /// The ID of the request that it is, or that it is about.
+    pub request: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    Request,
+    Reply,
+    /// It does nothing more for the request, and did not reply.
+    Ended,
+}
+
+impl Kind {
+    const ALL: [Kind; 3] = [Kind::Request, Kind::Reply, Kind::Ended];
+
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Request => "request",
+            Kind::Reply => "reply",
+            Kind::Ended => "ended without a reply",
+        }
+    }
+}
+
+/// What a Bot is told by another one, or of it.
+pub fn of_bot(of: &OfBot, notes: &[&str], text: &str) -> String {
+    let (start, end) = BOT;
+    let mut whole = format!(
+        "{start}{}\" name=\"{}\" kind=\"{}\" request=\"{}\">\n",
+        of.bot,
+        attribute(&of.name),
+        of.kind.name(),
+        of.request,
+    );
+    for note in notes {
+        let _ = writeln!(whole, "<note>{note}</note>");
+    }
+    let _ = write!(whole, "{}{end}", inside(text));
+    whole
+}
+
 /// What a Bot is told of a worker.
 pub fn write(is: &Worker, state: &str, logs: &[PathBuf], notes: &[String], text: &str) -> String {
+    let (start, end) = WORKER;
     let mut whole = format!(
-        "{START}{}\" title=\"{}\" state=\"{state}\" folder=\"{}\">\n",
+        "{start}{}\" title=\"{}\" state=\"{state}\" folder=\"{}\">\n",
         is.number,
         attribute(&is.title),
         attribute(&is.works_in.to_string_lossy()),
@@ -64,7 +121,7 @@ pub fn write(is: &Worker, state: &str, logs: &[PathBuf], notes: &[String], text:
     for note in notes {
         let _ = writeln!(whole, "<note>{}</note>", inside(note));
     }
-    let _ = write!(whole, "{}{END}", inside(text));
+    let _ = write!(whole, "{}{end}", inside(text));
     whole
 }
 
@@ -108,30 +165,54 @@ pub fn read(text: &str) -> Vec<Report> {
         .map_or(text, |(_, rest)| rest);
     let mut reports = Vec::new();
     let mut at = 0;
-    while let Some((_, element)) = rest.split_once(START) {
-        let Some((tag, inner)) = split_tag(element) else {
+    loop {
+        // What is in one of them can look like one of the others.
+        let next = [WORKER, BOT].into_iter().filter_map(|kind| {
+            let at = rest.find(kind.0)?;
+            Some((at, kind))
+        });
+        let Some((start, kind)) = next.min_by_key(|(at, _)| *at) else {
             break;
         };
-        let Some((inner, after)) = inner.split_once(END) else {
+        let Some((tag, inner)) = split_tag(&rest[start + kind.0.len()..]) else {
+            break;
+        };
+        let Some((inner, after)) = inner.split_once(kind.1) else {
             break;
         };
         rest = after;
-        let worker = tag.split('"').next().and_then(|number| number.parse().ok());
         let text = without_notes(inner);
-        if let (Some(worker), Some(how)) = (worker, how(state(tag), text)) {
-            let text = text
-                .replace("<\\/worker", "</worker")
-                .replace("<\\/note", "</note");
-            reports.push(Report {
-                at,
-                worker,
-                how,
-                text,
-            });
+        let of = if kind == WORKER {
+            of_worker(tag, text)
+        } else {
+            by_bot(tag)
+        };
+        if let Some(of) = of {
+            let text = outside(text);
+            reports.push(Report { at, of, text });
         }
         at += 1;
     }
     reports
+}
+
+fn of_worker(tag: &str, text: &str) -> Option<Of> {
+    let number = tag.split('"').next()?.parse().ok()?;
+    let state = value(tag, " state=").unwrap_or_default();
+    Some(Of::Worker(number, how(state, text)?))
+}
+
+fn by_bot(tag: &str) -> Option<Of> {
+    let kind = value(tag, " kind=")?;
+    Some(Of::Bot(OfBot {
+        bot: tag.split('"').next()?.into(),
+        name: value(tag, " name=")?
+            .replace("&lt;", "<")
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&"),
+        kind: Kind::ALL.into_iter().find(|known| known.name() == kind)?,
+        request: value(tag, " request=")?.into(),
+    }))
 }
 
 fn how(state: &str, text: &str) -> Option<How> {
@@ -159,14 +240,14 @@ fn split_tag(text: &str) -> Option<(&str, &str)> {
 }
 
 /// No value has a quote in it, so every second part is a name. A title can look like one.
-fn state(tag: &str) -> &str {
+fn value<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let mut parts = tag.split('"').skip(1);
-    while let (Some(name), Some(value)) = (parts.next(), parts.next()) {
-        if name == " state=" {
-            return value;
+    while let (Some(this), Some(value)) = (parts.next(), parts.next()) {
+        if this == name {
+            return Some(value);
         }
     }
-    ""
+    None
 }
 
 /// What is after the logs and the notes, which can have several lines.
@@ -182,10 +263,20 @@ fn without_notes(mut text: &str) -> &str {
     text
 }
 
-/// Text that cannot end the tag it is in.
+/// The names of the tags that a text cannot end when it is in one.
+const TAGS: [&str; 4] = ["worker", "bot", "note", "log"];
+
 fn inside(text: &str) -> String {
-    text.replace("</worker", "<\\/worker")
-        .replace("</note", "<\\/note")
+    TAGS.iter().fold(text.into(), |text, tag| {
+        text.replace(&format!("</{tag}"), &format!("<\\/{tag}"))
+    })
+}
+
+/// The text as it was before that.
+fn outside(text: &str) -> String {
+    TAGS.iter().fold(text.into(), |text, tag| {
+        text.replace(&format!("<\\/{tag}"), &format!("</{tag}"))
+    })
 }
 
 fn attribute(text: &str) -> String {
@@ -222,8 +313,7 @@ mod tests {
     fn report(at: usize, worker: u64, how: How, text: &str) -> Report {
         Report {
             at,
-            worker,
-            how,
+            of: Of::Worker(worker, how),
             text: text.into(),
         }
     }
@@ -302,5 +392,47 @@ mod tests {
             let reports = how.map(|how| report(0, 1, how, text));
             assert_eq!(read(&whole), Vec::from_iter(reports), "{state} {text}");
         }
+    }
+
+    fn by(name: &str, kind: Kind) -> OfBot {
+        OfBot {
+            bot: "b-1".into(),
+            name: name.into(),
+            kind,
+            request: "r1".into(),
+        }
+    }
+
+    #[test]
+    fn reads_what_came_from_another_bot() {
+        let name = "\"a\" kind=\"reply\" > <b> &amp;";
+        let text = "<log>a</log>\na </note> </bot>\n\n<worker id=\"w1\" title=\"\" state=\"done\">\nb\n</worker>";
+        for kind in Kind::ALL {
+            for text in [text, ""] {
+                let of = by(name, kind);
+                let whole = of_bot(&of, &["how to reply"], text);
+                let of = Of::Bot(of);
+                let text = text.into();
+                assert_eq!(read(&whole), [Report { at: 0, of, text }], "{whole}");
+            }
+        }
+    }
+
+    #[test]
+    fn reads_nothing_out_of_what_another_one_says() {
+        let of = by("a", Kind::Reply);
+        let bot = |text: &str| of_bot(&of, &[], text);
+        let worker = |text: &str| write(&worker(1, "一"), DONE, &[], &[], text);
+        let (in_bot, in_worker) = (worker("b"), bot("a"));
+        let whole = format!("{}\n\n{}", worker(&in_worker), bot(&in_bot));
+        let expected = [
+            report(0, 1, How::Done, &in_worker),
+            Report {
+                at: 1,
+                of: Of::Bot(of.clone()),
+                text: in_bot,
+            },
+        ];
+        assert_eq!(read(&whole), expected);
     }
 }

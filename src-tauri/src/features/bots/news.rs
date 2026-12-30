@@ -61,6 +61,9 @@ pub struct Now {
     pub stopped: bool,
     /// How often it said something that there is to read.
     pub words: usize,
+    /// How much of what the user does not know ([`News::unknown_of`]) is for them, and not
+    /// for another Bot.
+    pub new: usize,
     /// The IDs of what it, or a worker of it, waits for an answer to, and whether the
     /// user looks at that.
     pub asks: Vec<(String, bool)>,
@@ -156,9 +159,9 @@ impl News {
             came.seen = std::mem::take(&mut self.unread);
         }
         if !now.at_work {
-            let known = std::mem::replace(&mut self.known, now.words);
+            self.known = now.words;
             if !now.seen && !now.stopped {
-                came.said = now.words.saturating_sub(known);
+                came.said = now.new;
                 came.broke_off = broke_off;
             }
         }
