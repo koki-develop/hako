@@ -937,6 +937,8 @@ fn makes_and_changes_bots_and_shows_it_the_same_after_hako_quit() {
     let mut hako = hako(&folder, &bot, &claude_code);
     let new = json!({"name": "レビュー", "instructions": "短く。\nやさしく。"});
     hako.say(&uses("create_bot", &new));
+    // It would reach any Claude Code there is with that.
+    assert!(!last().contains(r#""name":"ListAgents""#));
     let made = bots.all().unwrap().unwrap().pop().unwrap().id;
     assert!(last().contains(&format!("Made. Its ID is {made}.")));
     // It is for Hako alone.

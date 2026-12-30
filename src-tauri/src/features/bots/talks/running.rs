@@ -8,11 +8,11 @@ use std::{io, mem, thread};
 
 use hako_runner::app::Why;
 use hako_runner::claude::{self, Answered, Says, State as Doing, session};
-use hako_runner::keep::{self, KEEPS_ALL};
+use hako_runner::keep;
 use hako_runner::messages::{
     Ask, Event, INITIALIZED, Keep, Message, NotStarted, Numbered, Session, Start, What, Workers,
 };
-use hako_runner::{Over, Said};
+use hako_runner::{Over, Said, settings};
 use serde_json::json;
 
 use super::super::asked::Became;
@@ -314,11 +314,8 @@ impl Talks {
                         // It has notes in the place of what Claude Code remembers. The
                         // variable wins over the setting `autoMemoryEnabled`, and the user can
                         // have it at 0.
-                        json!({
-                            "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
-                            KEEPS_ALL.0: KEEPS_ALL.1,
-                        })
-                        .to_string(),
+                        settings::with("env", json!({"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}))
+                            .to_string(),
                     ],
                     arguments(instructions::of_bot(&bot.name)),
                 ]

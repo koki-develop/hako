@@ -582,6 +582,8 @@ fn has_notes_in_the_place_of_what_claude_code_remembers() {
     let expected = json!({
         "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
         KEEPS_ALL.0: KEEPS_ALL.1,
+        "crossSessionInbound": "refuse",
+        "permissions": {"deny": ["ListAgents"]},
     });
     assert_eq!(settings, expected);
     // So that its first search finds a folder.
