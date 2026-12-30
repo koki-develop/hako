@@ -14,6 +14,12 @@ impl Openings {
     pub fn of(&mut self, label: &str) -> &mut Opening {
         self.0.entry(label.to_owned()).or_default()
     }
+
+    /// Whether a window with the label was ever made here. Of any other window that closes
+    /// there is an [`Opening`] too, as all of them tell of it.
+    pub fn has_made(&self, label: &str) -> bool {
+        self.0.get(label).is_some_and(|opening| opening.made > 0)
+    }
 }
 
 /// A window, from the first ask for it until it closes.
@@ -209,6 +215,20 @@ mod tests {
         openings.of("settings").closed();
         assert_eq!(openings.of("welcome").page_drawn(1), IN_FRONT);
         assert_eq!(openings.of("settings").ask(), Ask::Make(2));
+    }
+
+    #[test]
+    fn only_a_window_that_was_made_here_counts() {
+        let mut openings = Openings::default();
+        assert!(!openings.has_made("settings"));
+        assert_eq!(openings.of("settings").ask(), Ask::Make(1));
+        assert_eq!(openings.of("bots").reopen(UNDER), Some(1));
+        openings.of("steps").closed();
+        for (label, has_made) in [("settings", true), ("bots", true), ("steps", false)] {
+            assert_eq!(openings.has_made(label), has_made, "{label}");
+        }
+        openings.of("settings").closed();
+        assert!(openings.has_made("settings"));
     }
 
     #[test]

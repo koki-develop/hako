@@ -140,7 +140,7 @@ pub fn start(app: &AppHandle) {
     permissions_read(app);
 }
 
-/// The permissions were read. On the main thread.
+/// The permissions were read ([`permissions::Told`]). On the main thread.
 pub fn permissions_read(app: &AppHandle) {
     if !is_there() {
         return;

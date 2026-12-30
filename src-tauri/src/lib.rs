@@ -131,6 +131,10 @@ pub fn run() {
         .manage(offers)
         .manage(base::permissions::AfterClosing::default())
         .manage(base::permissions::Needed::default())
+        // Every feature that goes by the permissions is registered here.
+        .manage(base::permissions::Told(vec![
+            features::switcher::permissions_read,
+        ]))
         .manage(base::permissions::steps::State::default())
         .manage(app::quit::State::default())
         .manage(app::welcome::State::default())

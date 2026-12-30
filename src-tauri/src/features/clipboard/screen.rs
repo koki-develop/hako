@@ -27,7 +27,7 @@ use crate::base::launcher::{self, WINDOW_LABEL};
 use crate::base::{copying, permissions};
 use crate::support::icon::{Appearance, with_pool};
 use crate::support::store::Failure;
-use crate::support::usage;
+use crate::support::{clipboard, usage};
 
 /// Tells the webview that the history it shows has changed, so it searches
 /// again with what is typed.
@@ -57,7 +57,7 @@ pub fn start(app: &AppHandle) {
     let followed = data_folder(app).and_then(|folder| {
         Clipboard::follow(
             move || super::open(&folder, period::kept_since()).map(Arc::new),
-            || super::access().lets_read(),
+            || clipboard::access().lets_read(),
             move |news| hear(&told, news),
         )
         .map_err(|error| error.to_string())
