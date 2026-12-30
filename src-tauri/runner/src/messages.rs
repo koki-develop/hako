@@ -196,7 +196,8 @@ pub enum Ask {
 pub struct Due {
     /// The UUID that it is said with.
     pub id: String,
-    /// What the Bot is told ([`crate::reports::of_schedule`]).
+    /// What the Bot is told: that of a schedule ([`crate::reports::of_schedule`]), or what it
+    /// had its own timer for.
     pub text: String,
 }
 

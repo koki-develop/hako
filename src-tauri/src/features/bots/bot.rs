@@ -22,6 +22,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::asked::{self, Asked};
 use super::schedules::Schedule;
+use super::talks::Wakeup;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bot {
@@ -65,6 +66,9 @@ pub struct Bot {
     /// What it does at set times. Hako has them here only for when it is opened again.
     #[serde(default)]
     pub schedules: Vec<Schedule>,
+    /// When it goes on by itself, if it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wakeup: Option<Wakeup>,
     /// What another part of Hako, or a newer Hako, has in the file.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -180,6 +184,7 @@ impl Bots {
             unfinished: BTreeMap::new(),
             carried_over: true,
             schedules: Vec::new(),
+            wakeup: None,
             rest: Map::new(),
         };
         fs::create_dir_all(self.folder(&bot.id))?;

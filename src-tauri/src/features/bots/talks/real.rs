@@ -1109,6 +1109,48 @@ fn does_what_it_made_a_schedule_for_also_after_hako_quit() {
     assert_eq!(self::hako(&folder, &bot, &claude_code).shown(), shown);
 }
 
+/// It had itself go on, in the way that a `/loop` does without an interval.
+#[test]
+#[ignore = "needs Claude Code"]
+fn goes_on_with_its_loop_also_after_hako_quit() {
+    let (folder, questions, bots, bot, claude_code) = ready();
+    settings(
+        &folder,
+        &json!({"permissions": {"allow": ["ScheduleWakeup"]}}),
+    );
+    let mut later = Clock::now();
+    later.now += 30 * 60_000;
+
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let timer = json!({"delaySeconds": 600, "reason": "a", "prompt": "/loop まだ見て"});
+    hako.say(&format!("use ScheduleWakeup {timer}"));
+    assert!(one(&bots, &bot).wakeup.is_some());
+    // The timer runs there.
+    hako.talks.look_at(&later);
+    hako.say("いち");
+    let went_on = || {
+        let questions = questions.lock().unwrap();
+        let has = |text: &str| questions.last().unwrap().contains(text);
+        has("<command-args>まだ見て") && has("self-pace")
+    };
+    assert!(!went_on());
+    let shown = hako.shown();
+    drop(hako.quit());
+
+    let mut hako = started(&folder, &bot, &claude_code);
+    hako.talks.look_at(&later);
+    hako.open(&bot);
+    hako.until(|hako| hako.shown().len() > shown.len());
+    hako.until_idle();
+    assert!(went_on());
+    assert_eq!(one(&bots, &bot).wakeup, None);
+    // Only what comes of it is there to see, also the next time.
+    let shown = [shown, vec!["fine".into()]].concat();
+    assert_eq!(hako.shown(), shown);
+    drop(hako.quit());
+    assert_eq!(self::hako(&folder, &bot, &claude_code).shown(), shown);
+}
+
 /// Without it, the one that asked hears so too.
 #[test]
 #[ignore = "needs Claude Code"]

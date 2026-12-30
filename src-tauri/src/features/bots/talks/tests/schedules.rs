@@ -72,13 +72,13 @@ fn is_start(ask: &Ask) -> bool {
 
 impl Outside {
     /// The clock is as many minutes later.
-    fn after(&self, minutes: i64) -> bool {
+    pub(super) fn after(&self, minutes: i64) -> bool {
         let mut clock = Clock::now();
         clock.now += minutes * MINUTE;
         self.talks.look_at(&clock)
     }
 
-    fn due(&self) -> Vec<Due> {
+    pub(super) fn due(&self) -> Vec<Due> {
         match self.asked() {
             Ask::Due(due) => due,
             other => panic!("{other:?}"),
@@ -86,7 +86,7 @@ impl Outside {
     }
 
     /// Hako Bots has it run for what is due, and it has that now.
-    fn begins(&self) -> (Hear, Vec<Due>) {
+    pub(super) fn begins(&self) -> (Hear, Vec<Due>) {
         self.start();
         let due = self.due();
         (self.hears.recv_timeout(LIMIT).unwrap(), due)
@@ -125,7 +125,7 @@ impl Outside {
     }
 
     /// Hako ends, and is opened again with what it kept.
-    fn opened_again(self) -> Outside {
+    pub(super) fn opened_again(self) -> Outside {
         drop(self.talks);
         opened(self.folder, self.bot, |_| Ok(Got::at("/claude")))
     }
