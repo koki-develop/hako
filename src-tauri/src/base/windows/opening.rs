@@ -15,8 +15,8 @@ impl Openings {
         self.0.entry(label.to_owned()).or_default()
     }
 
-    /// Whether a window with the label was ever made here. Of any other window that closes
-    /// there is an [`Opening`] too, as all of them tell of it.
+    /// Whether a window with the label was ever to be made here. Of any other window that
+    /// closes there is an [`Opening`] too, as all of them tell of it.
     pub fn has_made(&self, label: &str) -> bool {
         self.0.get(label).is_some_and(|opening| opening.made > 0)
     }
@@ -223,9 +223,10 @@ mod tests {
         assert!(!openings.has_made("settings"));
         assert_eq!(openings.of("settings").ask(), Ask::Make(1));
         assert_eq!(openings.of("bots").reopen(UNDER), Some(1));
-        openings.of("steps").closed();
-        for (label, has_made) in [("settings", true), ("bots", true), ("steps", false)] {
-            assert_eq!(openings.has_made(label), has_made, "{label}");
+        assert!(openings.has_made("settings") && openings.has_made("bots"));
+        for panel in ["launcher", "over", "switcher", "steps", "toast"] {
+            openings.of(panel).closed();
+            assert!(!openings.has_made(panel), "{panel}");
         }
         openings.of("settings").closed();
         assert!(openings.has_made("settings"));
