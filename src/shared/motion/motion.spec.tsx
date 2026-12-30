@@ -81,6 +81,15 @@ test("what goes stays in its place for a moment, and is no part of the page", as
   expect(words()).toEqual(["a", "c"]);
 });
 
+test("of a long text only its frame is seen going, as to lay it out again takes long", async () => {
+  render(<List first={["a", "b".repeat(20_000)]} />);
+  await show(() => setRows(["a"]));
+  const [gone] = page.going();
+  expect(gone.textContent).toBe("");
+  await page.ends();
+  expect(words()).toEqual(["a"]);
+});
+
 test("the page changes on at once while something goes", async () => {
   render(<List first={["a", "b", "c", "d"]} />);
   await show(() => setRows(["b", "c", "d"]));

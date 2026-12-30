@@ -17,6 +17,8 @@ export type Comes = (el: HTMLElement, isNew: boolean) => Leave;
 const FAR = 8;
 // How far a shadow or a ring goes out of what has it, to the sides. Those above and below are cut.
 const AROUND = 40;
+// How many letters in something take too long to lay out once more, only to see it go.
+const LONG = 10_000;
 
 // What goes out of sight, and how to end that.
 const going = new Map<HTMLElement, () => void>();
@@ -126,17 +128,19 @@ type Going = {
 
 /**
  * Puts what React is about to take out back in its place once it has, and has it go out of sight.
- * It is the element itself, as a copy would load its pictures again.
+ * It is the element itself, as a copy would load its pictures again, or its frame alone where a long
+ * text is in it.
  */
-function go(el: HTMLElement, { into, place, isReplaced, frames, ...was }: Going) {
+function go(out: HTMLElement, { into, place, isReplaced, frames, ...was }: Going) {
   if (isAtOnce || isStill()) return;
-  const [parent, next] = [into ?? el.parentElement!, into ? null : el.nextSibling];
-  const from = was.from ?? seen(el);
-  const scrolled = scrollsOf(el);
+  const [parent, next] = [into ?? out.parentElement!, into ? null : out.nextSibling];
+  const from = was.from ?? seen(out);
+  const el = out.textContent.length > LONG ? frameOf(out) : out;
+  const scrolled = scrollsOf(out);
   queueMicrotask(() => {
     // It went with all that is around it, or did not go: in development, React ends each effect
     // once to try it.
-    if (!parent.isConnected || el.isConnected || isReplaced?.()) return;
+    if (!parent.isConnected || out.isConnected || isReplaced?.()) return;
     // It is no part of the page any more, by its name either.
     for (const name of ["id", "role", "aria-live", "aria-modal"]) el.removeAttribute(name);
     el.inert = true;
@@ -157,6 +161,14 @@ function go(el: HTMLElement, { into, place, isReplaced, frames, ...was }: Going)
     going.set(el, end);
     run.finished.then(end, end);
   });
+}
+
+/** What is around something, as large, with nothing in it. */
+function frameOf(el: HTMLElement): HTMLElement {
+  const frame = el.cloneNode(false) as HTMLElement;
+  frame.style.boxSizing = "border-box";
+  frame.style.height = `${el.offsetHeight}px`;
+  return frame;
 }
 
 /** What is scrolled in it and around it, which taking it out undoes. */
@@ -304,12 +316,12 @@ function unfold(el: HTMLElement) {
 function folding(el: HTMLElement, from: number, to: number) {
   const below = belowOf(el);
   const own = Number.parseFloat(getComputedStyle(el).marginBottom);
-  const height = el.offsetHeight;
+  const { offsetHeight: height, offsetWidth: width } = el;
   const whole = below.at();
-  const { display } = el.style;
-  el.style.display = "none";
+  // Out of the way and as wide as it is, so that a long text in it is not laid out again.
+  Object.assign(el.style, { position: "absolute", boxSizing: "border-box", width: `${width}px` });
   const without = below.at();
-  el.style.display = display;
+  Object.assign(el.style, { position: "", boxSizing: "", width: "" });
   const room = whole - without;
   // Margins that meet are one, so the first try can be off by one of them.
   el.style.marginBottom = `${own - room}px`;
