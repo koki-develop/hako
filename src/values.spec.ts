@@ -216,6 +216,8 @@ test("what changes its shade under the pointer has one for a press too", () => {
     "./bots/style.css .copy:is(:hover, :focus-visible)",
     // Its buttons come in sight. It is none itself.
     "./bots/style.css .queue li:is(:hover, :focus-within)",
+    // As the row of a Bot above.
+    './bots/style.css .schedule > :first-child:hover, .schedule[data-menu="true"] > :first-child',
     // The launcher is gone, or shows something else, as soon as a row is clicked.
     './launcher/style.css .launcher[data-pointer]:not([data-actions]) .hit:not([aria-selected="true"]):hover',
     // A rule for each of the two.

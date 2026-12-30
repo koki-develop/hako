@@ -372,8 +372,8 @@ export type News = { bot: string } &
 export type Begin = {
   rows: Row[];
   open: string | null;
-  // Whether to show what that is first, and not the conversation.
-  setup: boolean;
+  // The Bot to show the settings of, in the place of that conversation.
+  setup: string | null;
   drafts: Record<string, Part[]>;
   choosings: Record<string, Asked>;
   // What is not in the drafts yet.
@@ -423,13 +423,14 @@ export function setUpBot(id: string, changes: Changes): Promise<Row> {
   return inTurn("set_up_bot", { id, changes });
 }
 
-// The news have what comes of it.
+// The news have what comes of it. It does not wait for what else was asked, such as to delete
+// a Bot, which first has to stop.
 export function pauseSchedule(bot: string, id: string, paused: boolean): Promise<void> {
-  return inTurn("pause_schedule", { bot, id, paused });
+  return invoke("pause_schedule", { bot, id, paused });
 }
 
 export function deleteSchedule(bot: string, id: string): Promise<void> {
-  return inTurn("delete_schedule", { bot, id });
+  return invoke("delete_schedule", { bot, id });
 }
 
 // The Bot is gone with the news of that, and its conversations a moment later.

@@ -2613,25 +2613,32 @@ main > .bot-form {
   align-items: flex-start;
 }
 
+/* The whole row is lit, also behind the switch. */
+.schedule > :first-child:hover,
 .schedule[data-menu="true"] > :first-child {
   background: var(--lit);
+}
+
+.schedule > :first-child:has(.note:active) {
+  background: var(--fill-lit);
 }
 
 .schedule .note {
   flex: 1;
   min-width: 0;
   padding-right: 0;
+  --over: none;
+  --down: none;
 }
 
 .schedule .switch {
   margin: 10px 10px 0;
-  --over: color-mix(in srgb, var(--ink) 10%, var(--switch-off));
-  --down: color-mix(in srgb, var(--ink) 20%, var(--switch-off));
+  /* It stays as it is, as one of macOS does. */
+  --over: var(--switch-off);
 }
 
 .schedule .switch[aria-checked="true"] {
-  --over: var(--strong-lit);
-  --down: var(--strong-pressed);
+  --over: var(--strong);
 }
 
 .schedule[data-paused="true"] .note > span {

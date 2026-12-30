@@ -1,4 +1,5 @@
 import { type MouseEvent, useId, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Switch } from "../../shared/ui/Switch";
 import type { Schedule } from "../backend";
@@ -62,20 +63,23 @@ export function Schedules({ schedules, onPause, onDelete, onLeave }: SchedulesPr
       </ul>
       {/* Always there, as assistive technology tells of what comes into one that is. */}
       <div role="status">{schedules.length === 0 && <p>スケジュールはありません</p>}</div>
-      {menu && (
-        <Menu
-          key={menu.id}
-          label="スケジュール"
-          rows={[{ name: "削除", danger: true }]}
-          byKey={menu.byKey}
-          place={{ left: menu.left, top: menu.top }}
-          onClose={leave}
-          onChoose={() => {
-            onDelete(menu.id);
-            leave();
-          }}
-        />
-      )}
+      {menu &&
+        createPortal(
+          <Menu
+            key={menu.id}
+            label="スケジュール"
+            rows={[{ name: "削除", danger: true }]}
+            byKey={menu.byKey}
+            place={{ left: menu.left, top: menu.top }}
+            onClose={leave}
+            onChoose={() => {
+              onDelete(menu.id);
+              leave();
+            }}
+          />,
+          // What it is in can have places of its own to go by, in WebKit before Safari 18.4.
+          document.body,
+        )}
     </section>
   );
 }

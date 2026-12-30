@@ -150,7 +150,7 @@ struct Inner {
     pictures: Pictures,
     drafts: Drafts,
     /// What the Bots do at set times, by their IDs. It is taken after `all`, never before, and
-    /// only the files of the Bots are waited for while it is held.
+    /// only the files of the Bots and the page are waited for while it is held.
     schedules: Mutex<HashMap<String, Vec<Schedule>>>,
     /// Nothing else waits for it, unlike for `all`.
     preparing_notes: Mutex<()>,

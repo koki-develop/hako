@@ -489,6 +489,16 @@ fn a_deleted_one_is_not_due_any_more() {
     assert!(!hako.after(20));
 }
 
+#[test]
+fn one_that_the_user_deletes_is_not_due_any_more() {
+    let hako = has(&[("a", every(10)), ("b", every(10))]);
+    hako.after(10);
+    let _begun = hako.begins();
+    hako.talks.remove_schedule(&hako.bot.id, "a").unwrap();
+    let due = hako.due();
+    assert!(due.len() == 1 && due[0].text.contains("b の"));
+}
+
 /// It could come twice, as the next Hako would not know of it.
 #[test]
 fn hands_on_nothing_that_it_could_not_keep() {

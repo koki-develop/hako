@@ -66,8 +66,8 @@ pub struct State {
     /// The Bot or worker that the window of the Hako before showed, until the page goes to
     /// one.
     begins_with: Mutex<Option<String>>,
-    /// Whether the page is to go to what that one is first.
-    begins_in_setup: AtomicBool,
+    /// The Bot whose settings the page is to show first.
+    begins_in_setup: Mutex<Option<String>>,
 }
 
 /// What there is of the Bots besides [`Talks`], for the next Hako. Every later one has to
@@ -146,8 +146,8 @@ pub struct Begin {
     rows: Vec<Row>,
     /// The Bot or worker to open first.
     open: Option<String>,
-    /// Whether to show what that is, and not the conversation.
-    setup: bool,
+    /// The Bot to show the settings of, in the place of that conversation.
+    setup: Option<String>,
     drafts: HashMap<String, Vec<Part>>,
     choosings: HashMap<String, serde_json::Value>,
     /// What goes back into the drafts, above what is there. The page can get one as
@@ -337,34 +337,39 @@ fn go_to(app: &AppHandle, bot: &str) {
 
 /// Has the window show the conversation with a Bot, now or once it opens.
 fn show_bot(app: &AppHandle, bot: &str) -> Result<(), String> {
-    let talks = talks(app)?;
-    let rows = talks.rows().map_err(|error| error.to_string())?;
-    if !rows.iter().any(|row| row.id == bot) {
-        return Err("it is not there".into());
-    }
+    let talks = talks_with(app, bot)?;
     // Before the look at the page, which reads it once it is there.
     preferences::write(LAST_OPEN, &bot)?;
     *lock(&app.state::<State>().begins_with) = None;
-    (app.state::<State>().begins_in_setup).store(false, Ordering::Relaxed);
+    *lock(&app.state::<State>().begins_in_setup) = None;
     if lock(&app.state::<State>().page).is_none() {
         return Ok(());
     }
     talks.go_to(bot).map_err(|error| error.to_string())
 }
 
-/// Opens the window with what this Bot is.
-pub fn open_setup(app: &AppHandle, bot: &str) -> Result<(), String> {
-    show_bot(app, bot)?;
-    let state = app.state::<State>();
-    let is_there = {
-        // The page asks for the other once it is here.
-        let page = lock(&state.page);
-        let is_there = page.is_some();
-        state.begins_in_setup.store(!is_there, Ordering::Relaxed);
-        is_there
-    };
+/// The Bots, with this one among them.
+fn talks_with<'a>(app: &'a AppHandle, bot: &str) -> Result<&'a Talks, String> {
+    let talks = talks(app)?;
+    let rows = talks.rows().map_err(|error| error.to_string())?;
+    let is_there = rows.iter().any(|row| row.id == bot);
     if is_there {
-        talks(app)?.go_to_setup(bot);
+        Ok(talks)
+    } else {
+        Err("it is not there".into())
+    }
+}
+
+/// Opens the window with the settings of this Bot. Its conversation is not in sight there, so
+/// it does not count as read.
+pub fn open_setup(app: &AppHandle, bot: &str) -> Result<(), String> {
+    let talks = talks_with(app, bot)?;
+    let state = app.state::<State>();
+    // Before the look at the page, which takes it once it is there.
+    *lock(&state.begins_in_setup) = Some(bot.into());
+    if lock(&state.page).is_some() {
+        *lock(&state.begins_in_setup) = None;
+        talks.go_to_setup(bot);
     }
     open(app);
     Ok(())
@@ -525,7 +530,9 @@ pub async fn follow_bots(app: AppHandle, news: Channel<News>) -> Result<Begin, S
     Ok(Begin {
         rows,
         open,
-        setup: state.begins_in_setup.swap(false, Ordering::Relaxed),
+        setup: lock(&state.begins_in_setup)
+            .take()
+            .filter(|id| talks.has(id)),
         returned,
         drafts,
         choosings: lock(&state.choosings).clone(),

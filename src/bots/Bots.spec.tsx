@@ -108,7 +108,7 @@ beforeEach(() => {
   begin = {
     rows: [row("a", "Hako"), row("b", "ghasec", { mark: 1 })],
     open: "a",
-    setup: false,
+    setup: null,
     drafts: {},
     choosings: {},
     returned: {},
@@ -2188,24 +2188,33 @@ test("goes to what a Bot is once the rows are there", async () => {
   begin = comes.then(() => found) as unknown as Begin;
   render(<Bots />);
   await settle();
-  news.onmessage({ bot: "b", type: "goTo" });
   news.onmessage({ bot: "b", type: "setup" });
   answer();
   await settle();
   expect(nameField().value).toBe("ghasec");
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  await settle();
+  // The one that was open is behind it.
+  expect(isCurrent()).toContain("Hako");
 });
 
 test("goes to what a Bot is from the launcher and from the line of a schedule", async () => {
-  begin.setup = true;
+  begin.setup = "a";
   await start();
   await settle();
   expect(nameField().value).toBe("Hako");
   await act(async () => {
-    news.onmessage({ bot: "b", type: "goTo" });
     news.onmessage({ bot: "b", type: "setup" });
   });
   await settle();
   expect(nameField().value).toBe("ghasec");
+  // The user reads no conversation on the way.
+  expect(callsOf("open_bot")).toEqual([{ id: "a" }]);
+  // Once more, from the launcher.
+  fireEvent.change(taskField(), { target: { value: "書きかけ" } });
+  await act(async () => news.onmessage({ bot: "b", type: "setup" }));
+  await settle();
+  expect(taskField().value).toBe("書きかけ");
 
   const what = {
     name: "朝",

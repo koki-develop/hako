@@ -65,7 +65,7 @@ beforeEach(() => {
   begin = {
     rows: [row("a", "Hako"), row("b", "ghasec")],
     open: "a",
-    setup: false,
+    setup: null,
     drafts: {},
     choosings: {},
     returned: {},

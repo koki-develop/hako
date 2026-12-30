@@ -124,7 +124,7 @@ export function useBots() {
     const setup = await readSetup(id, setups.current);
     if (turn.current === mine) setAsks({ bot: id, ...setup });
   }, []);
-  const seeSetup = useEffectEvent((id: string) => void askSetup(id));
+  const seeSetup = useEffectEvent((id: string) => askSetup(id));
   const answered = useEffectEvent((id: string) => lively.answered(id));
   const goTo = useEffectEvent((id: string) => {
     setNow((now) => ({ ...now, came: now.came + 1 }));
@@ -137,8 +137,8 @@ export function useBots() {
     let begun = false;
     // The one to go to, once they are.
     let goesTo: string | null = null;
-    // Whether to what it is, and not to its conversation.
-    let setsUp: boolean | null = null;
+    // The one to show the settings of. Nothing was said of that while it is not there.
+    let setsUp: string | null | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const draw = () => {
       clearTimeout(timer);
@@ -155,7 +155,7 @@ export function useBots() {
       } = await followBots((news) => {
         if (news.type === "goTo") {
           if (begun) goTo(news.bot);
-          else [goesTo, setsUp] = [news.bot, false];
+          else [goesTo, setsUp] = [news.bot, null];
           return;
         }
         if (news.type === "answered") {
@@ -171,8 +171,8 @@ export function useBots() {
           return;
         }
         if (news.type === "setup") {
-          if (begun) seeSetup(news.bot);
-          else setsUp = true;
+          if (begun) void seeSetup(news.bot);
+          else setsUp = news.bot;
           return;
         }
         waiting.push(news);
@@ -183,9 +183,11 @@ export function useBots() {
       setNow((now) => ({ ...now, ...known, begun: true }));
       begun = true;
       draw();
+      const sees = setsUp === undefined ? setupFirst : setsUp;
+      // First, so that the conversation behind it is never in sight.
+      if (sees !== null) await seeSetup(sees).catch(() => {});
       const to = goesTo ?? first;
       if (to !== null) await show(to);
-      if ((setsUp ?? setupFirst) && to !== null) seeSetup(to);
     };
     void begin();
     return () => clearTimeout(timer);
@@ -195,7 +197,7 @@ export function useBots() {
   const isTalking = !making && setup === null;
 
   // The conversation comes after the answer to what opened it.
-  const drawn = now.talk !== null || making;
+  const drawn = now.talk !== null || !isTalking;
   useEffect(() => {
     if (drawn) void document.fonts.ready.then(windowReady);
   }, [drawn]);

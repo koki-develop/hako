@@ -43,6 +43,7 @@ fn item(key: &str, name: String) -> Item {
     Item::new(KIND, key, name, &[], ICON.into())
         .found_by(&[PLACE.into()])
         .at(PLACE.into())
+        .of_ai()
 }
 
 impl Source for Schedules {

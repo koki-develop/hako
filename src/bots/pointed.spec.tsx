@@ -37,7 +37,7 @@ const worker = { id: "a/1", title: "調べる", runs: true, atWork: true, asks: 
 const begin: Begin = {
   rows: [row("a", "Hako", { workers: [worker], expanded: true }), row("b", "ghasec")],
   open: "a",
-  setup: false,
+  setup: null,
   // So that it can be sent.
   drafts: { a: [{ type: "text", value: "x" }] },
   choosings: {},
@@ -187,7 +187,7 @@ function before(element: Element): string {
 
 const CHOSEN = [
   '[aria-current="true"]',
-  // A switch that is on can still be pressed.
+  // The row of a switch changes.
   '[aria-checked="true"]:not([role="switch"])',
   '[aria-haspopup][aria-expanded="true"]',
   '[data-checked="true"]',
