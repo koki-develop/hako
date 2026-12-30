@@ -1,3 +1,4 @@
+import { RowButton } from "../../shared/ui/buttons";
 import { named } from "../asking/asks";
 import type { Row, WorkerRow } from "../backend";
 import { keepKeyboard } from "../keyboard";
@@ -10,15 +11,14 @@ type FoldProps = { row: Row; onExpand: (expanded: boolean) => void };
 export function Fold({ row: { name, expanded }, onExpand }: FoldProps) {
   return (
     <span className="fold" data-name={name}>
-      <button
-        type="button"
+      <RowButton
         aria-label={`${named(name)}のワーカーを表示`}
         aria-expanded={expanded}
         onMouseDown={keepKeyboard}
         onClick={() => onExpand(!expanded)}
       >
         <Chevron />
-      </button>
+      </RowButton>
     </span>
   );
 }
@@ -36,8 +36,7 @@ export function Workers({ name, workers, open, onOpen }: WorkersProps) {
     <ul className="workers" aria-label={`${named(name)}のワーカー`}>
       {workers.map((worker) => (
         <li key={worker.id}>
-          <button
-            type="button"
+          <RowButton
             className="worker"
             aria-current={worker.id === open}
             onClick={() => onOpen(worker.id)}
@@ -46,7 +45,7 @@ export function Workers({ name, workers, open, onOpen }: WorkersProps) {
             <span className="sign">
               <Does workers={[worker]} />
             </span>
-          </button>
+          </RowButton>
         </li>
       ))}
     </ul>

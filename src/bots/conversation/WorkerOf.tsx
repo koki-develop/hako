@@ -1,4 +1,5 @@
 import { BotMark } from "../../shared/ui/BotMark";
+import { PushButton } from "../../shared/ui/buttons";
 import { named } from "../asking/asks";
 import type { Row } from "../backend";
 import { Chevron } from "../marks/marks";
@@ -9,10 +10,10 @@ type WorkerOfProps = { bot: Row; title: string; onBack: () => void };
 export function WorkerOf({ bot, title, onBack }: WorkerOfProps) {
   return (
     <div className="worker-of">
-      <button type="button" aria-label={`${named(bot.name)}に戻る`} onClick={onBack}>
+      <PushButton aria-label={`${named(bot.name)}に戻る`} onClick={onBack}>
         <BotMark mark={bot.mark} small />
         <span>{bot.name}</span>
-      </button>
+      </PushButton>
       <Chevron />
       <span className="title">{title}</span>
     </div>

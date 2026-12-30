@@ -1,5 +1,7 @@
 import type { ComponentProps } from "react";
 
+import { PushButton } from "./buttons";
+
 import "./switch.css";
 
 type SwitchProps = Omit<ComponentProps<"button">, "onChange"> & {
@@ -11,8 +13,7 @@ type SwitchProps = Omit<ComponentProps<"button">, "onChange"> & {
 // A switch as in System Settings, which has its name from the caller.
 export function Switch({ on, onChange, ...props }: SwitchProps) {
   return (
-    <button
-      type="button"
+    <PushButton
       role="switch"
       className="switch"
       aria-checked={on ?? false}
@@ -21,6 +22,6 @@ export function Switch({ on, onChange, ...props }: SwitchProps) {
       {...props}
     >
       <span className="knob" />
-    </button>
+    </PushButton>
   );
 }

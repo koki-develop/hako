@@ -111,6 +111,8 @@
   /* What has the keyboard. Blue, as a red line looks like an error and a dark one like a choice. Two
      pixels away from a button (`outline-offset`), and inside a field or a row that ends at an edge. */
   --focus-ring: 2px solid var(--blue);
+  /* The pointer over a button, a switch and a link (`pointer.css`). */
+  --cursor-button: pointer;
 
   /* A shadow says only how near a thing is, and its line where it ends. */
   --edge-float: 0 0 0 1px

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { windowReady } from "../shared/page/backend";
 import { useSettings } from "../shared/page/useSettings";
+import { PushButton, RowButton } from "../shared/ui/buttons";
 import { getVersion, openRepository } from "./backend";
 import { categories } from "./categories";
 import { useUsesPointer } from "./useUsesPointer";
@@ -35,9 +36,8 @@ function Settings() {
         <div className="title-bar" data-tauri-drag-region />
         <nav className="categories" aria-label="設定の分類">
           {categories.map((listed) => (
-            <button
+            <RowButton
               key={listed.key}
-              type="button"
               className="category"
               aria-current={listed === category ? "page" : undefined}
               onClick={() => setCategory(listed)}
@@ -46,18 +46,18 @@ function Settings() {
                 <path d={listed.icon} />
               </svg>
               {listed.name}
-            </button>
+            </RowButton>
           ))}
         </nav>
         <footer className="about">
           <span>{version ? `Hako ${version}` : "Hako"}</span>
           {/* Not an <a>: the window would go to the address itself. */}
-          <button type="button" className="link" onClick={() => void openRepository()}>
+          <PushButton className="link" onClick={() => void openRepository()}>
             GitHub
             <svg className="outward" viewBox="0 0 9 9" aria-hidden="true">
               <path d="M2 7l5-5M3 2h4v4" />
             </svg>
-          </button>
+          </PushButton>
         </footer>
       </div>
       <Page name={category.name} {...settings} />

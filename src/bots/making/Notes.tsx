@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 
 import { isComposing } from "../../shared/keys/keys";
+import { RowButton } from "../../shared/ui/buttons";
 import { SearchField } from "../../shared/ui/SearchField";
 import type { Note } from "../backend";
 import { Address } from "../conversation/Address";
@@ -63,15 +64,10 @@ function OneNote({ note }: { note: Note }) {
   const folder = folderOf(note);
   return (
     <li>
-      <button
-        type="button"
-        className="note"
-        aria-expanded={isOpen}
-        onClick={() => setIsOpen(!isOpen)}
-      >
+      <RowButton className="note" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>
         <Chevron />
         <span>{about}</span> <time>{day(at)}</time>
-      </button>
+      </RowButton>
       {isOpen && (
         <div className="answer">
           <Markdown text={text} lines />

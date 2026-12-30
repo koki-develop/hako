@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { PushButton } from "../../shared/ui/buttons";
 import type { Answer, Question, WorkerAsks } from "../backend";
 import { Markdown } from "../conversation/Markdown";
 import { Whole } from "../conversation/Whole";
@@ -92,15 +93,12 @@ function OfBot({
       {/* The box to write in keeps the keyboard. */}
       {shown.type !== "choices" && (
         <div className="choices" onMouseDown={(event) => event.preventDefault()}>
-          <button
-            type="button"
-            onClick={press(() => (isPlan ? onRevise?.() : answer({ type: "no" })))}
-          >
+          <PushButton onClick={press(() => (isPlan ? onRevise?.() : answer({ type: "no" })))}>
             {isPlan ? "修正を依頼" : "拒否"}
-          </button>
-          <button type="button" className="yes" onClick={press(() => answer({ type: "yes" }))}>
+          </PushButton>
+          <PushButton className="yes" onClick={press(() => answer({ type: "yes" }))}>
             {isPlan ? "承認" : "許可"}
-          </button>
+          </PushButton>
         </div>
       )}
       {isPlan && <div className="fade" />}

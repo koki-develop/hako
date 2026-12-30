@@ -9,6 +9,10 @@ import { firstHotkeys, heard, seen } from "../shared/page/testing";
 import Apps from "./Apps";
 import type { AppRow } from "./backend";
 
+import "../shared/style/values.css";
+import "../shared/style/pointer.css";
+import "./style.css";
+
 let calls: { command: string; args: Record<string, unknown> }[];
 // What Rust has for what is typed. A test can hand back a promise to decide when it
 // answers.
@@ -514,4 +518,11 @@ test("leaving the page while a row waits stops it", async () => {
   press(button("Safari"));
   unmount();
   expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
+});
+
+test("the pointer stays an arrow over all of a row, and is a hand over the button in it", async () => {
+  await start();
+  const buttons = [...row("Slack").querySelectorAll("button")];
+  expect(buttons.map((button) => button.className)).toEqual(["app-line", "cross"]);
+  expect(buttons.map((button) => getComputedStyle(button).cursor)).toEqual(["default", "pointer"]);
 });

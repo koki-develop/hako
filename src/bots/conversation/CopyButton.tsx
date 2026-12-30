@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { PushButton } from "../../shared/ui/buttons";
 import { copyText } from "../backend";
 import { CopyMark, DoneMark } from "../marks/marks";
 
@@ -17,8 +18,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 
   return (
     <>
-      <button
-        type="button"
+      <PushButton
         className="copy"
         data-copied={copied > 0}
         aria-label={label}
@@ -27,7 +27,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
         }}
       >
         {copied > 0 ? <DoneMark /> : <CopyMark />}
-      </button>
+      </PushButton>
       <span className="heard" role="status">
         {copied > 0 && "コピーしました"}
       </span>

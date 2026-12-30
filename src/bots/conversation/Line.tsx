@@ -1,5 +1,6 @@
 import { type ReactNode, type RefObject, useLayoutEffect } from "react";
 
+import { RowButton } from "../../shared/ui/buttons";
 import { Chevron } from "../marks/marks";
 import type { Words } from "./past";
 import type { Code } from "./work";
@@ -47,8 +48,8 @@ export function Line({ picture, words, isOpen, onToggle, children }: LineProps) 
   );
   if (!onToggle) return <div className="line">{inside}</div>;
   return (
-    <button type="button" className="line" aria-expanded={isOpen} onClick={onToggle}>
+    <RowButton className="line" aria-expanded={isOpen} onClick={onToggle}>
       {inside}
-    </button>
+    </RowButton>
   );
 }

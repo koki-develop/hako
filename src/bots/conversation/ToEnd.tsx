@@ -1,5 +1,6 @@
 import type { Ref } from "react";
 
+import { PushButton } from "../../shared/ui/buttons";
 import { keepKeyboard } from "../keyboard";
 import { DownMark } from "../marks/marks";
 import type { Below } from "./useFollowing";
@@ -15,8 +16,7 @@ type ToEndProps = {
 // does not show, so that it can fade.
 export function ToEnd({ ref, below, onPress, onScroll }: ToEndProps) {
   return (
-    <button
-      type="button"
+    <PushButton
       className="to-end"
       ref={ref}
       data-below={below ?? undefined}
@@ -28,6 +28,6 @@ export function ToEnd({ ref, below, onPress, onScroll }: ToEndProps) {
     >
       <DownMark />
       <i className="dot" />
-    </button>
+    </PushButton>
   );
 }

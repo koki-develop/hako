@@ -18,7 +18,6 @@ export function useMenuButton(onLeave: () => void) {
   }, [onLeave]);
 
   const button = {
-    type: "button",
     "aria-haspopup": "menu",
     "aria-expanded": open !== null,
     onMouseDown: keepKeyboard,

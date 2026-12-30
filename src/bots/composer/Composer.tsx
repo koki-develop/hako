@@ -12,6 +12,7 @@ import {
 } from "react";
 
 import { isComposing } from "../../shared/keys/keys";
+import { PushButton } from "../../shared/ui/buttons";
 import { named } from "../asking/asks";
 import {
   type Choice,
@@ -353,8 +354,7 @@ export function Composer({
           onChoose={onChoose}
           onLeave={onLeave}
         >
-          <button
-            type="button"
+          <PushButton
             className="send"
             data-quiet={stops && asks}
             aria-label={stops ? "停止" : "送信"}
@@ -365,7 +365,7 @@ export function Composer({
             onClick={onClick}
           >
             {stops ? <StopMark /> : <SendMark />}
-          </button>
+          </PushButton>
         </Controls>
       </div>
     </div>
@@ -387,15 +387,14 @@ function Controls({ runs, onAdd, onChoose, onLeave, children }: ControlsProps) {
   return (
     <div className="controls">
       {runs && (
-        <button
-          type="button"
+        <PushButton
           className="add"
           aria-label="ファイルを追加"
           onMouseDown={keepKeyboard}
           onClick={onAdd}
         >
           <AddMark />
-        </button>
+        </PushButton>
       )}
       {model && <ChoiceMenu label="モデル" choices={model} onChoose={onChoose} onLeave={onLeave} />}
       {effort && (

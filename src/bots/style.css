@@ -65,15 +65,6 @@ button:disabled {
   pointer-events: none;
 }
 
-/* The hand over all that a press does something with: the buttons, the links, the rows of a
-   menu and of the commands, and the large image, which a click closes. The other windows of
-   Hako have it over links alone, as macOS does. */
-:is(button, a[href], [role="menuitem"], [role="menuitemradio"], [role="option"], .large):not(
-  :disabled
-) {
-  cursor: pointer;
-}
-
 /* Every button changes under the pointer, unless it cannot be pressed. One with a background
    of its own says beside it what that turns to, in `--over`, and one that shows it in another
    way has `none` there. The ID lets this win over the background of any part, and `body` is

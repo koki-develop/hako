@@ -1,3 +1,4 @@
+import { PushButton } from "../../shared/ui/buttons";
 import { PlusMark } from "../marks/marks";
 import { Menu } from "../Menu";
 import { useMenuButton } from "../useMenuButton";
@@ -17,9 +18,9 @@ export function MakeMenu({ onMake, onLeave }: MakeMenuProps) {
 
   return (
     <div className="new">
-      <button {...button} aria-label={LABEL}>
+      <PushButton {...button} aria-label={LABEL}>
         <PlusMark />
-      </button>
+      </PushButton>
       {open && (
         <Menu
           label={LABEL}

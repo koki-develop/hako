@@ -3,6 +3,7 @@ import { type Ref, useId, useImperativeHandle, useLayoutEffect, useRef } from "r
 import { HotkeyText } from "../shared/keys/HotkeyText";
 import { useChoosing } from "../shared/keys/useChoosing";
 import type { Hotkeys, How } from "../shared/page/backend";
+import { RowButton } from "../shared/ui/buttons";
 import { CrossButton } from "../shared/ui/CrossButton";
 import type { AppRow } from "./backend";
 import { InUseLine } from "./parts";
@@ -45,10 +46,9 @@ export function AppHotkeyRow({ app, id, selected, onEnded, ref }: AppHotkeyRowPr
 
   return (
     <div ref={row} className="row app" data-selected={selected} data-choosing={choosing}>
-      <button
+      <RowButton
         ref={button}
         id={id}
-        type="button"
         className="app-line"
         aria-labelledby={`${nameId} ${hotkeyId}`}
         // The second click of a double click on the button over it lands here.
@@ -74,7 +74,7 @@ export function AppHotkeyRow({ app, id, selected, onEnded, ref }: AppHotkeyRowPr
         >
           <HotkeyText choosing={choosing} hotkey={app.hotkey} />
         </span>
-      </button>
+      </RowButton>
       {/* Tab ends the waiting, and goes on from the row. Delete does what this does then. */}
       {app.hotkey && (
         <CrossButton

@@ -1,5 +1,6 @@
 import { type Ref, useState } from "react";
 
+import { PushButton } from "../../shared/ui/buttons";
 import type { Changes, Note, Row, Schedule } from "../backend";
 import type { Box } from "../composer/Composer";
 import { keepKeyboard } from "../keyboard";
@@ -40,15 +41,14 @@ export function Setup(props: SetupProps) {
 
   return (
     <div className="setup">
-      <button
-        type="button"
+      <PushButton
         className="close"
         aria-label="閉じる"
         onMouseDown={keepKeyboard}
         onClick={onClose}
       >
         <CrossMark />
-      </button>
+      </PushButton>
       <BotForm
         ref={ref}
         {...shown}

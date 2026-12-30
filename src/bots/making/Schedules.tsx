@@ -1,6 +1,7 @@
 import { type MouseEvent, useId, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { RowButton } from "../../shared/ui/buttons";
 import { Switch } from "../../shared/ui/Switch";
 import type { Schedule } from "../backend";
 import { Markdown } from "../conversation/Markdown";
@@ -98,15 +99,10 @@ function OneSchedule({ schedule, isLit, onPause, onMenu }: OneScheduleProps) {
   return (
     <li className="schedule" data-paused={paused} data-menu={isLit}>
       <div onContextMenu={onMenu}>
-        <button
-          type="button"
-          className="note"
-          aria-expanded={isOpen}
-          onClick={() => setIsOpen(!isOpen)}
-        >
+        <RowButton className="note" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>
           <Chevron />
           <span>{name}</span> <time>{when}</time>
-        </button>
+        </RowButton>
         <Switch on={!paused} onChange={(on) => onPause(!on)} aria-label={name} />
       </div>
       {isOpen && (

@@ -32,6 +32,8 @@ test("only values.css says what its names stand for", () => {
   expect(others.sort()).toEqual([
     // On what is chosen.
     "./bots/style.css --quiet: var(--quiet-over)",
+    // Rows, and hardly a button.
+    "./launcher/style.css --cursor-button: default",
     // On glass, where a share of black or white reads over any desktop and a shade does not.
     "./launcher/style.css --line: color-mix(in srgb, CanvasText 12%, transparent)",
     "./launcher/style.css --line: color-mix(in srgb, CanvasText 55%, transparent)",

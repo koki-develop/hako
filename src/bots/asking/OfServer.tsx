@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 
 import { isComposing } from "../../shared/keys/keys";
+import { PushButton } from "../../shared/ui/buttons";
 import type { Answer, Page, Question } from "../backend";
 import { AlertMark } from "../marks/marks";
 import type { AskingProps } from "./Asking";
@@ -98,9 +99,9 @@ function Asked({ shown, sentence, filled, onFill, ...does }: AskedProps) {
       <>
         <Form asks={sentence} fields={fields} filled={filled} onFill={onFill} />
         <Answers>
-          <button type="button" className="aside" onClick={no}>
+          <PushButton className="aside" onClick={no}>
             回答しない
-          </button>
+          </PushButton>
           <Press
             isMain={is === "false"}
             isFirst={is === undefined}
@@ -175,9 +176,9 @@ function Link({ shown: { page, opened }, press, onAnswer, onOpenPage }: LinkProp
       )}
       <Answers>
         {opened && (
-          <button type="button" className="aside" onClick={open}>
+          <PushButton className="aside" onClick={open}>
             再度開く
-          </button>
+          </PushButton>
         )}
         <Press isFirst={isOdd} onPress={press(() => onAnswer({ type: "no" }))}>
           拒否
@@ -225,14 +226,13 @@ type PressProps = {
 
 function Press({ isMain = false, isFirst = false, disabled, onPress, children }: PressProps) {
   return (
-    <button
-      type="button"
+    <PushButton
       className={isMain ? "yes" : undefined}
       disabled={disabled}
       data-row={isMain ? "" : isFirst ? "no" : undefined}
       onClick={onPress}
     >
       {children}
-    </button>
+    </PushButton>
   );
 }

@@ -1,6 +1,7 @@
 import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 
 import { isComposing } from "../../shared/keys/keys";
+import { PushButton } from "../../shared/ui/buttons";
 import type { Box } from "../composer/Composer";
 import { keepKeyboard } from "../keyboard";
 import { MarkPicker } from "./MarkPicker";
@@ -91,7 +92,7 @@ export function BotForm(props: BotFormProps) {
           onChange={({ target }) => onTask(target.value)}
         />
       </label>
-      <button
+      <PushButton
         type="submit"
         className="do"
         disabled={!acts}
@@ -99,7 +100,7 @@ export function BotForm(props: BotFormProps) {
         onMouseDown={composing ? undefined : keepKeyboard}
       >
         {action}
-      </button>
+      </PushButton>
     </form>
   );
 }

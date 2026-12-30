@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef } from "react";
 
 import { isComposing } from "../../shared/keys/keys";
+import { PushButton, RowButton } from "../../shared/ui/buttons";
 import type { ChoiceQuestion } from "../backend";
 import { Chevron, DoneMark } from "../marks/marks";
 import { choose, type Choosing, isAnswered, isDone, next, write } from "./choosing";
@@ -64,9 +65,8 @@ export function Choices({ questions, choosing, onChoosing, isMeant, onSend }: Ch
         aria-label={question.question}
       >
         {question.options.map(({ label, description }, option) => (
-          <button
+          <RowButton
             key={`${page}-${option}`}
-            type="button"
             className="option"
             role={role}
             aria-checked={isChosen(option)}
@@ -77,7 +77,7 @@ export function Choices({ questions, choosing, onChoosing, isMeant, onSend }: Ch
             <Mark role={role} />
             <strong>{label}</strong>
             {description && <small>{description}</small>}
-          </button>
+          </RowButton>
         ))}
         <label key={page} className="option other" data-checked={now.writes}>
           <Mark role={role} />
@@ -106,20 +106,18 @@ export function Choices({ questions, choosing, onChoosing, isMeant, onSend }: Ch
       <div className="choices" onMouseDown={(event) => event.preventDefault()}>
         {questions.length > 1 && (
           <div className="pages">
-            <button
-              type="button"
+            <PushButton
               className="page back"
               aria-label="前の質問"
               disabled={page === 0}
               onClick={() => change({ ...choosing, page: page - 1 })}
             >
               <Chevron />
-            </button>
+            </PushButton>
             <span>
               {page + 1} / {questions.length}
             </span>
-            <button
-              type="button"
+            <PushButton
               className="page"
               aria-label="次の質問"
               data-waits={waits}
@@ -127,12 +125,12 @@ export function Choices({ questions, choosing, onChoosing, isMeant, onSend }: Ch
               onClick={() => change(isLast ? next(choosing) : { ...choosing, page: page + 1 })}
             >
               <Chevron />
-            </button>
+            </PushButton>
           </div>
         )}
-        <button type="button" className="yes" data-row disabled={!done} onClick={press(onSend)}>
+        <PushButton className="yes" data-row disabled={!done} onClick={press(onSend)}>
           送信
-        </button>
+        </PushButton>
       </div>
     </div>
   );

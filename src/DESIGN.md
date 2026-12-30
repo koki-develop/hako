@@ -37,6 +37,7 @@ The menu of the menu bar and the dialogs macOS draws (`dialog.rs`) look as macOS
 ## Pointer and keys
 
 - What can be pressed looks like it, and what cannot does not. Every button changes its shade under the pointer, and more when pressed. A button has a grey surface; what holds a value has an edge (`--field-edge`).
+- The pointer is a hand over a button, a switch or a link, and an arrow over rows, menus, options and all of the launcher: `shared/ui/buttons.tsx`.
 - Enter acts on the row that shows as selected at that moment. While something over a list has the keyboard, the selected row of the list is fainter, so that one selection stands out.
 - Escape goes back one step. A screen with no other way back in sight has a button for it.
 - A button that is seldom used may show only under the pointer. The keyboard and VoiceOver reach it all the same, and it shows then.
@@ -65,13 +66,11 @@ The menu of the menu bar and the dialogs macOS draws (`dialog.rs`) look as macOS
 
 ## Hako itself, without the Bots
 
-- The pointer stays an arrow over buttons and rows, and is a hand over links alone.
 - In the list of the launcher the row under the pointer is lit more faintly than the selected one, and not selected. What can be done with a row is in ⌘K.
 - In the settings, a feature with something to set has a page of its own, and 「一般」 is for Hako itself and what several features share. A long list is in the order of the names.
 
 ## The window of the Bots
 
-- The pointer is a hand over all that can be pressed now.
 - What can be done with a row is in its right click.
 - Escape, with nothing open, stops the Bot at work.
 - Choosing what to fill in only fills it in: it sends nothing. A message that was sent shows a sign of waiting at once, and after a while how long it has been.

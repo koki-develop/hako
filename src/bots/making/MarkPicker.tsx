@@ -1,5 +1,6 @@
 import { BotMark } from "../../shared/ui/BotMark";
 import { BOT_MARKS } from "../../shared/ui/botMarks";
+import { PushButton } from "../../shared/ui/buttons";
 import { FoldMark } from "../marks/marks";
 import { Menu } from "../Menu";
 import { useMenuButton } from "../useMenuButton";
@@ -22,10 +23,10 @@ export function MarkPicker({ mark, onMark, onLeave }: MarkPickerProps) {
 
   return (
     <div className="marks">
-      <button {...button} aria-label={`${LABEL} ${BOT_MARKS[now].name}`}>
+      <PushButton {...button} aria-label={`${LABEL} ${BOT_MARKS[now].name}`}>
         <BotMark mark={now} />
         <FoldMark />
-      </button>
+      </PushButton>
       {open && (
         <Menu
           label={LABEL}

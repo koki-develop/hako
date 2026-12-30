@@ -1,3 +1,4 @@
+import { PushButton } from "../../shared/ui/buttons";
 import type { Trouble as TroubleOf } from "../backend";
 import { AlertMark } from "../marks/marks";
 
@@ -32,14 +33,8 @@ export function Trouble({ trouble, onOpenFile, onGoOn }: TroubleProps) {
       {goesOn && onGoOn && (
         // The box to write in keeps the keyboard.
         <div className="ways" onMouseDown={(event) => event.preventDefault()}>
-          {files.length > 0 && (
-            <button type="button" onClick={onOpenFile}>
-              ファイルを開く
-            </button>
-          )}
-          <button type="button" onClick={onGoOn}>
-            {goesOn}
-          </button>
+          {files.length > 0 && <PushButton onClick={onOpenFile}>ファイルを開く</PushButton>}
+          <PushButton onClick={onGoOn}>{goesOn}</PushButton>
         </div>
       )}
     </div>
