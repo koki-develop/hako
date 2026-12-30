@@ -674,7 +674,10 @@ impl Talks {
                     }
                     Some(Says::Wakes(at)) => {
                         talk.wakes_at = at;
-                        self.sets_timer(id, at, talk.timer.take());
+                        // Two that are set at once share the last of the prompts.
+                        if self.sets_timer(id, at, talk.timer.clone()) {
+                            ask(Ask::Due(self.due(id)));
+                        }
                     }
                     Some(Says::Began(said)) => {
                         if let Some(at) = claude::woke(&line) {

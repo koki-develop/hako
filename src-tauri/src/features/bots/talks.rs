@@ -154,8 +154,8 @@ struct Inner {
     /// What the Bots do at set times, by their IDs. It is taken after `all`, never before, and
     /// only the files of the Bots and the page are waited for while it is held.
     schedules: Mutex<HashMap<String, Vec<Schedule>>>,
-    /// When the Bots go on by themselves, by their IDs. It is taken as `schedules` is, and
-    /// never together with that.
+    /// When the Bots go on by themselves, by their IDs. It is taken after
+    /// `schedules`, never before.
     wakeups: Mutex<HashMap<String, Wakeup>>,
     /// Nothing else waits for it, unlike for `all`.
     preparing_notes: Mutex<()>,
@@ -273,8 +273,8 @@ struct Talk {
     /// When it goes on by itself, if its Claude Code still runs then.
     #[serde(alias = "later", deserialize_with = "handover::wakes_at")]
     wakes_at: Option<u64>,
-    /// What it is to be told then, until Claude Code says when that is, a moment later.
-    #[serde(skip)]
+    /// What it is to be told then. Claude Code says when that is only once it may.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     timer: Option<String>,
     /// Whether it did something at set times before a `/clear`. Its Claude Code still does,
     /// and the next one would not.

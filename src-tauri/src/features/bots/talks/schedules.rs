@@ -97,6 +97,8 @@ impl Talks {
         if self.due(id).is_empty() {
             return;
         }
+        // An older one may not know what it is asked here.
+        self.renew();
         let look = self.look(id);
         let mut is_off = false;
         self.act(id, |talk, ask| {
@@ -161,9 +163,10 @@ impl Talks {
 
     /// Hako ended right after the Bot got to it, and did not keep that.
     pub(super) fn are_done(&self, bot: &str, conversation: &Conversation) {
-        for due in self.due(bot) {
-            if conversation.has(&format!("{}/0", due.id)) {
-                self.is_done_with(bot, &due.id);
+        let due = self.due(bot).into_iter().map(|due| due.id);
+        for said in due.chain(self.of_timer(bot)) {
+            if conversation.has(&said) {
+                self.is_done_with(bot, &said);
             }
         }
     }

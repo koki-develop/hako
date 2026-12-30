@@ -31,7 +31,9 @@ const OF_CLAUDE_CODE: &str = "<<";
 
 impl Talks {
     /// The Bot set its timer for this time, to be told the `prompt` then, or stopped it.
-    pub(super) fn sets_timer(&self, bot: &str, at: Option<u64>, prompt: Option<String>) {
+    /// Whether Hako Bots has the one before that, which is not to come any more.
+    pub(super) fn sets_timer(&self, bot: &str, at: Option<u64>, prompt: Option<String>) -> bool {
+        let was_due = self.is_to_wake(bot).is_some();
         let prompt = prompt.filter(|prompt| !prompt.starts_with(OF_CLAUDE_CODE));
         let wakeup = at.zip(prompt).and_then(|(at, prompt)| {
             let failed = |error| log::error!("failed to make a UUID: {error}");
@@ -43,6 +45,7 @@ impl Talks {
             })
         });
         self.keep_wakeup(bot, wakeup);
+        was_due
     }
 
     /// Claude Code had the Bot go on, as the timer for this time was over.
@@ -60,6 +63,11 @@ impl Talks {
             self.keep_wakeup(bot, None);
         }
         is_it
+    }
+
+    /// What Hako says the prompt with.
+    pub(super) fn of_timer(&self, bot: &str) -> Option<String> {
+        self.wakeups().get(bot).map(|wakeup| wakeup.id.clone())
     }
 
     /// Looks at the clock. Gives the Bots that Hako is to have go on.

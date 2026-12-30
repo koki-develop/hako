@@ -175,3 +175,51 @@ fn a_bot_that_is_deleted_does_not_go_on() {
     assert!(!hako.after(LATER));
     hako.asks_nothing();
 }
+
+/// As it goes on with something else at that time.
+#[test]
+fn takes_back_what_the_bot_sets_anew_or_stops_before_it_got_to_it() {
+    let (hako, hear) = runs();
+    sets(&hako, &hear, "一");
+    hako.happens(&hear, ENDED);
+    hako.after(LATER);
+    hako.due();
+    hako.start();
+    assert_eq!(prompts(&hako.due()), ["一"]);
+
+    sets(&hako, &hear, "二");
+    assert_eq!(hako.due(), []);
+    hako.happens(&hear, ENDED);
+    hako.after(LATER);
+    assert_eq!(prompts(&hako.due()), ["二"]);
+    hako.start();
+    hako.due();
+    hako.line(&hear, &set_for(0));
+    assert_eq!(hako.due(), []);
+}
+
+/// Hako ended before it kept that, and the conversation has it.
+#[test]
+fn does_not_say_again_what_the_conversation_has() {
+    // Also when it is read before Hako looks at the clock.
+    for reads_first in [true, false] {
+        let (hako, hear) = runs();
+        sets(&hako, &hear, "見て");
+        let line = json!({
+            "type": "user",
+            "uuid": hako.talks.of_timer(&hako.bot.id),
+            "sessionId": "s",
+            "timestamp": "2026-12-30T00:00:00Z",
+            "origin": {"kind": "task-notification", "subkind": "scheduled-trigger"},
+            "message": {"role": "user", "content": "見て"},
+        });
+        hako.log("s", &format!("{line}\n"));
+        let hako = hako.opened_again();
+        if reads_first {
+            hako.talks.read_all().unwrap();
+        }
+        hako.after(LATER);
+        hako.asks_nothing();
+        assert!(!hako.has_timer());
+    }
+}
