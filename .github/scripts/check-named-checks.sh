@@ -35,6 +35,7 @@ HakoChecks.ReopenVerdictTests/noTextYet()
 HakoChecks.Checks/ShowAndHide/start()
 HakoChecks.Checks/ShowAndHide/startAtLogin()
 HakoChecks.Checks/Update/byItself()
+HakoChecks.Checks/Load/launcher()
 TESTS
 
 named() {
@@ -71,11 +72,11 @@ expect_refused() {
   grep -qF -- "$2" "$workdir/output" || fail "\"$1\" fails without saying: $2"
   [[ ! -s "$workdir/ran" ]] || fail "\"$1\" runs tests before it fails"
 }
-for name in Hotkey/besideSpotlite Hot Hotkey/change '*' 'Hotkey/.*' Checks Update/byItself; do
+for name in Hotkey/besideSpotlite Hot Hotkey/change '*' 'Hotkey/.*' Checks Update/byItself Load; do
   expect_refused "Hotkey/changes $name" "FAILED: no check is named $name."
 done
 grep -qx '  Hotkey/besideSpotlight' "$workdir/output" || fail "a wrong name does not get the list of the names"
-if grep -q Update/ <(sed 1,/FAILED/d "$workdir/output"); then fail "the list has the tests of Update, which it does not run"; fi
+if grep -qE '(Update|Load)/' <(sed 1,/FAILED/d "$workdir/output"); then fail "the list has tests of Update or Load, which it does not run"; fi
 
 # The runs after one that fails still run, and it fails.
 # usage: expect_results <verdicts> <names> <times> <the last lines it prints>
@@ -126,7 +127,7 @@ expect_stopped() {
   if inputs "$@"; then fail "\"$1\" $2 times on macOS $3 is not stopped"; fi
   grep -q '^FAILED: ' "$workdir/output" || fail "\"$1\" $2 times on macOS $3 is stopped without a word"
 }
-for names in '' ' ' $'\n' Update "Hotkey Update/byItself" 'HakoChecks.Checks/Update/byItself()'; do
+for names in '' ' ' $'\n' Update "Hotkey Update/byItself" 'HakoChecks.Checks/Update/byItself()' Load/launcher; do
   expect_stopped "$names" 1 26
 done
 for times in '' 0 -1 1.5 three '1 2' 100 9999999999999999999; do expect_stopped Hotkey "$times" 26; done

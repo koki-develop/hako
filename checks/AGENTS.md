@@ -25,10 +25,19 @@ gh api repos/koki-develop/hako/actions/workflows/check-named.yml/dispatches \
   -F return_run_details=true
 ```
 
-- `checks` names suites or tests, as in the list the `check` jobs print first. They run in the order they always do, so to see whether one breaks another, name both. `Update` runs in CI alone.
+- `checks` names suites or tests, as in the list the `check` jobs print first. They run in the order they always do, so to see whether one breaks another, name both. `Update` and `Load` do not run there.
 - `macos` is 26 or 27, and 26 without it. `times` is how many times they run, once without it, within 20 minutes in all.
 - It uses the app CI last signed from the same files, and builds and signs one when there is none, which takes about 4 minutes more, on two Macs in turn.
 - Started again on a branch, it stops the run before.
+
+## What Hako takes of the Mac
+
+The suite `Load` measures, and `load.yml` compares main with the release in `load-base.txt` every night. When it says that something is more:
+
+- Find the release that brought it: `load.yml` takes any two that `Load` still works in.
+- When only `claude` is more, see first whether Hako took a newer Claude Code since the old release.
+- Make it lighter. Where a feature is worth it, put the first release that has it in `load-base.txt`, once that is out, and say in the pull request what is more and why.
+- When what `Load` does no longer works in the old release, take the newest one that a night passed with.
 
 ## Rules
 

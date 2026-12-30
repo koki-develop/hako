@@ -1,0 +1,90 @@
+# Throwaway, for one push: not for merge.
+name: Try load
+permissions: {}
+defaults:
+  run:
+    shell: bash
+on:
+  push:
+    branches: [claude/project-thread-gcgn55]
+concurrency:
+  group: try-load
+  cancel-in-progress: true
+jobs:
+  # What gh-actions-lock makes of the workflows without this one.
+  lock:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: github:github/gh-actions-lock
+      - run: |
+          mv try/load.yml .github/workflows/load.yml
+          rm .github/workflows/try-load.yml
+          gh-actions-lock
+          echo "=== lock"
+          cat .github/workflows/actions.lock
+          echo "=== end"
+          git status --short
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+  app:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/_app.yml
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+  # The two releases, and after that what the cursor does.
+  releases:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 75
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          gh release download v0.34.1 --pattern "Hako_0.34.1_*.dmg" --dir old
+          gh release download v0.36.0 --pattern "Hako_0.36.0_*.dmg" --dir new
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: echo "127.0.0.1 github.com" | sudo tee -a /etc/hosts
+      - run: try/caret.sh new/*.dmg
+        continue-on-error: true
+      - run: .github/scripts/measure-load.sh old/*.dmg new/*.dmg measured.jsonl
+      - if: ${{ !cancelled() }}
+        run: cat measured.jsonl
+  heavy:
+    needs: app
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 75
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hako-macos-arm64
+          path: new
+      - run: gh release download v0.36.0 --pattern "Hako_0.36.0_*.dmg" --dir old
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: echo "127.0.0.1 github.com" | sudo tee -a /etc/hosts
+      - run: .github/scripts/measure-load.sh old/*.dmg new/*.dmg measured.jsonl
+      - if: ${{ !cancelled() }}
+        run: cat measured.jsonl
