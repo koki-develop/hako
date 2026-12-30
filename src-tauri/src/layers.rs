@@ -16,13 +16,6 @@ const OF_THE_ROOT: [&str; 2] = ["commit", "testing"];
 /// What broke the rules before they were there. It only gets shorter: one that is
 /// gone from the code fails too, until it is taken out here.
 const TO_MEND: &[&str] = &[
-    "base/hotkey.rs -> app::commands",
-    "base/hotkey.rs -> app::welcome",
-    "base/hotkey.rs -> features::apps",
-    "base/hotkey.rs -> features::clipboard",
-    "base/hotkey.rs -> features::switcher",
-    "base/hotkey.rs -> features::window_management",
-    "base/hotkey/apps.rs -> features::apps",
     "base/launcher.rs -> features::apps",
     "base/launcher.rs -> features::clipboard",
     "base/launcher.rs -> features::extensions",

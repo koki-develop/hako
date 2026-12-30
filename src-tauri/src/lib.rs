@@ -83,6 +83,7 @@ pub fn run() {
     let listed = (apps.clone(), system_settings.clone(), extensions.clone());
     let drawn = Arc::clone(&icons);
     let offers = app::updates::Offers::new();
+    let app_hotkeys = features::apps::hotkeys::Hotkeys::default();
     #[cfg(feature = "bots")]
     let schedules = features::bots::listing::Schedules::default();
     // What was used is remembered in memory from the start, and kept once the
@@ -126,7 +127,16 @@ pub fn run() {
         .manage(features::clipboard::screen::State::default())
         .manage(features::clipboard::take::State::default())
         .manage(features::extensions::State::default())
-        .manage(base::hotkey::State::new())
+        // What the hotkeys do is registered here.
+        .manage(base::hotkey::State::new(
+            app::hotkeys::all_there(),
+            app_hotkeys.clone(),
+            base::hotkey::AlsoForTheLauncher {
+                pressed: app::welcome::hotkey_pressed,
+                chosen: app::welcome::hotkey_chosen,
+            },
+        ))
+        .manage(app_hotkeys)
         .manage(base::launcher::State::new())
         .manage(offers)
         .manage(base::permissions::AfterClosing::default())
@@ -255,7 +265,7 @@ pub fn run() {
             base::hotkey::remove_hotkey,
             base::hotkey::remove_hotkey_of,
             base::hotkey::hotkey_of_item,
-            base::hotkey::search_app_hotkeys,
+            features::apps::hotkeys::search_app_hotkeys,
             app::welcome::welcome_shows,
             app::welcome::welcome_finished,
             base::permissions::read_permissions,

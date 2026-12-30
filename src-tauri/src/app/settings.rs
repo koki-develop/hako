@@ -133,7 +133,6 @@ mod tests {
     use std::cell::RefCell;
 
     use super::*;
-    use crate::base::hotkey::Action;
 
     /// Keeps the settings in memory, and what was set.
     #[derive(Default)]
@@ -146,8 +145,8 @@ mod tests {
     impl Kept for Memory {
         fn hotkeys(&self) -> hotkey::Names {
             [
-                (Action::Launcher, Some("⌥ Space".to_owned())),
-                (Action::ClipboardHistory, None),
+                ("launcher".into(), Some("⌥ Space".to_owned())),
+                ("clipboardHistory".into(), None),
             ]
             .into()
         }

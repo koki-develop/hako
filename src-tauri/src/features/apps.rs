@@ -7,6 +7,7 @@
 
 mod catalog;
 mod copies;
+pub mod hotkeys;
 mod platform;
 mod running;
 mod scan;

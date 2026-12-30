@@ -1,39 +1,154 @@
-//! The hotkeys the user gave to apps: how they are kept, and which rows the
+//! The hotkeys the user gave to apps: how they are kept, what one does, and which rows the
 //! settings list for them. An app is told by its place alone, as two can share
-//! an identifier, such as Xcode and its beta. No Tauri types.
+//! an identifier, such as Xcode and its beta.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tauri::AppHandle;
 
-use super::key::Hotkey;
-use crate::base::items::{self, Item};
-use crate::features::apps::KIND;
+use super::KIND;
+use crate::base::hotkey::key::Hotkey;
+use crate::base::hotkey::{self, OfItems};
+use crate::base::items::{self, Item, Items};
+use crate::base::opening;
+use crate::support::preferences;
 use crate::support::search::{self, Searchable};
 
 /// The setting they are kept under, all in one.
-pub const SETTING: &str = "appHotkeys";
+const SETTING: &str = "appHotkeys";
+
+/// The hotkeys of apps as they are kept. Clones share them.
+#[derive(Clone, Default)]
+pub struct Hotkeys(Arc<Mutex<AppHotkeys>>);
+
+impl Hotkeys {
+    fn lock(&self) -> MutexGuard<'_, AppHotkeys> {
+        self.0.lock().expect("the hotkeys never get poisoned")
+    }
+}
+
+impl OfItems for Hotkeys {
+    fn kind(&self) -> &'static str {
+        KIND
+    }
+
+    fn setting(&self) -> &'static str {
+        SETTING
+    }
+
+    fn read(&self) -> Vec<(String, Hotkey)> {
+        let kept = AppHotkeys::read(preferences::read(SETTING).unwrap_or_default());
+        let each = kept
+            .each()
+            .map(|(app, hotkey)| (app.id(), hotkey))
+            .collect();
+        *self.lock() = kept;
+        each
+    }
+
+    fn keep(&self, id: &str, name: Option<String>, hotkey: Option<Hotkey>) -> Result<(), String> {
+        let app = App::try_from(id.to_owned())?;
+        let mut hotkeys = self.lock();
+        match hotkey {
+            Some(hotkey) => {
+                // It can go while its hotkey is chosen.
+                let name = name.unwrap_or_else(|| app.path().to_owned());
+                hotkeys.give(&app, &name, hotkey);
+            }
+            None => hotkeys.remove(&app),
+        }
+        preferences::write(SETTING, &*hotkeys)
+    }
+
+    fn name(&self, id: &str) -> Option<String> {
+        let app = App::try_from(id.to_owned()).ok()?;
+        self.lock().name(&app).map(str::to_owned)
+    }
+
+    /// Brings the app to the front, which it stays in when it is there.
+    fn pressed(&self, app: &AppHandle, id: &str) {
+        log::info!("the hotkey of an app was pressed");
+        if let Ok(opened) = App::try_from(id.to_owned()) {
+            opening::open_by_hotkey(app, PathBuf::from(opened.path));
+        }
+    }
+}
+
+/// Leaves the app at `path` without a hotkey, as it was uninstalled. On the main thread.
+pub fn on_uninstalled(app: &AppHandle, path: &str) {
+    hotkey::on_item_gone(app, &App::at(path).id());
+}
+
+/// What the settings list of the apps for what was typed.
+#[derive(Debug, Serialize)]
+pub struct AppRows {
+    rows: Vec<AppRow>,
+    /// Whether the apps have been looked for yet. Until then there are no rows.
+    complete: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct AppRow {
+    /// What the page names the app by when it asks for a hotkey.
+    id: App,
+    name: String,
+    /// The address of its icon, or nothing for an app that is gone.
+    icon: Option<String>,
+    hotkey: Option<String>,
+}
+
+/// The apps `query` finds, the one with the closest name first. On the main thread.
+#[tauri::command]
+pub fn search_app_hotkeys(
+    items: tauri::State<Items>,
+    hotkeys: tauri::State<Hotkeys>,
+    query: String,
+) -> AppRows {
+    let listed = items.of_kind(KIND);
+    if !listed.complete {
+        return AppRows {
+            rows: Vec::new(),
+            complete: false,
+        };
+    }
+    let found = found(&listed.items, &hotkeys.lock(), &query);
+    AppRows {
+        rows: found
+            .into_iter()
+            .map(|row| AppRow {
+                hotkey: row.hotkey.map(hotkey::name),
+                id: row.app,
+                name: row.name,
+                icon: row.icon,
+            })
+            .collect(),
+        complete: true,
+    }
+}
 
 /// An app a hotkey opens. The page knows it by the id the launcher lists it with.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct App {
+struct App {
     /// Where the app is, as the list of apps has it.
     path: String,
 }
 
 impl App {
     /// The app at `path`, as the list of apps has it.
-    pub fn at(path: impl Into<String>) -> App {
+    fn at(path: impl Into<String>) -> App {
         App { path: path.into() }
     }
 
-    pub fn path(&self) -> &str {
+    fn path(&self) -> &str {
         &self.path
     }
 
-    pub fn id(&self) -> String {
+    fn id(&self) -> String {
         items::id(KIND, &self.path)
     }
 }
@@ -67,12 +182,12 @@ struct AppHotkey {
 /// The hotkeys of apps. An app has one at most.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
-pub struct AppHotkeys(Vec<AppHotkey>);
+struct AppHotkeys(Vec<AppHotkey>);
 
 impl AppHotkeys {
     /// Reads each by itself, so that one that cannot be read takes no other with
     /// it.
-    pub fn read(kept: Vec<Value>) -> AppHotkeys {
+    fn read(kept: Vec<Value>) -> AppHotkeys {
         let read = kept.into_iter().filter_map(|one| {
             AppHotkey::deserialize(one)
                 .inspect_err(|error| log::error!("failed to read a hotkey in {SETTING}: {error}"))
@@ -81,17 +196,17 @@ impl AppHotkeys {
         AppHotkeys(read.collect())
     }
 
-    pub fn each(&self) -> impl Iterator<Item = (App, Hotkey)> {
+    fn each(&self) -> impl Iterator<Item = (App, Hotkey)> {
         self.0.iter().map(|kept| (App::at(&kept.path), kept.hotkey))
     }
 
     /// What the app was called when it was given its hotkey, if it has one.
-    pub fn name(&self, app: &App) -> Option<&str> {
+    fn name(&self, app: &App) -> Option<&str> {
         self.kept(&app.path).map(|kept| kept.name.as_str())
     }
 
     /// Gives the app the hotkey, in the place of the one it had.
-    pub fn give(&mut self, app: &App, name: &str, hotkey: Hotkey) {
+    fn give(&mut self, app: &App, name: &str, hotkey: Hotkey) {
         self.remove(app);
         self.0.push(AppHotkey {
             path: app.path.clone(),
@@ -100,7 +215,7 @@ impl AppHotkeys {
         });
     }
 
-    pub fn remove(&mut self, app: &App) {
+    fn remove(&mut self, app: &App) {
         self.0.retain(|kept| kept.path != app.path);
     }
 
@@ -112,13 +227,13 @@ impl AppHotkeys {
 /// A row of the settings: an app, or one that has a hotkey and is not among the
 /// apps any more.
 #[derive(Clone, Debug)]
-pub struct Row {
-    pub app: App,
-    pub name: String,
+struct Row {
+    app: App,
+    name: String,
     keys: Vec<String>,
     /// The address of its icon. An app that is gone has none.
-    pub icon: Option<String>,
-    pub hotkey: Option<Hotkey>,
+    icon: Option<String>,
+    hotkey: Option<Hotkey>,
 }
 
 impl Searchable for Row {
@@ -134,7 +249,7 @@ impl Searchable for Row {
 /// The rows `query` finds among the `apps`, all there are, and those that are gone
 /// and have a hotkey: the one with the closest name first, however much each was
 /// used. The page selects that one, and lists them by name (`rows.ts`).
-pub fn found(apps: &[Item], hotkeys: &AppHotkeys, query: &str) -> Vec<Row> {
+fn found(apps: &[Item], hotkeys: &AppHotkeys, query: &str) -> Vec<Row> {
     let rows = rows(apps, hotkeys);
     let found = search::search([&rows], query, |_| 0.0);
     found.into_iter().cloned().collect()
@@ -228,6 +343,32 @@ mod tests {
     fn kept(hotkeys: &AppHotkeys) -> Vec<Value> {
         let text = serde_json::to_string(hotkeys).unwrap();
         serde_json::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn tells_the_page_of_the_rows_by_the_names_it_knows() {
+        let row = AppRow {
+            id: at("Slack"),
+            name: "Slack".to_owned(),
+            icon: None,
+            hotkey: Some("⌥ S".to_owned()),
+        };
+        assert_eq!(
+            serde_json::to_value(AppRows {
+                rows: vec![row],
+                complete: true
+            })
+            .expect("JSON"),
+            json!({
+                "rows": [{
+                    "id": "app:/Applications/Slack.app",
+                    "name": "Slack",
+                    "icon": null,
+                    "hotkey": "⌥ S",
+                }],
+                "complete": true,
+            })
+        );
     }
 
     /// The page passes the id of an item of the launcher as it came.

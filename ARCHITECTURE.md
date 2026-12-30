@@ -29,7 +29,9 @@ It does not call it. The one above registers, in `lib.rs`, and the one below cal
 - `ai::Feature`: what works in Claude Code
 - `copying::Follower`: what hears of what Hako puts on the clipboard itself
 - `permissions::Told`: what goes by the permissions, each time that they were read
-- The hotkeys and the screens of the launcher are to follow. Until then they are in the list.
+- `hotkey::Action`: what a hotkey does. All but the one of the launcher are in `app/hotkeys.rs`
+- `hotkey::OfItems`: the items of the launcher that the user can give a hotkey
+- The screens of the launcher are to follow. Until then they are in the list.
 
 Give a new trait only the methods that a caller has today.
 
@@ -47,7 +49,7 @@ A folder for each window, and `shared/` for what more than one of them uses:
 ## Where a new feature goes
 
 1. Its code in `features/<name>`.
-2. Registered in `lib.rs`. A thing Hako does from the launcher is an entry in `app/commands.rs`. A setting or a permission of its own goes where the others are.
+2. Registered in `lib.rs`. A thing Hako does from the launcher is an entry in `app/commands.rs`, and one with a global hotkey in `app/hotkeys.rs` too. A setting or a permission of its own goes where the others are.
 3. Its page in a folder of its own in `src/` of the root, or in `src/launcher/<name>/` when it is a screen of the launcher.
 4. When it needs something that is inside another feature, move that to `base/` first, in a pull request of its own.
 

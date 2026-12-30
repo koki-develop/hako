@@ -31,7 +31,7 @@ use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use tauri::http::{Request, Response, StatusCode};
 use tauri::{AppHandle, Emitter, Manager, UriSchemeResponder, Window, WindowEvent};
 
-use crate::base::hotkey::{self, key::Hotkey};
+use crate::base::hotkey::{self, Extra, key::Hotkey};
 use crate::base::icons::{Changed, Icons, Look, Numbers, Subject, Wanted};
 use crate::base::launcher;
 use crate::base::permissions::{self, Permission};
@@ -56,6 +56,9 @@ pub const WINDOW_LABEL: &str = "switcher";
 /// What the switcher cannot do without: bringing a window of another app to the front, and
 /// what is in it.
 pub const NEEDED: [Permission; 2] = [Permission::ControlApps, Permission::SeeScreen];
+
+/// The name of its hotkey, which works on while the list has the keys.
+pub const HOTKEY: &str = "switcher";
 
 /// The scheme of the addresses the page asks for the pictures at.
 pub const PICTURE_SCHEME: &str = "window";
@@ -285,7 +288,7 @@ fn once_allowed(app: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static)
 }
 
 /// The hotkey was pressed with Shift, while the list is there.
-pub fn press_back(app: &AppHandle) {
+fn press_back(app: &AppHandle) {
     let back = Heard::Given(Key::Tab { back: true });
     go_on(app, |now, at| now.switching.flow.heard(back, at));
 }
@@ -587,8 +590,11 @@ impl Act {
                     shift: true,
                     ..hotkey
                 };
-                let extra = (hotkey.has_modifiers() && !hotkey.shift).then_some(back);
-                hotkey::give_to_switcher(app, extra);
+                let extra = (hotkey.has_modifiers() && !hotkey.shift).then_some(Extra {
+                    hotkey: back,
+                    pressed: press_back,
+                });
+                hotkey::hold(app, HOTKEY, extra);
                 Ok(())
             }
             Act::Place(size, display) => place(size, display),
