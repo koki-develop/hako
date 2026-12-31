@@ -8,14 +8,16 @@
 # The same Hako takes more or less from one minute to the next, as the Mac gets slower or
 # faster. So each number is compared with the one of the other version from the same
 # round, which was measured right before or after it. It is more when it is so by the
-# share and by the least amount below in every round but one at most: once in a while
-# something else on the Mac gets in the way.
+# share and by the least amount below in every round but one at most, as once in a while
+# something else on the Mac gets in the way, and when the medians of the two are apart by
+# as much. Without the medians, one round that went far the other way would not count.
 #
-# The shares are from 14 pairs of the same Hako, or of what was the same in two, on three
+# The shares are from 19 pairs of the same Hako, or of what was the same in two, on four
 # Macs of CI. From one time to the next the processor differed by a tenth, that of
 # WindowServer by more, the wakeups by 2% and the memory by 1%. Drawn at random from those,
-# chance alone calls out in a few of 100 nights. A fifth more of the processor shows in
-# one of two nights, and half as much again in nearly each.
+# chance alone calls out in about 4 of 100 nights, and in 12 on the Mac that differed the
+# most. A fifth more of the processor shows in 4 of 10 nights, and half as much again in
+# nearly each.
 #
 # usage: compare-load.sh <what was measured>
 set -euo pipefail
@@ -40,21 +42,20 @@ jq -rs '
       | ($kinds[$first.measure] // error("nothing is known of \($first.measure)")) as $kind
       # That of WindowServer differs more by itself.
       | (if $first.part == "screen" then 1.2 else $kind.share end) as $share
-      | group_by(.round)
+      | def is_more: .new >= .base * $share and .new - .base >= $kind.least;
+        group_by(.round)
       | map(
           (map(select(.version == "base").value)) as $base
           | (map(select(.version == "new").value)) as $new
           | if ($base | length) != 1 or ($new | length) != 1
             then error("\($name) was measured \($base | length) times in the old one and \($new | length) in the new in round \(.[0].round)")
             else . end
-          | {
-              base: $base[0], new: $new[0],
-              more: ($new[0] >= $base[0] * $share and $new[0] - $base[0] >= $kind.least)
-            })
+          | {base: $base[0], new: $new[0]})
+      | (map(select(is_more | not)) | length) as $others
+      | {base: (map(.base) | median), new: (map(.new) | median)}
       | {
           name: "\($first.scene) | \($first.part) | \($kind.what)", unit: $kind.unit,
-          base: (map(.base) | median), new: (map(.new) | median),
-          more: ((map(select(.more | not)) | length) <= 1)
+          base, new, more: ($others <= 1 and is_more)
         })
   | "| scene | part | what | old | new | |",
     "| - | - | - | -: | -: | - |",

@@ -45,6 +45,8 @@ expect more "a sixth more" "$(numbers cpu "20 20 20 20 20" "23.4 23.4 23.4 23.4 
 expect more "a quarter more of WindowServer" "$(numbers cpu "20 20 20 20 20" "25 25 25 25 25" | sed 's/"hako"/"screen"/')"
 expect same "an eighth more" "$(numbers cpu "20 20 20 20 20" "22.4 22.4 22.4 22.4 22.4")"
 expect more "one round that was no more" "$(numbers cpu "$few" "2.3 2.4 1.7 2.4 2.1")"
+# As measured on a Mac: 3.3 % in both, when each is taken by itself.
+expect same "a round far the other way" "$(numbers cpu "2.83 3.41 4.24 3.26 2.28" "3.32 3.96 3.34 3.8 3.09")"
 expect same "two rounds that were no more" "$(numbers cpu "$few" "2.3 1.6 1.7 2.4 2.1")"
 # The Mac was twice as fast from the third round on.
 expect more "a Mac that gets faster" "$(numbers cpu "4 4 2 2 2" "5.6 5.6 2.8 2.8 2.8")"
