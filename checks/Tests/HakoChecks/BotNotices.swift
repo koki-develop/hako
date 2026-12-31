@@ -133,16 +133,14 @@ private func waitNotice(_ words: String, _ hako: Hako) async throws {
     ) { NoticeCenter.says(words) }
 }
 
-/// Presses the notice once it is where it stays: it slides in.
+/// Presses the notice, and waits until macOS told Hako so. What fails before that is no
+/// fault of Hako.
 private func pressNotice(_ words: String, _ hako: Hako) async throws {
-    var last: CGRect?
-    try await wait(for: "the notice is still", in: hako, every: .milliseconds(200)) {
-        let now = NoticeCenter.frame(saying: words)
-        defer { last = now }
-        return now != nil && now == last
-    }
-    guard let last else { return }
-    try await Pointer.click(at: CGPoint(x: last.midX, y: last.midY))
+    let line = "a notice was pressed"
+    let before = try Record.count(line)
+    try await NoticeCenter.press(words, in: hako)
+    try await Record.wait(
+        for: "macOS tells Hako of the press", in: hako, lines: line, count: before + 1)
 }
 
 /// Says yes when macOS asks. It has asked by the time the Bot answers, though not on a Mac
