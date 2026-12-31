@@ -3,10 +3,10 @@
 # one make the same Hako, but for the commit it says it is from. A signed app is
 # kept under it, for find-app.sh.
 #
-# Every file counts, except those below, which have no part in making the app. A
-# file that is missing there only has the app built once more, while one too many
-# has the checks use an app without the change, so check-find-app.sh checks that
-# nothing _app.yml uses is there.
+# Every file counts, except those below and those of unused-on-macos.sh, which
+# have no part in making the app. A file that is missing there only has the app
+# built once more, while one too many has the checks use an app without the
+# change, so check-find-app.sh checks that nothing _app.yml uses is there.
 #
 # usage: app-fingerprint.sh
 set -euo pipefail

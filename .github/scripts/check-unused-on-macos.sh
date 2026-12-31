@@ -29,7 +29,7 @@ counts() {
 # The jobs of _verify.yml, without those on Linux.
 awk '
   function flush() { if (job !~ /\n    runs-on: ubuntu-latest\n/) printf "%s", job; job = "" }
-  /^  [a-z-]+:$/ { flush() }
+  /^  [^ #]/ { flush() }
   { job = job $0 "\n" }
   END { flush() }
 ' .github/workflows/_verify.yml >"$workdir/jobs"
@@ -50,6 +50,11 @@ done <<<"$found"
 for file in .github/workflows/{ci,_verify}.yml .github/workflows/actions.lock mise.toml package.json bun.lock \
   src/launcher/main.tsx src-tauri/src/lib.rs src-tauri/Cargo.lock checks/times.json checks/Tests/HakoChecks/Load.swift; do
   counts "$file" || fail "$file is in unused-on-macos.sh, or is no more"
+done
+
+# Only what .github has is looked for above.
+for pathspec in "${used_on_macos[@]:${#without_documents[@]}}"; do
+  [[ "$pathspec" == ':(exclude).github/'* ]] || fail "$pathspec is no file of .github, and nothing checks whether a job on macOS uses it"
 done
 
 # A name that is left behind would leave out whatever takes it next.

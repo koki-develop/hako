@@ -7,8 +7,8 @@
 # - The release changes the version and the changelog alone, as release-please
 #   does. Someone can have added a commit to its pull request.
 # - The commit before the release passed in its pull request
-#   (passed-in-pull-request.sh). When it changes only what no job on macOS uses
-#   (unused-on-macos.sh), it is the last one before it that changes more.
+#   (passed-in-pull-request.sh). When it did not, but changes only what no job on
+#   macOS uses (unused-on-macos.sh), the one before it counts instead, and so on.
 #
 # A failed run of daily.yml does not hold up a release: what it finds shows only
 # now and then, and running everything once more is no answer to it.
@@ -50,5 +50,12 @@ same_but .version package.json
 same_but '.["."]' .release-please-manifest.json
 
 code="$before"
-while git diff --quiet "$code^" "$code" -- . "${used_on_macos[@]}"; do code="$(git rev-parse "$code^")"; done
-exec "$scripts/passed-in-pull-request.sh" "$code"
+until said="$("$scripts/passed-in-pull-request.sh" "$code")"; do
+  if ! git diff --quiet "$code^" "$code" -- . "${used_on_macos[@]}"; then
+    echo "$said"
+    exit 1
+  fi
+  code="$(git rev-parse "$code^")"
+done
+changed="$(git diff --name-only --no-renames "$code" "$before")"
+echo "$said${changed:+ Only files that no job on macOS uses changed after it: ${changed//$'\n'/, }.}"

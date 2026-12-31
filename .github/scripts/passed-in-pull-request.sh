@@ -16,7 +16,7 @@
 # Anything else, such as GitHub giving no answer, makes it fail, and everything
 # runs.
 #
-# usage, at the root of the repository with <commit> checked out:
+# usage, at the root of the repository with the commits of main in it:
 #   passed-in-pull-request.sh <commit>
 set -euo pipefail
 

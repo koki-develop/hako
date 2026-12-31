@@ -91,10 +91,21 @@ echo more >>.github/scripts/compare-load.sh && commit "a script that no job on m
 bump && commit release
 passes "a release after a script that no job on macOS uses"
 
+grep -qF " after it: .github/scripts/compare-load.sh." "$workdir/output" || fail "it does not say which files changed after what passed"
+
 start
 echo more >>.github/scripts/check-app.sh && commit "a script of the checks"
+echo more >>.github/scripts/compare-load.sh && commit "a script that no job on macOS uses"
 bump && commit release
-runs "a release after a script of the checks that did not pass" "the pull request of \"a script of the checks\" did not pass"
+runs "a release after a script that no job on macOS uses and one of the checks that did not pass" "the pull request of \"a script of the checks\" did not pass"
+
+# CI checked the second on the files of both.
+start
+echo more >>src/main.ts && commit "other code"
+echo more >>.github/scripts/compare-load.sh && commit "a script that no job on macOS uses"
+echo "a script that no job on macOS uses" >"$workdir/passed"
+bump && commit release
+expect 0 "a release after a script that no job on macOS uses, which passed" "the pull request of \"a script that no job on macOS uses\" passed."
 
 start
 bump && echo more >>src/main.ts && commit release
