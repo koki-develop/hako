@@ -29,7 +29,7 @@ extension Checks {
                 // The page of the settings reads it again as the question closes. Pressed before
                 // that, the switch would ask once more.
                 try await waitSwitch(on: true, hako)
-                // Which is no work of a Bot.
+                // That is no work of a Bot, so the switch turns them off without a question.
                 try await wait(for: "Hako gets Claude Code", in: hako) {
                     try AiFeatures.gotSoFar() != nil
                 }
