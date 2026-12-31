@@ -1,0 +1,28 @@
+/* What covers the parts of the caret that are above and below the text (caret.ts). In between
+   it is as tall as the text, and as round at both ends as the caret is. */
+
+[data-caret]:focus-within::before,
+[data-caret]:focus-within::after {
+  /* What is between the text of two lines. */
+  --between: calc(1lh - var(--caret-text));
+  --part: 100% calc(var(--between) + 1px) no-repeat;
+  position: absolute;
+  top: calc(0px - var(--between));
+  left: 0;
+  width: 2px;
+  height: calc(1lh + var(--between));
+  background: linear-gradient(var(--tint, transparent) 0 0) var(--surface, var(--box));
+  content: "";
+  mask:
+    radial-gradient(circle at 50% 100%, transparent 1px, #000 1px) top / var(--part),
+    radial-gradient(circle at 50% 0, transparent 1px, #000 1px) bottom / var(--part);
+  pointer-events: none;
+}
+
+[data-caret]::before {
+  transform: translate(var(--caret-end-x), var(--caret-end-y));
+}
+
+[data-caret]::after {
+  transform: translate(var(--caret-start-x), var(--caret-start-y));
+}

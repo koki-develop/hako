@@ -3,6 +3,7 @@ import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef } from "re
 import { isComposing } from "../../shared/keys/keys";
 import { PushButton, RowButton } from "../../shared/ui/buttons";
 import type { ChoiceQuestion } from "../backend";
+import { FieldCopy } from "../FieldCopy";
 import { Chevron, DoneMark } from "../marks/marks";
 import { choose, type Choosing, isAnswered, isDone, next, write } from "./choosing";
 import { goThrough, rowsOf } from "./frames";
@@ -81,7 +82,7 @@ export function Choices({ questions, choosing, onChoosing, isMeant, onSend }: Ch
         ))}
         <label key={page} className="option other" data-checked={now.writes}>
           <Mark role={role} />
-          <span className="grows" data-text={now.written}>
+          <span className="grows">
             <textarea
               rows={1}
               placeholder="自由に入力"
@@ -100,6 +101,7 @@ export function Choices({ questions, choosing, onChoosing, isMeant, onSend }: Ch
                 else if (isAnswered(now)) change(next(choosing));
               }}
             />
+            <FieldCopy text={now.written} />
           </span>
         </label>
       </div>

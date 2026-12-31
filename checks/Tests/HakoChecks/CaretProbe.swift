@@ -57,10 +57,24 @@ private func probe(_ name: String, _ look: MacLook?) async throws {
             try await pause(.seconds(1))
             try await shoot("\(name)-10-converting", hako, whole: true)
             try await Keyboard.press(.enter)
+            try await pause(.seconds(1))
+            try await Keyboard.press(.enter, .maskShift)
             try await shoot("\(name)-11-converted", hako)
         }
         try await Keyboard.press(.enter, .maskShift)
         try await shoot("\(name)-12-blank", hako)
+        try await click2(try BotsWindow.buttonFrame(starting: "作成", in: hako))
+        try await pause(.seconds(1))
+        try await Keyboard.press(.down)
+        try await Keyboard.press(.enter)
+        try await pause(.seconds(1))
+        try await Keyboard.type("a")
+        try await Keyboard.press(.tab)
+        try await Keyboard.paste(long, into: hako)
+        try await shoot("\(name)-13-field", hako)
+        try await Keyboard.press(.enter)
+        try await Keyboard.press(.enter)
+        try await shoot("\(name)-14-field-blank", hako)
     }
 }
 
@@ -92,4 +106,8 @@ private func shoot(_ name: String, _ hako: Hako, whole: Bool = false) async thro
         try await pause(.milliseconds(110))
     }
     say("PIC \(name) box \(box) \(best!.png.base64EncodedString())")
+}
+
+private func click2(_ frame: CGRect) async throws {
+    try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
 }

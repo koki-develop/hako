@@ -58,6 +58,7 @@ extension Checks {
                 // The press on the Bot that is open leaves the keyboard in the box.
                 try await click(box)
                 try await click(try BotsWindow.buttonFrame(starting: "Hako", in: hako))
+                try await showsTheCaretAsTallAsText(hako)
                 try await Keyboard.type("how are you")
                 try await Keyboard.press(.enter)
                 try await waitText("how are you", hako, "what is said shows at once")
@@ -288,6 +289,43 @@ private func attaches(_ hako: Hako) async throws {
     try await Keyboard.press(.enter)
     try await waitButton("two.log、ファイル", hako)
     try await empty(hako)
+}
+
+/// Also in a line that is folded, where WebKit alone draws it up to the line above.
+private func showsTheCaretAsTallAsText(_ hako: Hako) async throws {
+    // The runners with macOS 27 leave the page out of pictures.
+    if #available(macOS 27, *) { return }
+    try await Keyboard.type("a")
+    let first = try await caretHeight(hako)
+    try await Keyboard.type(String(repeating: "folded text ", count: 12))
+    try await wait(for: "the text is folded", in: hako) {
+        try BotsWindow.boxFrame(in: hako).height > 40
+    }
+    let folded = try await caretHeight(hako)
+    try check(folded == first, "the caret is \(folded) high in a folded line, and \(first) before")
+    try await empty(hako)
+}
+
+/// How high what blinks in the box is, in pixels.
+private func caretHeight(_ hako: Hako) async throws -> Int {
+    let box = try BotsWindow.boxFrame(in: hako)
+    let one = try Picture.screen()
+    var height = 0
+    try await wait(for: "the caret blinks", in: hako, every: .milliseconds(170)) {
+        let other = try Picture.screen()
+        let rows = (Int(box.minY * one.scale)..<Int(box.maxY * one.scale)).filter { y in
+            (Int(box.minX * one.scale)..<Int(box.maxX * one.scale)).contains { x in
+                guard let (a, _, _) = one.color(x: x, y: y),
+                    let (b, _, _) = other.color(x: x, y: y)
+                else { return false }
+                return abs(a - b) > 0.3
+            }
+        }
+        height = (rows.last ?? 0) - (rows.first ?? 0)
+        return height > 0
+    }
+    say("the caret is \(height + 1) high")
+    return height + 1
 }
 
 func empty(_ hako: Hako) async throws {

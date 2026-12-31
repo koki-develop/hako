@@ -3,6 +3,7 @@ import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useSt
 import { isComposing } from "../../shared/keys/keys";
 import { PushButton } from "../../shared/ui/buttons";
 import type { Box } from "../composer/Composer";
+import { FieldCopy } from "../FieldCopy";
 import { keepKeyboard } from "../keyboard";
 import { MarkPicker } from "./MarkPicker";
 import { NameField } from "./NameField";
@@ -84,13 +85,14 @@ export function BotForm(props: BotFormProps) {
           }}
         />
       </div>
-      <label className="task grows" data-text={task}>
+      <label className="task grows">
         <textarea
           placeholder="この Bot の役割、ルール、返答のスタイルなど"
           aria-label="役割とルール"
           value={task}
           onChange={({ target }) => onTask(target.value)}
         />
+        <FieldCopy text={task} />
       </label>
       <PushButton
         type="submit"
