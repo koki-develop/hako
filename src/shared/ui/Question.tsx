@@ -1,6 +1,7 @@
-import { useEffect, useEffectEvent, useId, useRef } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
+import { cover } from "../motion/motion";
 import { PushButton } from "./buttons";
 
 import "./question.css";
@@ -19,10 +20,12 @@ type QuestionProps = {
 // it is answered. No button has it at first, so that a Return that was meant for
 // something else deletes nothing.
 export function Question({ fact, question, action, onAct, onCancel }: QuestionProps) {
+  const over = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const factId = useId();
   const questionId = useId();
 
+  useLayoutEffect(() => cover(over.current!), []);
   useEffect(() => {
     const before = document.activeElement;
     box.current!.focus();
@@ -51,7 +54,7 @@ export function Question({ fact, question, action, onAct, onCancel }: QuestionPr
 
   return createPortal(
     // A press would take the keyboard from it.
-    <div className="over" onMouseDown={(event) => event.preventDefault()}>
+    <div ref={over} className="over" onMouseDown={(event) => event.preventDefault()}>
       <div
         ref={box}
         className="question"

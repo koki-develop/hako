@@ -1,13 +1,15 @@
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import config from "../../src-tauri/tauri.conf.json";
+import { moves } from "../shared/motion/testing";
 import {
   callsOf,
   hide,
   itemsChanged,
   many,
   menu,
+  press,
   pressCommandK,
   pressInMenu,
   rust,
@@ -136,4 +138,93 @@ test("scrolls nothing as the actions take the keyboard, before the window has ro
   await pressCommandK();
   await pressInMenu({ key: "ArrowDown" });
   expect(focus.mock.calls).toEqual([[{ preventScroll: true }], [{ preventScroll: true }]]);
+});
+
+/** The actions of one app below the launcher, on a page that moves. */
+async function openBelow() {
+  const page = moves();
+  vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.parentElement;
+  });
+  // As `layOut` has them, and the choice of a hotkey is less high.
+  const isChoice = () => screen.queryByRole("menu") === null;
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockReturnValue(145 + 8);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() =>
+    isChoice() ? 90 : 204,
+  );
+  rust.answer = () => many.slice(0, 1);
+  await start();
+  layOut();
+  await type("app");
+  await pressCommandK();
+  return page;
+}
+const gone = () => document.querySelectorAll("[data-gone]").length;
+
+test("the window keeps its room below until what was there is out of sight", async () => {
+  const page = await openBelow();
+  expect(lastSize()).toEqual({ height: 145, below: 213 });
+  await page.ends();
+
+  await pressInMenu({ key: "Escape" });
+  expect(menu()).toBeNull();
+  expect(gone()).toBe(1);
+  expect(lastSize()).toEqual({ height: 145, below: 213 });
+
+  await act(page.ends);
+  await vi.waitFor(() => expect(lastSize()).toEqual({ height: 145, below: 0 }));
+  expect(gone()).toBe(0);
+});
+
+test("the window is not made smaller under actions that open again", async () => {
+  const page = await openBelow();
+  await page.ends();
+  await pressInMenu({ key: "Escape" });
+  await pressCommandK();
+  const before = callsOf("resize_launcher").length;
+  await act(page.ends);
+  await vi.waitFor(() => expect(callsOf("resize_launcher").length).toBeGreaterThan(before));
+  for (const { args } of callsOf("resize_launcher").slice(before)) {
+    expect(args).toEqual({ height: 145, below: 213 });
+  }
+});
+
+test("the window gets smaller with what takes the place of the actions, once it is as high as it gets", async () => {
+  rust.actions = () => [];
+  rust.canHaveHotkeys = true;
+  const page = await openBelow();
+  await page.ends();
+  await pressInMenu({ key: "ArrowDown" });
+  await pressInMenu({ key: "Enter" });
+  expect(menu()).toBeNull();
+  expect(document.querySelector(".actions")).not.toBeNull();
+  expect(lastSize()).toEqual({ height: 145, below: 213 });
+  await act(page.ends);
+  await vi.waitFor(() => expect(lastSize()).toEqual({ height: 145, below: 99 }));
+});
+
+test("nothing that goes out of sight is left once the launcher hides", async () => {
+  const page = await openBelow();
+  await page.ends();
+  await pressInMenu({ key: "Escape" });
+  await hide();
+  expect(gone()).toBe(0);
+  await vi.waitFor(() => expect(lastSize()?.below).toBe(0));
+
+  await show();
+  await pressCommandK();
+  await hide();
+  expect(gone()).toBe(0);
+  await vi.waitFor(() => expect(lastSize()?.below).toBe(0));
+});
+
+test("a key right after they close is for the list", async () => {
+  await openBelow();
+  await pressInMenu({ key: "Escape" });
+  expect(gone()).toBe(1);
+  expect(document.activeElement).toBe(screen.getByRole("combobox"));
+  press({ key: "Enter" });
+  await vi.waitFor(() => expect(callsOf("run_item")).toHaveLength(1));
 });

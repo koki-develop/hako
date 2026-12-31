@@ -82,7 +82,8 @@ test("the ring is the one that values.css names", () => {
   expect(rings.length).toBeGreaterThan(0);
   expect(strays).toEqual([]);
   expect(parts).toEqual([]);
-  expect(inScripts).toEqual([]);
+  // What goes out of sight keeps the one it has.
+  expect(inScripts).toEqual(["./shared/motion/motion.ts"]);
 });
 
 // A shadow with no blur is a line, and a line may be of any strength.
@@ -223,7 +224,7 @@ test("what changes its shade under the pointer has one for a press too", () => {
     // The launcher is gone, or shows something else, as soon as a row is clicked.
     './launcher/style.css .launcher[data-pointer]:not([data-actions]) .hit:not([aria-selected="true"]):hover',
     // A rule for each of the two.
-    './settings/style.css .hotkey-field:hover .hotkey:enabled:not([data-choosing="true"]), .app:not([data-gone]):hover .hotkey:not([data-choosing="true"])',
+    './settings/style.css .hotkey-field:hover .hotkey:enabled:not([data-choosing="true"]), .app:not([data-missing]):hover .hotkey:not([data-choosing="true"])',
     // Its menu opens on the press.
     "./settings/style.css .select select:hover",
     // A switch does not change its shade, as one of macOS does not.
@@ -257,6 +258,44 @@ test("each name a sheet uses is there", () => {
   });
 
   expect([...new Set(strays)]).toEqual([]);
+});
+
+// So that what comes and goes does so in one way everywhere.
+test("how long something moves, and its curve, are those that values.css names", () => {
+  const own = /^(?!--)(animation|transition)/;
+  // What always has them and no movement of its own.
+  const none = /^(none|0s|both|var\(--(comes|goes)\))( !important)?$/;
+  const strays = all
+    .filter(({ file }) => !file.endsWith("/marks.css"))
+    .filter(({ property, value }) => own.test(property) && !none.test(value))
+    .filter(({ property }) => !/-(name|play-state|fill-mode)$/.test(property))
+    .filter(({ value }) =>
+      value
+        .replace(/cubic-bezier\([^)]*\)/g, "a-curve")
+        .split(", ")
+        .some((one) => /\d|a-curve|ease|linear|steps/.test(one)),
+    )
+    .map(({ file, property, value }) => `${file} ${property}: ${value}`);
+
+  expect(strays.sort()).toEqual([
+    // How it goes down behind the box.
+    "./bots/style.css transition: transform var(--comes) cubic-bezier(0.4, 0, 1, 1), visibility var(--comes)",
+    // The sign of the first start, which goes a long way, and what waits for it.
+    "./shared/ui/screen.css animation-duration: 0.38s",
+    "./shared/ui/screen.css animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1)",
+    "./shared/ui/screen.css animation-timing-function: ease-in-out",
+    "./shared/ui/screen.css animation: appear var(--comes) 0.08s var(--curve) both",
+    "./shared/ui/screen.css animation: check var(--comes) 0.34s var(--curve) both",
+    "./shared/ui/screen.css animation: grow 0.42s cubic-bezier(0.4, 0.2, 0.3, 1) both",
+    "./shared/ui/screen.css animation: turn 0.42s cubic-bezier(0.35, 0.25, 0.4, 1) both",
+    // What goes on for as long as it is there.
+    "./shared/ui/spinner.css animation-duration: 3s",
+    "./shared/ui/spinner.css animation: spins 0.9s linear infinite",
+    "./welcome/style.css animation: appear var(--comes) 0.08s var(--curve) both",
+    "./welcome/style.css animation: blink 1.06s step-end infinite",
+    // The keys go down and up.
+    "./welcome/style.css animation: press var(--comes) ease-out both",
+  ]);
 });
 
 /** Whether a layer has a third length, its blur, other than 0. */

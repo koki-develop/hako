@@ -1,5 +1,6 @@
 import { type MouseEvent, useCallback, useRef, useState } from "react";
 
+import { isThere } from "../shared/motion/motion";
 import { keepKeyboard } from "./keyboard";
 
 // A menu that a button opens and closes: whether it is open, and what the button needs.
@@ -13,7 +14,7 @@ export function useMenuButton(onLeave: () => void) {
   const close = useCallback(() => {
     setOpen(null);
     const had = before.current;
-    if (had?.isConnected && had !== document.body) had.focus({ preventScroll: true });
+    if (had && isThere(had) && had !== document.body) had.focus({ preventScroll: true });
     else onLeave();
   }, [onLeave]);
 

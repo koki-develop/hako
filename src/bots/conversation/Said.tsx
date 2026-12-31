@@ -1,5 +1,6 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
+import { cover } from "../../shared/motion/motion";
 import { PushButton } from "../../shared/ui/buttons";
 import { addressOf, type Image, type Part, showFile } from "../backend";
 import {
@@ -108,7 +109,11 @@ export function Large({ attached, onClose }: { attached: AttachedImage; onClose:
   useLayoutEffect(() => {
     const shown = dialog.current!;
     shown.showModal();
-    return () => shown.close();
+    const leaves = cover(shown);
+    return () => {
+      leaves();
+      shown.close();
+    };
   }, []);
   return (
     // The pointer has all of it, and the keyboard has Escape.

@@ -139,6 +139,7 @@ test("the pointer stays an arrow over the commands above the box to write in", (
         id="offers"
         commands={[{ name: "clear", description: "会話を消す", hint: null }]}
         selected={0}
+        isNew
         onSelect={() => {}}
         onPick={() => {}}
       />

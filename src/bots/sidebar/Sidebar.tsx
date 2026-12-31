@@ -1,13 +1,15 @@
 import { type MouseEvent, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isComposing } from "../../shared/keys/keys";
+import { slide } from "../../shared/motion/slide";
+import { useComing } from "../../shared/motion/useComing";
 import { BotMark } from "../../shared/ui/BotMark";
 import { RowButton } from "../../shared/ui/buttons";
 import { Question } from "../../shared/ui/Question";
+import { Spinner } from "../../shared/ui/Spinner";
 import { botOf, type Row } from "../backend";
 import { NameField } from "../making/NameField";
 import type { Lively } from "../marks/lively";
-import { Spinner } from "../marks/marks";
 import { Menu } from "../Menu";
 import { MakeMenu } from "./MakeMenu";
 import { Asks, Does, Fold, Workers } from "./Workers";
@@ -41,6 +43,8 @@ export function Sidebar(props: SidebarProps) {
   } | null>(null);
   const [renamed, setRenamed] = useState<string | null>(null);
   const [asked, setAsked] = useState<string | null>(null);
+  // They come all at once as the window opens, and one by one from then on.
+  const slides = useComing(slide, rows.length > 0);
   const deleted = rows.find(({ id }) => id === asked);
 
   const onMenu = (event: MouseEvent, id: string) =>
@@ -55,9 +59,9 @@ export function Sidebar(props: SidebarProps) {
   return (
     <aside data-tauri-drag-region>
       <MakeMenu onMake={onMake} onLeave={onLeave} />
-      <ul className="bots" aria-label="Bot">
+      <ul className="bots" data-scrolled="" aria-label="Bot">
         {rows.map((row) => (
-          <li key={row.id}>
+          <li key={row.id} ref={slides}>
             {row.id === renamed ? (
               <div className="bot" data-current={isIn(row, open)}>
                 <LivelyMark row={row} lively={lively} />
@@ -93,7 +97,13 @@ export function Sidebar(props: SidebarProps) {
               <Fold row={row} onExpand={(expanded) => onExpand(row.id, expanded)} />
             )}
             {row.expanded && (
-              <Workers name={row.name} workers={row.workers} open={open} onOpen={onOpen} />
+              <Workers
+                ref={slides}
+                name={row.name}
+                workers={row.workers}
+                open={open}
+                onOpen={onOpen}
+              />
             )}
           </li>
         ))}

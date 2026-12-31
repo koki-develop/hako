@@ -1,6 +1,8 @@
-import { type MouseEvent, useId, useState } from "react";
+import { type MouseEvent, type RefCallback, useId, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { fold } from "../../shared/motion/motion";
+import { useComing } from "../../shared/motion/useComing";
 import { RowButton } from "../../shared/ui/buttons";
 import { Switch } from "../../shared/ui/Switch";
 import type { Schedule } from "../backend";
@@ -28,6 +30,7 @@ export function Schedules({ schedules, onPause, onDelete, onLeave }: SchedulesPr
     left: number;
     top: number;
   } | null>(null);
+  const rows = useComing(fold);
   const heading = useId();
   const onMenu = (event: MouseEvent, id: string) => {
     event.preventDefault();
@@ -55,6 +58,7 @@ export function Schedules({ schedules, onPause, onDelete, onLeave }: SchedulesPr
         {schedules.map((schedule) => (
           <OneSchedule
             key={schedule.id}
+            ref={rows}
             schedule={schedule}
             isLit={schedule.id === menu?.id}
             onPause={(paused) => onPause(schedule.id, paused)}
@@ -86,6 +90,7 @@ export function Schedules({ schedules, onPause, onDelete, onLeave }: SchedulesPr
 }
 
 type OneScheduleProps = {
+  ref: RefCallback<HTMLElement>;
   schedule: Schedule;
   // While its menu is open.
   isLit: boolean;
@@ -93,11 +98,12 @@ type OneScheduleProps = {
   onMenu: (event: MouseEvent) => void;
 };
 
-function OneSchedule({ schedule, isLit, onPause, onMenu }: OneScheduleProps) {
+function OneSchedule({ ref, schedule, isLit, onPause, onMenu }: OneScheduleProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const folds = useComing(fold);
   const { name, when, prompt, paused } = schedule;
   return (
-    <li className="schedule" data-paused={paused} data-menu={isLit}>
+    <li ref={ref} className="schedule" data-paused={paused} data-menu={isLit}>
       <div onContextMenu={onMenu}>
         <RowButton className="note" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>
           <Chevron />
@@ -106,7 +112,7 @@ function OneSchedule({ schedule, isLit, onPause, onMenu }: OneScheduleProps) {
         <Switch on={!paused} onChange={(on) => onPause(!on)} aria-label={name} />
       </div>
       {isOpen && (
-        <div className="answer">
+        <div ref={folds} className="answer">
           <Markdown text={prompt} lines />
         </div>
       )}

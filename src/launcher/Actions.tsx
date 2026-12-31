@@ -3,6 +3,7 @@ import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { selectionStep } from "../shared/keys/keys";
 import { ShortcutKey } from "../shared/keys/ShortcutKey";
 import { ENTER, type Shortcut } from "../shared/keys/shortcuts";
+import { actions as opens } from "../shared/motion/motion";
 import { usePressElsewhere } from "../shared/page/usePressElsewhere";
 import { isPressed, OPEN_ACTIONS } from "./keys";
 
@@ -55,6 +56,8 @@ export function Actions({ actions, question, first = 0, onBack, onClose }: Props
     (item ?? menu)?.focus({ preventScroll: true });
     if (menu && item) keepInSight(menu, item);
   }, [selected]);
+
+  useLayoutEffect(() => opens(menuRef.current!), []);
 
   usePressElsewhere(menuRef, onClose);
 

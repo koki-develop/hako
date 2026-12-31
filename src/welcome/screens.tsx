@@ -10,6 +10,8 @@ import { Spoken } from "../shared/keys/Spoken";
 import { type Choosing, useChoosing } from "../shared/keys/useChoosing";
 import { UsedBy } from "../shared/keys/UsedBy";
 import { useHeld } from "../shared/keys/useHeld";
+import { fold } from "../shared/motion/motion";
+import { useComing } from "../shared/motion/useComing";
 import type { PermissionsNow } from "../shared/page/usePermissions";
 import type { Settings } from "../shared/page/useSettings";
 import { PushButton } from "../shared/ui/buttons";
@@ -149,13 +151,14 @@ function Hotkey({ values, hotkeysChosen, back }: ScreenProps) {
 }
 
 function ChooseHotkey({ inUse, stop, replace }: Choosing) {
+  const folds = useComing(fold);
   const held = useHeld();
   return (
     <>
       <Words heading="ホットキーを変更">
         新しいキーの組み合わせを押してください。
         {inUse && (
-          <span className="in-use" role="alert">
+          <span ref={folds} className="in-use" role="alert">
             <UsedBy inUse={inUse} />
           </span>
         )}

@@ -194,7 +194,7 @@ select:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  column-gap: 12px;
   min-height: 24px;
   padding: 8px 12px;
 }
@@ -271,21 +271,21 @@ select:focus-visible {
 
 /* Under the pointer, what can be pressed looks like it. */
 .hotkey-field:hover .hotkey:enabled:not([data-choosing="true"]),
-.app:not([data-gone]):hover .hotkey:not([data-choosing="true"]) {
+.app:not([data-missing]):hover .hotkey:not([data-choosing="true"]) {
   background: color-mix(in srgb, var(--ink) 6%, var(--field));
   box-shadow: inset 0 0 0 1px var(--field-edge);
   color: var(--ink);
 }
 
 .hotkey-field .hotkey:enabled:active:not([data-choosing="true"]),
-.app:not([data-gone]) .app-line:active .hotkey:not([data-choosing="true"]) {
+.app:not([data-missing]) .app-line:active .hotkey:not([data-choosing="true"]) {
   background: color-mix(in srgb, var(--ink) 15%, var(--field));
 }
 
 /* The button in it that removes the hotkey is always there for the Tab key and assistive
    technology, and seen when it is of use. */
 .hotkey-field:not(:hover) .hotkey:not([data-choosing="true"]) + .cross:not(:focus-visible),
-.app:not(:hover, [data-choosing="true"], [data-gone]) > .cross:not(:focus-visible) {
+.app:not(:hover, [data-choosing="true"], [data-missing]) > .cross:not(:focus-visible) {
   opacity: 0;
 }
 
@@ -355,7 +355,7 @@ select:focus-visible {
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
-  margin: -4px 0 0;
+  margin: 8px 0 0;
   color: var(--danger);
   font-size: var(--text-control);
   line-height: var(--lines-few);
@@ -460,20 +460,21 @@ button.app-line:focus-visible {
 }
 
 .app .in-use {
+  margin-top: -4px;
   box-sizing: border-box;
   padding: 0 12px 7px;
 }
 
-.app[data-gone] .app-line {
+.app[data-missing] .app-line {
   color: var(--quiet);
 }
 
-.app[data-gone] .hotkey {
+.app[data-missing] .hotkey {
   box-shadow: none;
   background: color-mix(in srgb, var(--ink) 4%, transparent);
 }
 
-.app[data-gone] .app-name {
+.app[data-missing] .app-name {
   flex: 0 1 auto;
 }
 
@@ -513,7 +514,7 @@ svg.app-icon rect {
   .category[aria-current],
   .group,
   .hotkey,
-  .app[data-gone] .hotkey,
+  .app[data-missing] .hotkey,
   .hotkey[data-none="true"]:not([data-choosing="true"]),
   .select select,
   .push,

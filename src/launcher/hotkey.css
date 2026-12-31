@@ -58,6 +58,7 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+  animation: shows var(--comes) var(--curve);
 }
 
 /* As wide as the button under it. */
@@ -88,4 +89,10 @@
 
 .hotkey-take:active {
   background: var(--fill-pressed);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hotkey-chosen svg {
+    animation: none;
+  }
 }

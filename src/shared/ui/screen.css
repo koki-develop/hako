@@ -43,7 +43,7 @@ body {
 .permissions,
 .buttons {
   left: 48px;
-  animation: appear 0.24s 0.08s ease-out both;
+  animation: appear var(--comes) 0.08s var(--curve) both;
 }
 
 .words {
@@ -224,6 +224,7 @@ button:focus-visible {
   padding: 2px;
   border-radius: var(--radius-pill);
   background: var(--switch-off);
+  transition: background-color var(--comes) var(--curve);
 }
 
 .switch[aria-checked="true"] {
@@ -237,7 +238,9 @@ button:focus-visible {
   border-radius: var(--radius-pill);
   background: var(--knob-off);
   box-shadow: 0 0.5px 2px rgb(0 0 0 / 25%);
-  transition: transform 0.15s;
+  transition:
+    transform var(--comes) var(--curve),
+    background-color var(--comes) var(--curve);
 }
 
 .switch[aria-checked="true"] .knob {
@@ -272,7 +275,7 @@ button:focus-visible {
   width: 123.4px;
   height: 123.4px;
   scale: var(--to);
-  animation: grow 0.42s cubic-bezier(0.4, 0.2, 0.3, 1.15) both;
+  animation: grow 0.42s cubic-bezier(0.4, 0.2, 0.3, 1) both;
 }
 
 .turning {
@@ -294,7 +297,7 @@ button:focus-visible {
 }
 
 .square[data-whole="true"] {
-  animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1.25);
+  animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1);
 }
 
 .check {
@@ -308,7 +311,7 @@ button:focus-visible {
 }
 
 .check path {
-  animation: check 0.2s 0.34s ease-out both;
+  animation: check var(--comes) 0.34s var(--curve) both;
 }
 
 /* It is there whole as the window shows. */

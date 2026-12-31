@@ -1,7 +1,12 @@
+import type { RefCallback } from "react";
+
+import { slide } from "../../shared/motion/slide";
+import { useComing } from "../../shared/motion/useComing";
 import { RowButton } from "../../shared/ui/buttons";
+import { Spinner } from "../../shared/ui/Spinner";
 import type { Row, WorkerRow } from "../backend";
 import { keepKeyboard } from "../keyboard";
-import { AskMark, Chevron, RestMark, Spinner } from "../marks/marks";
+import { AskMark, Chevron, RestMark } from "../marks/marks";
 import { named } from "../who";
 
 type FoldProps = { row: Row; onExpand: (expanded: boolean) => void };
@@ -24,18 +29,25 @@ export function Fold({ row: { name, expanded }, onExpand }: FoldProps) {
 }
 
 type WorkersProps = {
+  ref?: RefCallback<HTMLElement>;
   name: string;
   workers: WorkerRow[];
   open: string | null;
   onOpen: (id: string) => void;
 };
 
-export function Workers({ name, workers, open, onOpen }: WorkersProps) {
-  if (workers.length === 0) return <p className="no-workers">ワーカーはありません</p>;
+export function Workers({ ref, name, workers, open, onOpen }: WorkersProps) {
+  const rows = useComing(slide);
+  if (workers.length === 0)
+    return (
+      <p ref={ref} className="no-workers">
+        ワーカーはありません
+      </p>
+    );
   return (
-    <ul className="workers" aria-label={`${named(name)}のワーカー`}>
+    <ul ref={ref} className="workers" aria-label={`${named(name)}のワーカー`}>
       {workers.map((worker) => (
-        <li key={worker.id}>
+        <li key={worker.id} ref={rows}>
           <RowButton
             className="worker"
             aria-current={worker.id === open}

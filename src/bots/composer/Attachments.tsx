@@ -1,6 +1,8 @@
 import { Fragment, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { arrives } from "../../shared/motion/motion";
+import { useComing } from "../../shared/motion/useComing";
 import { showFile } from "../backend";
 import { Chip, Large } from "../conversation/Said";
 import { keepKeyboard } from "../keyboard";
@@ -23,6 +25,8 @@ export function Attachments({ draft, places, reached, onGone }: AttachmentsProps
   const [large, setLarge] = useState<AttachedImage | null>(null);
 
   const all = named(draft).filter((part) => "name" in part);
+  // Those of a draft that was there have no places at first.
+  const comes = useComing(arrives, places.length >= all.length);
   const shown = [pointed, reached].find((place) => place && places.includes(place));
   const peeked = shown && all[places.indexOf(shown)];
   const open = (attached: (typeof all)[number]) => {
@@ -39,6 +43,7 @@ export function Attachments({ draft, places, reached, onGone }: AttachmentsProps
           // For the pointer alone: the arrow keys go to it as well.
           // react-doctor-disable-next-line react-doctor/no-static-element-interactions
           <span
+            ref={comes}
             onMouseDown={keepKeyboard}
             onMouseEnter={() => setPointed(place)}
             onMouseLeave={() => setPointed(null)}

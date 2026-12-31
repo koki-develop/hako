@@ -1,12 +1,15 @@
+import type { RefCallback } from "react";
+
 type AnswersProps = {
+  ref?: RefCallback<HTMLElement>;
   questions: string[];
   // What was chosen for each, which is nothing for some where the user went on without.
   answers: string[][];
 };
 
-export function Answers({ questions, answers }: AnswersProps) {
+export function Answers({ ref, questions, answers }: AnswersProps) {
   return (
-    <dl className="answers">
+    <dl ref={ref} className="answers">
       {questions.map((question, at) => (
         <div key={at}>
           <dt>{question}</dt>

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { type RefCallback, useEffect, useId, useLayoutEffect, useRef } from "react";
 
 import { hotkeyOf, usedByInWords } from "../shared/keys/actions";
 import { inWords } from "../shared/keys/hotkey";
@@ -6,6 +6,8 @@ import { HotkeyText } from "../shared/keys/HotkeyText";
 import { ShortcutKey } from "../shared/keys/ShortcutKey";
 import { ENTER } from "../shared/keys/shortcuts";
 import { UsedBy } from "../shared/keys/UsedBy";
+import { actions as opens, fold } from "../shared/motion/motion";
+import { useComing } from "../shared/motion/useComing";
 import type { InUse } from "../shared/page/backend";
 import { usePressElsewhere } from "../shared/page/usePressElsewhere";
 import { CrossButton } from "../shared/ui/CrossButton";
@@ -40,6 +42,7 @@ export function ChooseHotkey(props: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const saysId = useId();
+  const folds = useComing(fold);
   const [app, rest] = hotkeyOf(name);
   const now = hotkey ? inWords(hotkey) : "なし";
   usePressElsewhere(ref, onClose);
@@ -47,7 +50,10 @@ export function ChooseHotkey(props: Props) {
   useAnnounce(chosen ? `${app}${rest} ${now}` : inUse ? usedByInWords(inUse) : undefined);
 
   // Without a scroll, as for the actions (Actions.tsx).
-  useLayoutEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  useLayoutEffect(() => {
+    ref.current!.focus({ preventScroll: true });
+    return opens(ref.current!);
+  }, []);
 
   useEffect(() => {
     if (!chosen) return;
@@ -106,14 +112,16 @@ export function ChooseHotkey(props: Props) {
           <CrossButton tabIndex={-1} aria-label="ホットキーを解除" onClick={onRemove} />
         )}
       </div>
-      {!chosen && inUse && <Used inUse={inUse} onReplace={onReplace} />}
+      {!chosen && inUse && <Used ref={folds} inUse={inUse} onReplace={onReplace} />}
     </div>
   );
 }
 
-function Used({ inUse, onReplace }: { inUse: InUse; onReplace: () => void }) {
+type UsedProps = { ref?: RefCallback<HTMLElement>; inUse: InUse; onReplace: () => void };
+
+function Used({ ref, inUse, onReplace }: UsedProps) {
   return (
-    <>
+    <div ref={ref}>
       <p className="hotkey-used">
         <UsedBy inUse={inUse} />
       </p>
@@ -123,6 +131,6 @@ function Used({ inUse, onReplace }: { inUse: InUse; onReplace: () => void }) {
           <ShortcutKey shortcut={ENTER} />
         </button>
       )}
-    </>
+    </div>
   );
 }

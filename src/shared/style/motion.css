@@ -1,0 +1,27 @@
+/* What moves in every window by its style alone. What comes and goes is in shared/motion/, and why it
+   moves as it does in DESIGN-REASONS.md. */
+
+/* A button changes its shade at once under the pointer and when pressed, and goes back by degrees. A
+   row does so at once, as the pointer passes over many. */
+:where(button:not([data-in-list])) {
+  transition:
+    background-color var(--goes) var(--curve),
+    color var(--goes) var(--curve);
+}
+
+:where(button:is(:hover, :active, [aria-expanded="true"])) {
+  transition-duration: 0s;
+}
+
+/* A sign that takes the place of another in what was pressed. */
+@keyframes shows {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(button) {
+    transition: none;
+  }
+}

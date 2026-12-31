@@ -3,6 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
+import { moves } from "../../shared/motion/testing";
 import type { News, Row } from "../backend";
 import { Bots } from "../Bots";
 
@@ -34,6 +35,7 @@ let blinks: number;
 
 beforeEach(async () => {
   vi.useFakeTimers();
+  moves();
   isReduced = false;
   isHidden = false;
   blinks = 0;

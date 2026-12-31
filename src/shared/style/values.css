@@ -114,6 +114,14 @@
   /* The pointer over a button, a switch and a link (`pointer.css`). */
   --cursor-button: pointer;
 
+  /* What comes in sight, opens or goes to another place, and what goes out of sight. The second is
+     shorter, as nobody needs it any more. */
+  --comes: 200ms;
+  --goes: 120ms;
+  /* Fast at first and then slower, and never past its end: most of the way is over within five
+     frames, so that nobody waits for it. */
+  --curve: cubic-bezier(0.25, 1, 0.5, 1);
+
   /* A shadow says only how near a thing is, and its line where it ends. */
   --edge-float: 0 0 0 1px
     light-dark(

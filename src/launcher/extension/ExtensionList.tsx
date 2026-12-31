@@ -3,6 +3,7 @@ import { type KeyboardEvent, type RefObject, useLayoutEffect, useRef, useState }
 import { isComposing, selectionStep } from "../../shared/keys/keys";
 import { ENTER, ESCAPE } from "../../shared/keys/shortcuts";
 import { usePointAt } from "../../shared/page/usePointAt";
+import { Spinner } from "../../shared/ui/Spinner";
 import { type Action, Actions } from "../Actions";
 import { Back } from "../Back";
 import type { Came, ExtensionAction, OpenedExtension } from "../backend";
@@ -19,7 +20,6 @@ import type { WindowSize } from "../windowSize";
 import { type Level, rowsOf, saidOf, selectedRow } from "./answers";
 import { Field } from "./Field";
 import { Row } from "./Row";
-import { Spinner } from "./Spinner";
 import { useListed } from "./useListed";
 import { useRowActions } from "./useRowActions";
 import { useSized } from "./useSized";
@@ -35,7 +35,7 @@ type Props = {
   // Whether the launcher is on the screen.
   visible: boolean;
   // The size the window has.
-  size: RefObject<WindowSize | undefined>;
+  size: RefObject<WindowSize>;
   search: (run: string[] | null, text: string) => Promise<Came>;
   // Has Rust stop the search that is on its way.
   stop: () => void;
@@ -152,7 +152,11 @@ export function ExtensionList({ id, extension, level, showing, visible, ...props
         onCompose={compose}
         onKeyDown={handleKeyDown}
       />
-      {isSlow && <Spinner />}
+      {isSlow && (
+        <span className="busy">
+          <Spinner />
+        </span>
+      )}
       {count > 0 && (
         <Listbox
           id={listId}

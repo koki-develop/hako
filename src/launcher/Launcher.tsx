@@ -13,6 +13,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { isComposing, selectionStep } from "../shared/keys/keys";
+import { atOnce } from "../shared/motion/motion";
 import { onItemsChanged } from "../shared/page/backend";
 import { usePointAt } from "../shared/page/usePointAt";
 import {
@@ -143,7 +144,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   }, [search, settle, close, forget]);
   const closeActions = useCallback(async () => {
     turning.current = true;
-    flushSync(close);
+    atOnce(() => flushSync(close));
     await sized.current;
     turning.current = false;
   }, [close, sized]);
@@ -154,8 +155,13 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     // itself while the launcher is hidden, and sizes the window to the list
     // for an empty input: it is shown with that list from its first frame.
     const stopHidden = onLauncherHidden(() => {
-      setVisible(false);
-      empty();
+      // Nothing of what was there is to be seen when it shows again.
+      atOnce(() =>
+        flushSync(() => {
+          setVisible(false);
+          empty();
+        }),
+      );
     });
     const stopShown = onLauncherShown(() => {
       setVisible(true);

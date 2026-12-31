@@ -27,7 +27,7 @@ export function Extension({ first, visible }: Props) {
   // The number of the latest search. The page asked for the first as it turned.
   const count = useRef(1);
   // The size the window has, once a list was drawn.
-  const size = useRef<WindowSize>(undefined);
+  const size = useRef<WindowSize>({ height: 0, below: 0 });
 
   const search = useCallback(
     (run: string[] | null, text: string) => ask(name, run, text, [turn, ++count.current]),

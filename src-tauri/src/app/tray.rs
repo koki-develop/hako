@@ -132,7 +132,11 @@ pub fn stop_moving(app: &AppHandle) {
 fn move_icon(app: &AppHandle) {
     let state = app.state::<State>();
     let (width, height) = (ICON.width(), ICON.height());
-    let frames = motion::lap(ICON.rgba(), width as usize, platform::reduces_motion());
+    let frames = motion::lap(
+        ICON.rgba(),
+        width as usize,
+        crate::support::motion::is_reduced(),
+    );
     loop {
         let began = Instant::now();
         for (i, (at, rgba)) in frames.iter().enumerate() {

@@ -1,11 +1,13 @@
 // What the pages of the categories are made of, as in System Settings: groups
 // of rows, each with the name of a setting and what changes it.
 
-import { type ReactNode, useId, useRef } from "react";
+import { type ReactNode, type RefCallback, useId, useRef } from "react";
 
 import { HotkeyText } from "../shared/keys/HotkeyText";
 import { useChoosing } from "../shared/keys/useChoosing";
 import { UsedBy } from "../shared/keys/UsedBy";
+import { fold } from "../shared/motion/motion";
+import { useComing } from "../shared/motion/useComing";
 import type { Action, Hotkeys, InUse } from "../shared/page/backend";
 import { PushButton } from "../shared/ui/buttons";
 import { CrossButton } from "../shared/ui/CrossButton";
@@ -29,7 +31,9 @@ export function Page({ name, beside, children }: PageProps) {
         </h1>
         {beside}
       </div>
-      <div className="page-content">{children}</div>
+      <div className="page-content" data-scrolled="">
+        {children}
+      </div>
     </main>
   );
 }
@@ -187,6 +191,7 @@ type HotkeyRowProps = {
 // something else is pressed. Keys that another action has are said under it.
 export function HotkeyRow({ name, icon, action, hotkeys, required, onChosen }: HotkeyRowProps) {
   const { choosing, inUse, start, stop, replace, remove } = useChoosing(action, onChosen);
+  const folds = useComing(fold);
   const hotkey = hotkeys?.[action];
   const row = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLButtonElement>(null);
@@ -236,16 +241,18 @@ export function HotkeyRow({ name, icon, action, hotkeys, required, onChosen }: H
           />
         )}
       </span>
-      {inUse && <InUseLine inUse={inUse} onReplace={focusAnd(replace)} />}
+      {inUse && <InUseLine ref={folds} inUse={inUse} onReplace={focusAnd(replace)} />}
     </div>
   );
 }
 
+type InUseLineProps = { ref?: RefCallback<HTMLElement>; inUse: InUse; onReplace: () => void };
+
 // Says why the keys that were pressed did not become the hotkey, and offers to take
 // them where they can be. Return does it too, so Tab goes by the button.
-export function InUseLine({ inUse, onReplace }: { inUse: InUse; onReplace: () => void }) {
+export function InUseLine({ ref, inUse, onReplace }: InUseLineProps) {
   return (
-    <span className="in-use">
+    <span ref={ref} className="in-use">
       <span className="in-use-why" role="alert">
         <UsedBy inUse={inUse} />
       </span>

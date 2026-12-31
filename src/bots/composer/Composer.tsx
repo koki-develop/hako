@@ -12,6 +12,8 @@ import {
 } from "react";
 
 import { isComposing } from "../../shared/keys/keys";
+import { fold, isMoving, isThere, whenStill } from "../../shared/motion/motion";
+import { useComing } from "../../shared/motion/useComing";
 import { PushButton } from "../../shared/ui/buttons";
 import {
   type Choice,
@@ -125,6 +127,7 @@ export function Composer({
   onHeight,
   onAbove,
 }: ComposerProps) {
+  const folds = useComing(fold);
   const box = useRef<HTMLDivElement>(null);
   const place = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor>(null);
@@ -269,10 +272,16 @@ export function Composer({
   const onSize = useEffectEvent(() => onHeight(box.current!.offsetHeight));
   useLayoutEffect(() => {
     onSize();
-    const observer = new ResizeObserver(() => onSize());
+    const observer = new ResizeObserver(async ([{ target }]) => {
+      // The conversation is laid out for each height, so not for those on the way.
+      if (isMoving(target)) await whenStill(target);
+      if (target.isConnected) onSize();
+    });
     observer.observe(box.current!);
     return () => observer.disconnect();
   }, []);
+  // As high as it will be with them, right as they come and go.
+  useLayoutEffect(() => onSize(), [queue, held]);
 
   const onLeave = useCallback(() => editor.current!.focus(), []);
   // The one that had the keyboard was the last.
@@ -286,7 +295,8 @@ export function Composer({
   // What has the keyboard can go away at any time. Another one of the queue gets it then,
   // or else the box.
   useEffect(() => {
-    if (focused.current?.isConnected !== false || (selected !== null && !gone)) return;
+    if (focused.current === null || isThere(focused.current)) return;
+    if (selected !== null && !gone) return;
     focused.current = null;
     if (document.activeElement === document.body) onLeave();
   });
@@ -310,6 +320,7 @@ export function Composer({
       {above}
       {queue.length > 0 && (
         <Queue
+          ref={folds}
           queue={queue}
           selected={selected}
           onSelect={setSelected}
@@ -329,6 +340,7 @@ export function Composer({
             id={list}
             commands={shown.commands}
             selected={shown.selected}
+            isNew={shown.slash.typed === ""}
             onSelect={select}
             // What is converted would be left in the middle.
             onPick={composing ? undefined : pick}
