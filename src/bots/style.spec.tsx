@@ -153,7 +153,7 @@ test("in the list of the Bots the pointer stays an arrow over all of a row", () 
   const bot = { id: "a", name: "Hako", mark: 0, says: "", unread: false, asks: false };
   render(
     <Sidebar
-      rows={[{ ...bot, atWork: false, awaits: false, expanded: true, workers: [worker] }]}
+      rows={[{ ...bot, atWork: false, expanded: true, workers: [worker] }]}
       lively={{ draws: () => () => {} } as unknown as Lively}
       open="a"
       onOpen={() => {}}

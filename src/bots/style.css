@@ -1283,14 +1283,6 @@ code[data-goes-on]::after {
   font-variant-numeric: tabular-nums;
 }
 
-.waits {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  /* It counts up. */
-  font-variant-numeric: tabular-nums;
-}
-
 .of-bot .did {
   gap: 0;
 }

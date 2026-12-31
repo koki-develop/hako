@@ -39,7 +39,6 @@ function work(
       offers: 0,
       asking: [],
       known: [],
-      awaits: [],
       whole: true,
       wentOn,
     },
@@ -151,7 +150,7 @@ test("says the name of what it works on", () => {
 
 test("what a Bot says to its worker begins something as what the user says does", () => {
   const message = (did: Passed["did"]) =>
-    item("told", { type: "message", bot: "b", name: "", did, request: "r", output: true }, null);
+    item("told", { type: "message", bot: "b", name: "", did, output: true }, null);
   for (const asks of [told, message("received")]) {
     expect(work([step("a", null), asks])).toEqual({
       id: "after-told",

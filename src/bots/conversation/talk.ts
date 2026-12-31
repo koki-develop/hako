@@ -2,7 +2,6 @@
 // here draws or asks anything.
 
 import type {
-  Awaited,
   Change,
   Item,
   Known,
@@ -40,8 +39,6 @@ export type Talk = {
   asking: WorkerAsks[];
   // The workers that it ever had.
   known: Known[];
-  // What it waits for other Bots to reply to.
-  awaits: Awaited[];
   // Whether there is nothing before the first item.
   whole: boolean;
   // When it last went on, in milliseconds, after it waited for an answer or the
@@ -79,7 +76,6 @@ export function told(talk: Talk | null, open: string | null, news: News): Talk |
   if (news.type === "commands") return { ...talk, offers: talk.offers + 1 };
   if (news.type === "asking") return { ...talk, asking: news.value };
   if (news.type === "known") return { ...talk, known: news.value };
-  if (news.type === "awaits") return { ...talk, awaits: news.value };
   if (news.type === "changed") return withChanges(talk, news.value);
   return talk;
 }
