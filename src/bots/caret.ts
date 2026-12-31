@@ -48,16 +48,21 @@ function cover(box: HTMLElement, [node, offset]: Place): boolean {
   const [last, first] = [before ?? after, after ?? before];
   if (!last || !first) return false;
   const { left, top } = box.getBoundingClientRect();
+  const { bottom } = box.lastElementChild!.getBoundingClientRect();
+  const tall = Math.floor(last.height);
+  // In a text WebKit has half of it on each side of its place.
+  const half = node instanceof Text ? 1 : 0;
   const put = (name: string, x: number, y: number) => {
-    // WebKit has it on whole pixels, one on each side of its place.
-    const right = box.clientWidth - 1;
-    const at = Math.min(Math.max(Math.round(x - left) - 1, 0), right);
+    const at = Math.min(Math.max(Math.round(x - left) - half, 0), box.clientWidth - 2);
+    const over = Math.floor(y - top);
     box.style.setProperty(`--${name}-x`, `${at + box.scrollLeft}px`);
-    box.style.setProperty(`--${name}-y`, `${Math.floor(y - top) + box.scrollTop}px`);
+    box.style.setProperty(`--${name}-y`, `${over + box.scrollTop}px`);
+    // Past the end of the text there would be something to scroll to.
+    box.style.setProperty(`--${name}-room`, `${Math.floor(bottom - top) - over - tall}px`);
   };
   put("caret-end", before ? last.right : last.left, last.top);
   put("caret-start", after ? first.left : first.right, first.top);
-  box.style.setProperty("--caret-text", `${Math.floor(last.height)}px`);
+  box.style.setProperty("--caret-text", `${tall}px`);
   return true;
 }
 
@@ -65,8 +70,10 @@ function cover(box: HTMLElement, [node, offset]: Place): boolean {
 // there is one. What it returns looks again, for when the text was laid out anew.
 export function trimCaret(box: HTMLElement, find: () => Place | null) {
   const look = () => {
+    // Where it was may be past the end of the text by now.
+    box.removeAttribute("data-caret");
     const place = find();
-    box.toggleAttribute("data-caret", place !== null && cover(box, place));
+    if (place && cover(box, place)) box.setAttribute("data-caret", "");
   };
   document.addEventListener("selectionchange", look);
   const observer = new ResizeObserver(look);

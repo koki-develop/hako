@@ -39,6 +39,14 @@ private func probe(_ name: String, _ look: MacLook?) async throws {
         try await shoot("\(name)-5-line-start", hako)
         try await Keyboard.press(.right, times: 5)
         try await shoot("\(name)-6-middle", hako)
+        for at in 1...14 {
+            try await Keyboard.press(.right)
+            try tall("\(name) arrow \(at)", hako)
+        }
+        for at in 1...10 {
+            try await Keyboard.type("x")
+            try tall("\(name) typed \(at)", hako)
+        }
         try await Keyboard.press(.right, .maskShift, times: 5)
         try await shoot("\(name)-7-selected", hako)
         try await Keyboard.press(.down, .maskCommand)
@@ -47,6 +55,15 @@ private func probe(_ name: String, _ look: MacLook?) async throws {
         try await Keyboard.press(.v, .maskCommand)
         try await pause(.seconds(1))
         try await shoot("\(name)-8-attached", hako)
+        try await Keyboard.press(.v, .maskCommand)
+        try await pause(.seconds(1))
+        try await Keyboard.press(.left)
+        try await Keyboard.press(.left)
+        try await shoot("\(name)-8b-between", hako)
+        try await Keyboard.press(.left)
+        try await Keyboard.press(.left)
+        try await shoot("\(name)-8c-before", hako)
+        try await Keyboard.press(.down, .maskCommand)
         try await InputSource.withJapanese {
             try await showLauncher(hako)
             try await Keyboard.optionSpace()
@@ -72,10 +89,28 @@ private func probe(_ name: String, _ look: MacLook?) async throws {
         try await Keyboard.press(.tab)
         try await Keyboard.paste(long, into: hako)
         try await shoot("\(name)-13-field", hako)
-        try await Keyboard.press(.enter)
-        try await Keyboard.press(.enter)
-        try await shoot("\(name)-14-field-blank", hako)
+        for line in 3...7 {
+            try await Keyboard.press(.enter)
+            if line % 2 == 1 { try await Keyboard.type("line") }
+            try await shoot("\(name)-14-field-\(line)", hako)
+        }
     }
+}
+
+/// Says when something in the box is higher than the text right now.
+private func tall(_ what: String, _ hako: Hako) throws {
+    let picture = try Picture.screen()
+    let box = try BotsWindow.boxFrame(in: hako)
+    var highest = 0
+    for x in Int(box.minX)..<Int(box.maxX) - 20 {
+        var run = 0
+        for y in Int(box.minY)..<Int(box.maxY) {
+            guard let (red, _, _) = picture.color(x: x, y: y) else { continue }
+            run = red < 0.35 ? run + 1 : 0
+            highest = max(highest, run)
+        }
+    }
+    say("HIGH \(what): \(highest)")
 }
 
 private func shoot(_ name: String, _ hako: Hako, whole: Bool = false) async throws {

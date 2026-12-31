@@ -5,24 +5,30 @@
 [data-caret]:focus-within::after {
   /* What is between the text of two lines. */
   --between: calc(1lh - var(--caret-text));
-  --part: 100% calc(var(--between) + 1px) no-repeat;
+  --below: min(var(--between), var(--room));
   position: absolute;
-  top: calc(0px - var(--between));
-  left: 0;
+  top: calc(var(--y) - var(--between));
+  left: var(--x);
   width: 2px;
-  height: calc(1lh + var(--between));
+  height: calc(1lh + var(--below));
   background: linear-gradient(var(--tint, transparent) 0 0) var(--surface, var(--box));
   content: "";
   mask:
-    radial-gradient(circle at 50% 100%, transparent 1px, #000 1px) top / var(--part),
-    radial-gradient(circle at 50% 0, transparent 1px, #000 1px) bottom / var(--part);
+    radial-gradient(circle at 50% 100%, transparent 1px, #000 1px) top / 100%
+      calc(var(--between) + 1px) no-repeat,
+    radial-gradient(circle at 50% 0, transparent 1px, #000 1px) bottom / 100%
+      calc(var(--below) + 1px) no-repeat;
   pointer-events: none;
 }
 
 [data-caret]::before {
-  transform: translate(var(--caret-end-x), var(--caret-end-y));
+  --x: var(--caret-end-x);
+  --y: var(--caret-end-y);
+  --room: var(--caret-end-room);
 }
 
 [data-caret]::after {
-  transform: translate(var(--caret-start-x), var(--caret-start-y));
+  --x: var(--caret-start-x);
+  --y: var(--caret-start-y);
+  --room: var(--caret-start-room);
 }

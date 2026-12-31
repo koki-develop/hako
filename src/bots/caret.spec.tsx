@@ -78,7 +78,18 @@ test("covers the caret between two letters, over the text", () => {
 
 test("covers both ends where a line is folded, and stays in the box", () => {
   const box = trimmed("<p>abcdefghijklmno</p>", (box) => [box.querySelector("p")!.firstChild!, 10]);
-  expect(covers(box)).toEqual({ end: [99, 4], start: [0, 31] });
+  expect(covers(box)).toEqual({ end: [98, 4], start: [0, 31] });
+});
+
+test("covers no more than there is of the text, which would scroll otherwise", () => {
+  const box = trimmed("<p>abcdefghijklmno</p>", (box) => [box.querySelector("p")!.firstChild!, 13]);
+  const room = () => box.style.getPropertyValue("--caret-end-room");
+  expect(room()).toBe(`${270 - 31 - 18}px`);
+  vi.spyOn(box.querySelector("p")!, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(100, 200, 100, 54),
+  );
+  document.dispatchEvent(new Event("selectionchange"));
+  expect(room()).toBe("5px");
 });
 
 test("covers the caret beside what is attached", () => {
@@ -86,8 +97,9 @@ test("covers the caret beside what is attached", () => {
   vi.spyOn(HTMLSpanElement.prototype, "getClientRects").mockReturnValue(spans);
   const beside = (at: number) =>
     covers(trimmed("<p><span></span><img></p>", (box) => [box.querySelector("p")!, at]));
-  expect(beside(0)).toEqual({ end: [29, 31], start: [29, 31] });
-  expect(beside(1)).toEqual({ end: [49, 31], start: [49, 31] });
+  // All of it is after its place there.
+  expect(beside(0)).toEqual({ end: [30, 31], start: [30, 31] });
+  expect(beside(1)).toEqual({ end: [50, 31], start: [50, 31] });
 });
 
 test("goes along with what is scrolled", () => {
