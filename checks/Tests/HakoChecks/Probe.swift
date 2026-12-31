@@ -4,12 +4,12 @@ import HakoDriver
 import Testing
 
 /// Throwaway, never merged: copies on a busy Mac until one is not in the history.
-private let seconds: TimeInterval = 75
+private let seconds: TimeInterval = 95
 
 private let bold = #"{\rtf1\ansi {\b styled}}"#
 
 enum Work: String, CaseIterable, Sendable {
-    case none, processors, disk, starts, all
+    case none, disk, memory, permissions, restarts, all
 }
 
 extension Checks {
@@ -35,6 +35,52 @@ extension Checks {
                     try await tally.look(for: text, in: hako)
                 }
             }
+        }
+
+        /// The first time the history is opened, before the copy is kept.
+        @Test(arguments: Work.allCases)
+        func first(_ work: Work) async throws {
+            let tally = Tally("first \(work.rawValue)")
+            defer { tally.report() }
+            let end = Date.now.addingTimeInterval(seconds)
+            while Date.now < end {
+                try await withHistory { hako in
+                    hako.expectedErrors = ["][ERROR]["]
+                    try await Record.waitStarted(hako)
+                    try await pause(.seconds(1))
+                    let busy = try Busy(work)
+                    defer { busy.stop() }
+                    let text = "\(tally.tries)-copied"
+                    put(text)
+                    try await tally.look(for: text, in: hako)
+                }
+            }
+        }
+
+        /// What macOS says of the permission to a process that has just started.
+        @Test(arguments: Work.allCases)
+        func asks(_ work: Work) async throws {
+            try HakoApp.requireCI()
+            try Permission.control.give()
+            defer { try? Permission.control.forget() }
+            let busy = try Busy(work)
+            defer { busy.stop() }
+            var ends: [Int32: Int] = [:]
+            let end = Date.now.addingTimeInterval(30)
+            while Date.now < end {
+                let asking = try (0..<3).map { _ in
+                    let process = Process()
+                    process.executableURL = try HakoApp.executable()
+                    process.arguments = ["--tell-control"]
+                    try process.run()
+                    return process
+                }
+                for process in asking {
+                    process.waitUntilExit()
+                    ends[process.terminationStatus, default: 0] += 1
+                }
+            }
+            say("PROBE asks \(work.rawValue): \(ends) (12 and 22 are all apps, 10 and 20 none)")
         }
 
         /// Copy after copy in a Hako that runs, with the history opened at once or a moment
@@ -160,15 +206,32 @@ private final class Busy {
             while :; do dd if=/dev/zero of="\(folder)/busy-$0" bs=1m count=300 2>/dev/null; sync; done
             """
         let starts = "while :; do /usr/bin/true; /usr/bin/sw_vers >/dev/null; done"
+        // Most of what the Mac has, touched again and again.
+        let memory = """
+            exec /usr/bin/python3 -c '
+            import os, random
+            size = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") * 9 // 10
+            held = bytearray(size)
+            while True:
+                held[random.randrange(size)] = 1
+                for at in range(random.randrange(16384), size, 16384 * 64): held[at] = 1
+            '
+            """
+        // Of an app that is not there, as someone changes them in System Settings.
+        let changes = "while :; do /usr/bin/tccutil reset All me.koki.none >/dev/null; done"
+        // What keeps the permissions ends, and macOS starts it again.
+        let restarts = "while :; do sudo pkill -9 -x tccd; sleep 1; done"
         switch work {
         case .none: break
-        case .processors: try start(16, "exec /usr/bin/yes >/dev/null")
-        case .disk: try start(4, writes)
-        case .starts: try start(8, starts)
+        case .disk: try start(8, writes)
+        case .memory: try start(1, memory)
+        case .permissions: try start(2, changes)
+        case .restarts: try start(1, restarts)
         case .all:
             try start(8, "exec /usr/bin/yes >/dev/null")
-            try start(2, writes)
-            try start(4, starts)
+            try start(4, writes)
+            try start(1, memory)
+            try start(2, starts)
         }
     }
 
