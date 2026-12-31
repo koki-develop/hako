@@ -133,8 +133,8 @@ private func waitNotice(_ words: String, _ hako: Hako) async throws {
     ) { NoticeCenter.says(words) }
 }
 
-/// Presses the notice, and waits until macOS told Hako so. What fails before that is no
-/// fault of Hako.
+/// Presses the notice, and waits until macOS told Hako so, which tells a press that never
+/// came to Hako from one that Hako did nothing about.
 private func pressNotice(_ words: String, _ hako: Hako) async throws {
     let line = "a notice was pressed"
     let before = try Record.count(line)

@@ -56,8 +56,8 @@ public enum NoticeCenter {
         while true {
             var last: CGRect?
             try await wait(
-                for: "the notice is still", in: hako, every: .milliseconds(200),
-                seen: "\(texts())"
+                for: "the notice is still", in: hako, timeout: end - clock.now,
+                every: .milliseconds(200), seen: "\(texts())"
             ) {
                 let now = frame(saying: words)
                 defer { last = now }
@@ -70,19 +70,19 @@ public enum NoticeCenter {
                 try await Pointer.hold(at: point) {}
                 return
             }
-            let there = "the notice went elsewhere: \(texts())"
-            try check(clock.now < end, there)
-            say(there)
+            say("the notice went elsewhere: \(texts())")
         }
     }
 
-    /// Whether a press at the point goes to the notice with the words.
+    /// Whether a press at the point goes to the notice with the words. What is there is
+    /// asked last, as reading all the notices takes a while.
     private static func isAt(_ point: CGPoint, _ words: String) -> Bool {
+        let notice = saying(words)
         guard let app = app() else { return false }
         var found: AXUIElement?
         AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &found)
         guard let found else { return false }
-        return saying(words).contains { CFEqual($0, found) }
+        return notice.contains { CFEqual($0, found) }
     }
 
     /// Where the text with the words is, in points from the top left of the screens.
