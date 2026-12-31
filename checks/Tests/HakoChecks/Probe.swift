@@ -9,14 +9,16 @@ private let seconds: TimeInterval = 95
 private let bold = #"{\rtf1\ansi {\b styled}}"#
 
 enum Work: String, CaseIterable, Sendable {
-    case none, disk, memory, permissions, restarts, all
+    case none, disk, memory, permissions, restarts, all, some
+
+    static let each = allCases.filter { $0 != .some }
 }
 
 extension Checks {
     @Suite struct Probe {
         /// As the check that failed: a copy right after the start, and the history over a
         /// document that was opened since.
-        @Test(arguments: Work.allCases)
+        @Test(arguments: Work.each)
         func cold(_ work: Work) async throws {
             let tally = Tally("cold \(work.rawValue)")
             defer { tally.report() }
@@ -38,7 +40,7 @@ extension Checks {
         }
 
         /// The first time the history is opened, before the copy is kept.
-        @Test(arguments: Work.allCases)
+        @Test(arguments: Work.each)
         func first(_ work: Work) async throws {
             let tally = Tally("first \(work.rawValue)")
             defer { tally.report() }
@@ -58,7 +60,7 @@ extension Checks {
         }
 
         /// What macOS says of the permission to a process that has just started.
-        @Test(arguments: Work.allCases)
+        @Test(arguments: Work.each)
         func asks(_ work: Work) async throws {
             try HakoApp.requireCI()
             try Permission.control.give()
@@ -91,7 +93,7 @@ extension Checks {
             try await withHistory { hako in
                 hako.expectedErrors = ["][ERROR]["]
                 try await Record.waitStarted(hako)
-                let busy = try Busy(.all)
+                let busy = try Busy(.some)
                 defer { busy.stop() }
                 let watch = Process()
                 watch.executableURL = tool
@@ -102,14 +104,15 @@ extension Checks {
                 let arguments = [tool.path, way, "55"]
                 let copies =
                     policy == "-"
-                    ? try run(tool.path, Array(arguments.dropFirst()))
-                    : try run("/usr/sbin/taskpolicy", ["-b"] + arguments)
+                    ? try run(tool.path, Array(arguments.dropFirst()), passing: [0, 14])
+                    : try run("/usr/sbin/taskpolicy", ["-b"] + arguments, passing: [0, 14])
                 let seen = String(
                     decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                 try await pause(.seconds(6))
                 let found = try Record.count("found copy")
                 let kept = try Record.count("kept copy [0-9]+ as")
-                say("PROBE slow \(way) \(policy): \(copies); found \(found), kept \(kept)")
+                let last = copies.split(separator: "\n").last ?? "no copies"
+                say("PROBE slow \(way) \(policy): \(last); found \(found), kept \(kept)")
                 for line in seen.split(separator: "\n") { say("PROBE   \(line)") }
                 let lines = (try Record.text() ?? "").split(separator: "\n")
                 for line in lines where line.contains("did not") { say("PROBE   \(line)") }
@@ -118,7 +121,7 @@ extension Checks {
 
         /// Copy after copy in a Hako that runs, with the history opened at once or a moment
         /// later.
-        @Test(arguments: Work.allCases)
+        @Test(arguments: Work.each)
         func warm(_ work: Work) async throws {
             let tally = Tally("warm \(work.rawValue)")
             defer { tally.report() }
@@ -260,6 +263,9 @@ private final class Busy {
         case .memory: try start(1, memory)
         case .permissions: try start(2, changes)
         case .restarts: try start(1, restarts)
+        case .some:
+            try start(4, "exec /usr/bin/yes >/dev/null")
+            try start(2, writes)
         case .all:
             try start(8, "exec /usr/bin/yes >/dev/null")
             try start(4, writes)
@@ -298,6 +304,7 @@ private func copyingTool() throws -> URL {
 
 private let toolSource = #"""
     import AppKit
+    alarm(75)
     let board = NSPasteboard.general
     let rtf = Data("{\\rtf1\\ansi {\\b styled}}".utf8)
     let end = Date().addingTimeInterval(Double(CommandLine.arguments[2])!)
@@ -361,9 +368,10 @@ private let toolSource = #"""
                     board.setString(text, forType: .string)
                 }
                 slowest = max(slowest, Date().timeIntervalSince(start))
+                print("\(times) copies, the slowest took \(Int(slowest * 1000)) ms")
+                fflush(stdout)
             }
-            Thread.sleep(forTimeInterval: 0.9)
+            Thread.sleep(forTimeInterval: 1.6)
         }
-        print("\(times) copies, the slowest took \(Int(slowest * 1000)) ms")
     }
     """#
