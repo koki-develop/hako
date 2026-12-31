@@ -1236,7 +1236,8 @@ code[data-goes-on]::after {
   white-space: pre-wrap;
 }
 
-/* It starts something new, as what the user says does. */
+/* It starts something new, as what the user says does. What is apart shows nothing itself. */
+.apart:not(:first-child),
 .of-message.begins:not(:first-child) {
   margin-top: 24px;
 }
@@ -1280,14 +1281,6 @@ code[data-goes-on]::after {
 
 .when {
   flex: none;
-  font-variant-numeric: tabular-nums;
-}
-
-.waits {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  /* It counts up. */
   font-variant-numeric: tabular-nums;
 }
 

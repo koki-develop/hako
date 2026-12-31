@@ -2,14 +2,10 @@ import { type ReactNode, useRef, useState } from "react";
 
 import { slide } from "../../shared/motion/slide";
 import { useComing } from "../../shared/motion/useComing";
-import { Spinner } from "../../shared/ui/Spinner";
-import type { Awaited, Passed } from "../backend";
 import { Line, useInSight } from "./Line";
 import { Markdown } from "./Markdown";
-import { ofMessage, type Words } from "./past";
-import { useNow } from "./useNow";
+import { ofMessage, type Shown, type Words } from "./past";
 import { useText } from "./useText";
-import { workedFor } from "./work";
 
 type MessageLineProps = {
   // The names of its classes. With `begins`, it starts something new, as what the user says does.
@@ -79,35 +75,27 @@ type PassedLineProps = {
   // The ID of the conversation.
   talk: string;
   id: string;
-  of: Passed;
+  // The name of the other Bot.
+  name: string;
+  did: Shown;
+  // Whether there is a text to it.
+  output: boolean;
   // Nothing when the other Bot is gone.
   picture: ReactNode;
-  // While the Bot waits for the reply to it.
-  awaited: Awaited | undefined;
   onOpened: () => void;
 };
 
 // What a Bot sent to another one, or got from it.
-export function PassedLine({ talk, id, of, picture, awaited, onOpened }: PassedLineProps) {
+export function PassedLine(props: PassedLineProps) {
+  const { talk, id, name, did, output, picture, onOpened } = props;
   const [text, toggle] = useText(talk, id, onOpened);
   return (
     <MessageLine
-      kind={of.did === "received" ? "of-message begins" : "of-message"}
+      kind={did === "received" ? "of-message begins" : "of-message"}
       picture={picture}
-      words={ofMessage(of.name, of.did, awaited !== undefined)}
+      words={ofMessage(name, did)}
       text={text}
-      onToggle={of.output ? toggle : undefined}
-    >
-      {awaited && <Waits since={awaited.since} />}
-    </MessageLine>
-  );
-}
-
-function Waits({ since }: { since: number }) {
-  const time = workedFor(useNow() - since);
-  return (
-    <span className="waits">
-      <Spinner /> {time && <time>{time}</time>}
-    </span>
+      onToggle={output ? toggle : undefined}
+    />
   );
 }

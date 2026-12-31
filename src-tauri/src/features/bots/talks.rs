@@ -602,7 +602,6 @@ impl Talks {
             asking: Vec::new(),
             known: Vec::new(),
             compacting: None,
-            awaits: Vec::new(),
         };
         (self.0.tell)(id, opened);
     }
@@ -627,7 +626,6 @@ impl Talks {
             runs: Box::new(talk.runs.clone()),
             asking,
             known,
-            awaits: talk.awaits.clone(),
         };
         (self.0.tell)(id, opened);
     }
@@ -931,7 +929,7 @@ impl Talks {
         let (queue, runs) = (talk.waiting.queue().to_vec(), talk.runs.clone());
         let (commands, held) = (talk.commands.clone(), talk.whys());
         let (unanswered, unfinished) = (talk.unanswered(), talk.unfinished());
-        let (asked, awaits) = (talk.asked.len(), talk.awaits.clone());
+        let asked = talk.asked.len();
         let ask = |what| {
             if let Some((_, ask)) = &hako_bots {
                 ask.ask(request(id, what));
@@ -980,9 +978,6 @@ impl Talks {
             }
             if talk.whys() != held {
                 (self.0.tell)(id, Told::Held(talk.whys()));
-            }
-            if talk.awaits != awaits {
-                (self.0.tell)(id, Told::Awaits(talk.awaits.clone()));
             }
             if talk.runs != runs {
                 (self.0.tell)(id, Told::Runs(talk.runs.clone()));

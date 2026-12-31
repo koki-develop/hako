@@ -73,7 +73,7 @@ The menu of the menu bar and the dialogs macOS draws (`dialog.rs`) look as macOS
 
 - What can be done with a row is in its right click.
 - Escape, with nothing open, stops the Bot at work.
-- Choosing what to fill in only fills it in: it sends nothing. A message that was sent shows a sign of waiting at once, and after a while how long it has been.
+- Choosing what to fill in only fills it in: it sends nothing. What the user sent shows a sign of waiting at once, and after a while how long it has been.
 - Do not line up the stock controls of macOS: where the window has no part for something, draw one for it. Space and surfaces set groups apart, and lines are few.
 
 ## A new screen

@@ -163,13 +163,12 @@ function isIn({ id, workers, expanded }: Row, open: string | null): boolean {
   return !(expanded && workers.some((worker) => worker.id === open));
 }
 
-function Sign({ row: { asks, unread, atWork, awaits, workers, expanded } }: { row: Row }) {
+function Sign({ row: { asks, unread, atWork, workers, expanded } }: { row: Row }) {
   // The ones that do not show.
   const hidden = expanded ? [] : workers;
   if (asks || hidden.some((worker) => worker.asks)) return <Asks />;
   if (unread) return <i className="dot" role="img" aria-label="未読" />;
   if (atWork) return <Spinner label="実行中" />;
-  if (awaits) return <Spinner label="ほかの Bot の返事待ち" />;
   return hidden.length > 0 && <Does workers={hidden} />;
 }
 

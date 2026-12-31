@@ -1,7 +1,7 @@
 //! What the window is told of the Bots and their workers, as it gets it.
 
 use hako_runner::claude::Model;
-use hako_runner::messages::{Awaited, Choice};
+use hako_runner::messages::Choice;
 use serde::{Deserialize, Serialize};
 
 use super::super::conversation::question::Question;
@@ -17,10 +17,6 @@ use super::workers::WorkerRow;
 /// only of the one whose conversation is open.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "it goes to the window at once, and none is kept"
-)]
 pub enum Told {
     /// What the list shows of it is now this. It can be one that was gone.
     Row(Row),
@@ -45,7 +41,6 @@ pub enum Told {
         runs: Box<Runs>,
         asking: Vec<WorkerAsks>,
         known: Vec<Known>,
-        awaits: Vec<Awaited>,
     },
     Changed(Vec<Change>),
     Now(State),
@@ -64,8 +59,6 @@ pub enum Told {
     Asking(Vec<WorkerAsks>),
     /// The page is to open this one ([`super::Talks::go_to`]).
     GoTo,
-    /// What it waits for other Bots to reply to is now this.
-    Awaits(Vec<Awaited>),
     /// The workers that it ever had are now these.
     Known(Vec<Known>),
     /// What any of the Bots is to do is now this.
@@ -157,9 +150,6 @@ pub struct Row {
     pub unread: bool,
     /// Not while it waits for an answer.
     pub at_work: bool,
-    /// Whether it waits for another Bot to reply.
-    #[serde(default)]
-    pub awaits: bool,
     /// The ones it is not done with, the oldest first.
     pub workers: Vec<WorkerRow>,
     /// Whether they are shown.

@@ -120,29 +120,16 @@ fn says_that_a_bot_is_not_reached_once_something_keeps_it_from_starting() {
     hako.asks_nothing();
 }
 
+/// The user has no use for that.
 #[test]
-fn says_what_a_bot_waits_for_until_hako_bots_is_gone() {
+fn does_not_tell_the_page_that_a_bot_waits_for_another_one() {
     let (hako, hear, _) = two();
+    let awaits = || !hako.talks.lock().talks[&hako.bot.id].awaits.is_empty();
     hako.happens(&hear, with_bots(&["r1"], false));
-    let is = Told::Awaits(vec![Awaited {
-        request: "r1".into(),
-        since: 5,
-    }]);
-    // It does nothing itself.
-    let mut told = Vec::new();
-    while told.len() < 2 {
-        match hako.told.recv_timeout(LIMIT).unwrap() {
-            Told::Row(row) => assert!(row.awaits && !row.at_work && !row.unread),
-            other => assert_eq!(other, is),
-        }
-        told.push(());
-    }
-    hako.open();
-    assert!(matches!(hako.told(), Told::Opened { awaits, .. } if awaits.len() == 1));
-
+    assert!(awaits());
     hear(Said::Over(Over::UnknownMessage));
-    while hako.told() != Told::Awaits(vec![]) {}
-    assert!(!hako.listed(&hako.bot.id).awaits);
+    assert!(!awaits());
+    assert!(hako.told.try_recv().is_err());
 }
 
 /// The one that asked tells the user what comes of it.
@@ -227,20 +214,6 @@ fn does_not_say_that_a_bot_can_be_messaged_that_is_being_deleted() {
         }));
         deletes.join().unwrap().unwrap();
     });
-}
-
-/// It does not go on when the reply is there.
-#[test]
-fn a_bot_that_broke_off_waits_for_no_reply() {
-    let (hako, hear, _) = two();
-    hako.happens(&hear, with_bots(&["r1"], false));
-    while !hako.row().awaits {}
-    let failed = Some(Trouble::stopped());
-    let id = hako.bot.id.clone();
-    hako.talks.lock().talks.get_mut(&id).unwrap().failure = failed;
-    // Hako Bots says so again whenever something changes.
-    hako.happens(&hear, with_bots(&["r1", "r2"], false));
-    while hako.row().awaits {}
 }
 
 /// What it knows of who waits for whom would end with it.
