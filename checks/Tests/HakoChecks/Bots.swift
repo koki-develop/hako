@@ -318,7 +318,7 @@ private func showsTheCaretAsTallAsText(_ hako: Hako) async throws {
 /// the lowest: the same in two blinks, as the first can have what was typed in it.
 private func caretHeight(_ hako: Hako) async throws -> Int {
     let box = try BotsWindow.boxFrame(in: hako)
-    var blink: [Picture] = []
+    var blink: [HakoDriver.Picture] = []
     var height = 0
     try await wait(
         for: "the caret blinks", in: hako, every: .milliseconds(170), seen: "it is \(height) high"
@@ -336,44 +336,50 @@ private func caretHeight(_ hako: Hako) async throws -> Int {
     return height
 }
 
-private func probe(_ box: CGRect, _ blink: [Picture], _ now: Int) {
-    let scale = blink[0].scale
+private func probe(_ box: CGRect, _ blink: [HakoDriver.Picture], _ now: Int) {
+    let scale: Double = blink[0].scale
     let rows = Int(box.minY * scale)..<Int(box.maxY * scale)
     let columns = Int(box.minX * scale)..<Int(box.maxX * scale)
-    func red(_ p: Picture, _ x: Int, _ y: Int) -> Int {
-        Int(((p.color(x: x, y: y)?.red ?? 0) * 255).rounded())
+    func red(_ at: Int, _ x: Int, _ y: Int) -> Int {
+        let value: Double = blink[at].color(x: x, y: y)?.red ?? 0
+        return Int((value * 255).rounded())
     }
-    let old = (1..<blink.count).map { at in
-        columns.map { x in
-            rows.filter { abs(red(blink[at - 1], x, $0) - red(blink[at], x, $0)) > 76 }.count
-        }.max()!
+    var old: [Int] = []
+    for at in 1..<blink.count {
+        var most = 0
+        for x in columns {
+            var count = 0
+            for y in rows where abs(red(at - 1, x, y) - red(at, x, y)) > 76 { count += 1 }
+            most = max(most, count)
+        }
+        old.append(most)
     }
     say("PROBE new \(now) old \(old) box \(box)")
-    let at = columns.max { a, b in
-        func sum(_ x: Int) -> Int {
-            rows.map { y in abs(red(blink[0], x, y) - red(blink[4], x, y)) }.reduce(0, +)
+    for x in columns {
+        for y in rows {
+            var reds: [Int] = []
+            for at in 0..<blink.count { reds.append(red(at, x, y)) }
+            if reds.max()! - reds.min()! > 20 { say("PROBE x\(x) y\(y) \(reds)") }
         }
-        return sum(a) < sum(b)
-    }!
-    for y in rows {
-        let row = (max(at - 1, 0)...at + 1).map { x in blink.map { red($0, x, y) } }
-        if row.contains(where: { $0.max()! - $0.min()! > 20 }) { say("PROBE \(at) \(y) \(row)") }
     }
 }
 
 /// How many pixels it is from the highest to the lowest one that changes, in the column where
 /// that is most.
-private func heightOfChange(in box: CGRect, of pictures: [Picture]) -> Int {
+private func heightOfChange(in box: CGRect, of pictures: [HakoDriver.Picture]) -> Int {
     let scale = pictures[0].scale
     let rows = Int(box.minY * scale)..<Int(box.maxY * scale)
-    let heights = (Int(box.minX * scale)..<Int(box.maxX * scale)).map { x in
+    var height = 0
+    for x in Int(box.minX * scale)..<Int(box.maxX * scale) {
         let changed = rows.filter { y in
-            let reds = pictures.compactMap { $0.color(x: x, y: y)?.red }
-            return (reds.max() ?? 0) - (reds.min() ?? 0) > 0.3
+            let reds: [Double] = pictures.compactMap { $0.color(x: x, y: y)?.red }
+            guard let most = reds.max(), let least = reds.min() else { return false }
+            return most - least > 0.3
         }
-        return changed.isEmpty ? 0 : changed.last! - changed.first! + 1
+        guard let first = changed.first, let last = changed.last else { continue }
+        height = max(height, last - first + 1)
     }
-    return heights.max() ?? 0
+    return height
 }
 
 func empty(_ hako: Hako) async throws {
