@@ -477,7 +477,7 @@ const Shown = memo(function Shown({
     case "printed":
       return (
         <div className="answer">
-          <Markdown text={what.text} />
+          <Markdown text={what.text} lines />
         </div>
       );
     case "unknown":
