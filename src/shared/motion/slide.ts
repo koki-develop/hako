@@ -15,7 +15,8 @@ import {
 // What opens or comes in a long page, and pushes down what is below it as it comes in sight from its
 // top. All of the page is where it ends from the start, scrolled as well, and each part of it that is
 // in sight goes there from where it was. So the page is laid out once, however much is in it, and
-// WebKit moves the parts without the page.
+// WebKit moves the parts without the page. A long text comes and goes at once: it pushes the rest
+// away by many windows, which no eye follows, and to draw it by degrees holds up the page.
 
 // All that comes and goes in one step of React, which moves the rest together.
 type Step = {
@@ -28,13 +29,13 @@ type Step = {
 let step: Step | null = null;
 
 export const slide: Comes = (el, isNew) => {
-  if (isNew && !isStill()) {
+  if (isNew && !isStill() && !isLong(el)) {
     const { came, scrolled } = begin();
     came.add(el);
     keepScrolled(el, scrolled);
   }
   return () => {
-    if (isStill()) return;
+    if (isStill() || isLong(el)) return;
     const { tops, scrolled } = begin();
     keepScrolled(el, scrolled);
     for (const part of around(el)) if (!tops.has(part)) tops.set(part, topOf(part));
@@ -92,12 +93,6 @@ function move({ came, tops, scrolled }: Step) {
   for (const el of opened) {
     const height = now.get(el)!.height;
     const shown = from.get(el)!;
-    // To cut a long text draws it anew each time, so that comes in sight once the rest is out of its
-    // way.
-    if (isLong(el)) {
-      come(el, { opacity: [shown, shown, 1], offset: [0, 0.9, 1] });
-      continue;
-    }
     // Each by itself: WebKit moves the first without the page.
     come(el, { opacity: [shown, 1] });
     come(el, { clipPath: [clipOf(height * (1 - shown)), clipOf(0)] });

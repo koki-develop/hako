@@ -82,13 +82,12 @@ test("a part that is far out of sight is left alone", async () => {
   expect(from()).toEqual({ c: "0 -20px", d: "0 -20px" });
 });
 
-test("a long text comes in sight once the rest is out of its way, and is not cut", async () => {
+test("a long text opens and closes at once", async () => {
   const long = "a".repeat(10_001);
   render(<Column first={["a", "c"]} />);
   await changes(["a", long, "c"]);
-  const { frames } = page.all.find(({ el }) => el.textContent === long)!;
-  expect(frames).toMatchObject({ opacity: [0, 0, 1], offset: [0, 0.9, 1] });
-  expect(page.all.some(({ frames }) => frames.clipPath)).toBe(false);
+  await changes(["a", "c"]);
+  expect(page.all).toEqual([]);
 });
 
 test("what moves already goes on, and by this as well", async () => {

@@ -21,7 +21,8 @@ measure() {
     for scene in queue output launcher menu workers diff idle; do
       page=bots
       [[ $scene == launcher ]] && page=launcher
-      for which in before after; do
+      order='before after'; ((i % 2)) || order='after before'
+      for which in $order; do
         part "$which $scene $i"
         at_most 45 "$p" bench "$PWD/$which-$page.html" "$scene" 4
       done
