@@ -311,30 +311,45 @@ private func showsTheCaretAsTallAsText(_ hako: Hako) async throws {
     try await empty(hako)
 }
 
-/// How high what blinks in the box is, in pixels: the same twice in a row, as the first can
-/// have what was typed in it.
+/// How high what blinks in the box is, in pixels. It fades in and out, and at the start of a
+/// line it is over a part of the first letter, so between two pictures a part of it can change
+/// too little to count. What counts is how far each pixel goes in all of the pictures, from the
+/// highest one that changes to the lowest: the same twice in a row, as the first can have what
+/// was typed in it.
 private func caretHeight(_ hako: Hako) async throws -> Int {
     let box = try BotsWindow.boxFrame(in: hako)
-    var one = try Picture.screen()
-    let columns = Int(box.minX * one.scale)..<Int(box.maxX * one.scale)
-    let rows = Int(box.minY * one.scale)..<Int(box.maxY * one.scale)
+    var pictures: [HakoDriver.Picture] = []
     var height = 0
-    try await wait(for: "the caret blinks", in: hako, every: .milliseconds(170)) {
-        let other = try Picture.screen()
-        let changed = columns.map { x in
-            rows.filter { y in
-                guard let (a, _, _) = one.color(x: x, y: y),
-                    let (b, _, _) = other.color(x: x, y: y)
-                else { return false }
-                return abs(a - b) > 0.3
-            }.count
-        }
-        let now = changed.max() ?? 0
-        guard now > 0 else { return false }
-        defer { (one, height) = (other, now) }
-        return now == height
+    try await wait(
+        for: "the caret blinks", in: hako, every: .milliseconds(170), seen: "it is \(height) high"
+    ) {
+        pictures.append(try Picture.screen())
+        // They take longer than a blink, which is about a second.
+        guard pictures.count == 4 else { return false }
+        defer { pictures = [] }
+        let now = heightOfChange(in: box, of: pictures)
+        defer { height = now }
+        return now > 0 && now == height
     }
     say("the caret is \(height) high")
+    return height
+}
+
+/// How many pixels it is from the highest to the lowest one that changes, in the column where
+/// that is most.
+private func heightOfChange(in box: CGRect, of pictures: [HakoDriver.Picture]) -> Int {
+    let scale = pictures[0].scale
+    let rows = Int(box.minY * scale)..<Int(box.maxY * scale)
+    var height = 0
+    for x in Int(box.minX * scale)..<Int(box.maxX * scale) {
+        let changed = rows.filter { y in
+            let reds: [Double] = pictures.compactMap { $0.color(x: x, y: y)?.red }
+            guard let most = reds.max(), let least = reds.min() else { return false }
+            return most - least > 0.3
+        }
+        guard let first = changed.first, let last = changed.last else { continue }
+        height = max(height, last - first + 1)
+    }
     return height
 }
 
