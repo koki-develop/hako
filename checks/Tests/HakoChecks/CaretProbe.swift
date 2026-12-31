@@ -80,6 +80,43 @@ private func probe(_ name: String, _ look: MacLook?) async throws {
         }
         try await Keyboard.press(.enter, .maskShift)
         try await shoot("\(name)-12-blank", hako)
+        try await empty(hako)
+        for _ in 1...6 {
+            try await Keyboard.press(.v, .maskCommand)
+            try await pause(.milliseconds(400))
+        }
+        try await shoot("\(name)-15-attached-end", hako)
+        for at in 1...6 {
+            try await Keyboard.press(.left)
+            try await Keyboard.press(.left)
+            try await shoot("\(name)-15-attached-\(at)", hako)
+        }
+        try await Keyboard.type("ab")
+        try await Keyboard.press(.right)
+        try await Keyboard.press(.right)
+        try await Keyboard.type("cd")
+        try await Keyboard.press(.left, times: 2)
+        try await shoot("\(name)-16-before-text", hako)
+        try await empty(hako)
+        try await Keyboard.paste(
+            String(repeating: "👩‍💻", count: 60) + String(repeating: "か\u{3099}", count: 60),
+            into: hako)
+        for at in 1...4 {
+            try await Keyboard.press(at == 1 ? .left : .up)
+            try await shoot("\(name)-17-letters-\(at)", hako)
+            try await Keyboard.press(.left, .maskCommand)
+            try await shoot("\(name)-17-letters-start-\(at)", hako)
+        }
+        try await empty(hako)
+        for line in 1...12 {
+            try await Keyboard.type("line \(line)")
+            try await Keyboard.press(.enter, .maskShift)
+        }
+        try await Keyboard.paste(long, into: hako)
+        try await shoot("\(name)-18-scrolled", hako)
+        try await Keyboard.press(.up, times: 11)
+        try await shoot("\(name)-18-scrolled-up", hako)
+        try await empty(hako)
         try await click2(try BotsWindow.buttonFrame(starting: "作成", in: hako))
         try await pause(.seconds(1))
         try await Keyboard.press(.down)

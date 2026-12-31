@@ -2,7 +2,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import type { Part } from "./backend";
 import { trimCaret } from "./caret";
+import { edit } from "./composer/editor";
 import { FieldCopy } from "./FieldCopy";
 
 // Ten letters go in a line, each 10 wide and 18 tall, in lines of 27. jsdom lays nothing out.
@@ -78,7 +80,9 @@ test("covers the caret between two letters, over the text", () => {
 
 test("covers both ends where a line is folded, and stays in the box", () => {
   const box = trimmed("<p>abcdefghijklmno</p>", (box) => [box.querySelector("p")!.firstChild!, 10]);
-  expect(covers(box)).toEqual({ end: [98, 4], start: [0, 31] });
+  expect(covers(box)).toEqual({ end: [99, 4], start: [0, 31] });
+  // No more of it than there is of the box.
+  expect(box.style.getPropertyValue("--caret-end-wide")).toBe("1px");
 });
 
 test("covers no more than there is of the text, which would scroll otherwise", () => {
@@ -92,14 +96,59 @@ test("covers no more than there is of the text, which would scroll otherwise", (
   expect(room()).toBe("5px");
 });
 
-test("covers the caret beside what is attached", () => {
-  const spans = [rect(1, 3, 20)] as unknown as DOMRectList;
-  vi.spyOn(HTMLSpanElement.prototype, "getClientRects").mockReturnValue(spans);
-  const beside = (at: number) =>
-    covers(trimmed("<p><span></span><img></p>", (box) => [box.querySelector("p")!, at]));
-  // All of it is after its place there.
-  expect(beside(0)).toEqual({ end: [30, 31], start: [30, 31] });
-  expect(beside(1)).toEqual({ end: [50, 31], start: [50, 31] });
+test("covers all of a letter that is more than one character", () => {
+  const seen: number[] = [];
+  const rects = Range.prototype.getClientRects;
+  Range.prototype.getClientRects = function () {
+    seen.push(this.endOffset - this.startOffset);
+    return rects.call(this);
+  };
+  // A woman with a laptop, and か with its sign apart.
+  trimmed("<p>a👩‍💻か\u3099b</p>", (box) => [box.querySelector("p")!.firstChild!, 6]);
+  expect(seen).toEqual([5, 2]);
+});
+
+test("covers the caret beside what is attached, as the box to write in has it", () => {
+  const image = { type: "image", value: { id: "1" } } as unknown as Part;
+  const place = document.createElement("div");
+  document.body.append(place);
+  const nothing = () => {};
+  const editor = edit(place, {
+    onDraft: nothing,
+    onFiles: () => [],
+    onSelected: nothing,
+    onSlash: nothing,
+    onSlashKey: () => false,
+    onComposing: nothing,
+    onSend: nothing,
+    onNow: nothing,
+    onEscape: () => false,
+    onUp: () => false,
+    onAbove: nothing,
+  });
+  stops.push(editor.destroy, () => place.remove());
+  const box = place.querySelector<HTMLElement>(".ProseMirror")!;
+  // The second one is in the next line.
+  vi.spyOn(HTMLSpanElement.prototype, "getClientRects").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const at = Array.from(box.querySelectorAll("[data-place]")).indexOf(this);
+    return [at === 0 ? rect(0, 0, 60) : rect(1, 0, 60)] as unknown as DOMRectList;
+  });
+  editor.begin([image, image]);
+  // As in WebKit, whose caret would not show beside what cannot be written in.
+  const line = box.querySelector("p")!;
+  const separator = document.createElement("img");
+  separator.className = "ProseMirror-separator";
+  line.prepend(separator);
+  const at = (node: Node | null) => {
+    getSelection()!.collapse(line, node ? Array.from(line.childNodes).indexOf(node as Element) : 0);
+    document.dispatchEvent(new Event("selectionchange"));
+    return covers(box);
+  };
+  const [, second] = box.querySelectorAll("[data-place]");
+  expect(at(null)).toEqual({ end: [0, 4], start: [0, 4] });
+  expect(at(second)).toEqual({ end: [60, 4], start: [0, 31] });
 });
 
 test("goes along with what is scrolled", () => {
@@ -157,4 +206,6 @@ test("covers the caret of a field in the line it is in, also an empty one", () =
   expect(covers(box)?.start).toEqual([39, 58]);
   field.blur();
   expect(put(2)).toBeNull();
+  field.focus();
+  expect(covers(box)?.start).toEqual([19, 4]);
 });

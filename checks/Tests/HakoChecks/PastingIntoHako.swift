@@ -129,7 +129,7 @@ private func waitSearched(_ hako: Hako, _ text: String) async throws {
     ) { SettingsWindow.searched(in: hako) == text }
 }
 
-private func waitWritten(_ hako: Hako, _ text: String) async throws {
+func waitWritten(_ hako: Hako, _ text: String) async throws {
     try await wait(
         for: "the box has \(text)", in: hako, seen: BotsWindow.written(in: hako) ?? "nothing"
     ) { BotsWindow.written(in: hako) == text }

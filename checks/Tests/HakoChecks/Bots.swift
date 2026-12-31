@@ -295,14 +295,19 @@ private func attaches(_ hako: Hako) async throws {
 private func showsTheCaretAsTallAsText(_ hako: Hako) async throws {
     // The runners with macOS 27 leave the page out of pictures.
     if #available(macOS 27, *) { return }
+    let text = "a" + String(repeating: " folded text", count: 14)
     try await Keyboard.type("a")
+    try await waitWritten(hako, "a")
     let first = try await caretHeight(hako)
-    try await Keyboard.type(String(repeating: "folded text ", count: 12))
-    try await wait(for: "the text is folded", in: hako) {
-        try BotsWindow.boxFrame(in: hako).height > 40
-    }
-    let folded = try await caretHeight(hako)
-    try check(folded == first, "the caret is \(folded) high in a folded line, and \(first) before")
+    try await Keyboard.type(String(text.dropFirst()))
+    try await waitWritten(hako, text)
+    try check(try BotsWindow.boxFrame(in: hako).height > 40, "the text is folded")
+    let end = try await caretHeight(hako)
+    try await Keyboard.press(.left, .maskCommand)
+    let start = try await caretHeight(hako)
+    try check(
+        end == first && start == first,
+        "the caret is \(first) high in the first line, and \(start) to \(end) in a folded one")
     try await empty(hako)
 }
 
@@ -310,22 +315,24 @@ private func showsTheCaretAsTallAsText(_ hako: Hako) async throws {
 private func caretHeight(_ hako: Hako) async throws -> Int {
     let box = try BotsWindow.boxFrame(in: hako)
     let one = try Picture.screen()
+    let columns = Int(box.minX * one.scale)..<Int(box.maxX * one.scale)
+    let rows = Int(box.minY * one.scale)..<Int(box.maxY * one.scale)
     var height = 0
     try await wait(for: "the caret blinks", in: hako, every: .milliseconds(170)) {
         let other = try Picture.screen()
-        let rows = (Int(box.minY * one.scale)..<Int(box.maxY * one.scale)).filter { y in
-            (Int(box.minX * one.scale)..<Int(box.maxX * one.scale)).contains { x in
+        let changed = columns.map { x in
+            rows.filter { y in
                 guard let (a, _, _) = one.color(x: x, y: y),
                     let (b, _, _) = other.color(x: x, y: y)
                 else { return false }
                 return abs(a - b) > 0.3
-            }
+            }.count
         }
-        height = (rows.last ?? 0) - (rows.first ?? 0)
+        height = changed.max() ?? 0
         return height > 0
     }
-    say("the caret is \(height + 1) high")
-    return height + 1
+    say("the caret is \(height) high")
+    return height
 }
 
 func empty(_ hako: Hako) async throws {

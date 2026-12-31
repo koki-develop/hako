@@ -8,57 +8,88 @@
 // A node, and how far into it.
 type Place = [Node, number];
 
-// What has no width is the end of a line, after which the letter itself is in the next.
-function widest(rects: DOMRectList): DOMRect | undefined {
-  return Array.from(rects).reduce<DOMRect | undefined>(
-    (most, rect) => (most && most.width >= rect.width ? most : rect),
-    undefined,
-  );
+const letters = new Intl.Segmenter();
+
+// The lines that a part of a text is in.
+function linesOf(node: Text, from: number, to: number): DOMRect[] {
+  const range = document.createRange();
+  range.setStart(node, from);
+  range.setEnd(node, to);
+  return Array.from(range.getClientRects());
 }
 
-// Where the letter from here is, or what is attached there.
-function boxOf(node: Node | null | undefined, at: "first" | "last" | number) {
-  if (node instanceof Text) {
-    const offset = at === "first" ? 0 : at === "last" ? node.length - 1 : at;
-    if (offset < 0 || offset >= node.length) return undefined;
-    const range = document.createRange();
-    range.setStart(node, offset);
-    range.setEnd(node, offset + 1);
-    return widest(range.getClientRects());
-  }
-  return node instanceof HTMLSpanElement ? widest(node.getClientRects()) : undefined;
+// Where the letter before this place in a text is. WebKit rounds where a letter ends, but
+// not where a text does.
+function letterBefore(node: Text, to: number): DOMRect | undefined {
+  const near = node.data.slice(Math.max(0, to - 32), to);
+  const from = to - (Array.from(letters.segment(near)).pop()?.segment.length ?? 0);
+  if (to === from) return undefined;
+  const last = linesOf(node, from, to).pop();
+  if (!last || to < node.length) return last;
+  const { right } = linesOf(node, 0, to).pop()!;
+  return new DOMRect(last.left, last.top, right - last.left, last.height);
+}
+
+// The first letter of a folded line is at the end of the line above it too, with no width.
+function letterAfter(node: Text, from: number): DOMRect | undefined {
+  const [near] = letters.segment(node.data.slice(from, from + 32));
+  return near && linesOf(node, from, from + near.segment.length).pop();
+}
+
+// The text or what is attached next to a place, past what ProseMirror puts around that.
+function besides(node: Node | null | undefined, on: "previousSibling" | "nextSibling") {
+  let next = node;
+  while (next && !(next instanceof Text || next instanceof HTMLSpanElement)) next = next[on];
+  return next;
 }
 
 // What is on both sides of a place in the text.
 function sidesOf(node: Node, offset: number) {
-  if (!(node instanceof Text)) {
-    const { childNodes: all } = node;
-    return { before: boxOf(all[offset - 1], "last"), after: boxOf(all[offset], "first") };
+  if (node instanceof Text && offset > 0 && offset < node.length) {
+    return { before: letterBefore(node, offset), after: letterAfter(node, offset), inText: true };
   }
+  const isText = node instanceof Text;
+  const [before, after] = isText
+    ? offset > 0
+      ? [node, besides(node.nextSibling, "nextSibling")]
+      : [besides(node.previousSibling, "previousSibling"), node]
+    : [
+        besides(node.childNodes[offset - 1], "previousSibling"),
+        besides(node.childNodes[offset], "nextSibling"),
+      ];
   return {
-    before: offset > 0 ? boxOf(node, offset - 1) : boxOf(node.previousSibling, "last"),
-    after: offset < node.length ? boxOf(node, offset) : boxOf(node.nextSibling, "first"),
+    before: before instanceof Text ? letterBefore(before, before.length) : boxOf(before),
+    after: after instanceof Text ? letterAfter(after, 0) : boxOf(after),
+    inText: before instanceof Text || after instanceof Text,
   };
+}
+
+function boxOf(attached: HTMLSpanElement | null | undefined): DOMRect | undefined {
+  return attached?.getClientRects()[0];
 }
 
 // Covers the caret at this place in the text of `box`. Where a line is folded the page
 // cannot tell at which end of the two lines it is, so both are covered.
 function cover(box: HTMLElement, [node, offset]: Place): boolean {
-  const { before, after } = sidesOf(node, offset);
+  const { before, after, inText } = sidesOf(node, offset);
   const [last, first] = [before ?? after, after ?? before];
   if (!last || !first) return false;
   const { left, top } = box.getBoundingClientRect();
   const { bottom } = box.lastElementChild!.getBoundingClientRect();
   const tall = Math.floor(last.height);
-  // In a text WebKit has half of it on each side of its place.
-  const half = node instanceof Text ? 1 : 0;
   const put = (name: string, x: number, y: number) => {
-    const at = Math.min(Math.max(Math.round(x - left) - half, 0), box.clientWidth - 2);
+    // By a text half of the caret is on each side of its place. By what is attached alone
+    // all of it is after that.
+    const at = Math.max(Math.round(x - left) - (inText ? 1 : 0), 0);
     const over = Math.floor(y - top);
-    box.style.setProperty(`--${name}-x`, `${at + box.scrollLeft}px`);
-    box.style.setProperty(`--${name}-y`, `${over + box.scrollTop}px`);
-    // Past the end of the text there would be something to scroll to.
-    box.style.setProperty(`--${name}-room`, `${Math.floor(bottom - top) - over - tall}px`);
+    const set = (what: string, size: number) =>
+      box.style.setProperty(`--${name}-${what}`, `${size}px`);
+    set("x", at + box.scrollLeft);
+    set("y", over + box.scrollTop);
+    // What there is of the box to the right and below: past it there would be something to
+    // scroll to.
+    set("wide", box.clientWidth - at);
+    set("room", Math.floor(bottom - top) - over - tall);
   };
   put("caret-end", before ? last.right : last.left, last.top);
   put("caret-start", after ? first.left : first.right, first.top);
@@ -76,10 +107,12 @@ export function trimCaret(box: HTMLElement, find: () => Place | null) {
     if (place && cover(box, place)) box.setAttribute("data-caret", "");
   };
   document.addEventListener("selectionchange", look);
+  box.addEventListener("focusin", look);
   const observer = new ResizeObserver(look);
   observer.observe(box);
   const stop = () => {
     document.removeEventListener("selectionchange", look);
+    box.removeEventListener("focusin", look);
     observer.disconnect();
   };
   return { look, stop };

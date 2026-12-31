@@ -2230,6 +2230,7 @@ code[data-goes-on]::after {
 }
 
 .box {
+  /* What covers a part of the caret has it too (caret.css). */
   background: var(--box);
 }
 

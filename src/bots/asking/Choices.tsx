@@ -86,6 +86,7 @@ export function Choices({ questions, choosing, onChoosing, isMeant, onSend }: Ch
             <textarea
               rows={1}
               placeholder="自由に入力"
+              aria-label="自由に入力"
               value={now.written}
               data-row
               onChange={(event) => onChoosing(write(choosing, question, event.target.value))}

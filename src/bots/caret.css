@@ -8,15 +8,16 @@
   --below: min(var(--between), var(--room));
   position: absolute;
   top: calc(var(--y) - var(--between));
-  left: var(--x);
-  width: 2px;
+  /* A pixel more on each side, as the page cannot tell the place to the pixel. */
+  left: calc(var(--x) - 1px);
+  width: min(4px, var(--wide) + 1px);
   height: calc(1lh + var(--below));
   background: linear-gradient(var(--tint, transparent) 0 0) var(--surface, var(--box));
   content: "";
   mask:
-    radial-gradient(circle at 50% 100%, transparent 1px, #000 1px) top / 100%
+    radial-gradient(circle at 2px 100%, transparent 1px, #000 1px) top / 100%
       calc(var(--between) + 1px) no-repeat,
-    radial-gradient(circle at 50% 0, transparent 1px, #000 1px) bottom / 100%
+    radial-gradient(circle at 2px 0, transparent 1px, #000 1px) bottom / 100%
       calc(var(--below) + 1px) no-repeat;
   pointer-events: none;
 }
@@ -24,11 +25,13 @@
 [data-caret]::before {
   --x: var(--caret-end-x);
   --y: var(--caret-end-y);
+  --wide: var(--caret-end-wide);
   --room: var(--caret-end-room);
 }
 
 [data-caret]::after {
   --x: var(--caret-start-x);
   --y: var(--caret-start-y);
+  --wide: var(--caret-start-wide);
   --room: var(--caret-start-room);
 }
