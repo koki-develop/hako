@@ -83,6 +83,39 @@ extension Checks {
             say("PROBE asks \(work.rawValue): \(ends) (12 and 22 are all apps, 10 and 20 none)")
         }
 
+        /// Copies of an app that is slow itself, in each way an app can make them: what is
+        /// there meanwhile, and what Hako does with it.
+        @Test(arguments: ["item", "steps", "declare", "string"], ["-", "background"])
+        func slow(_ way: String, _ policy: String) async throws {
+            let tool = try copyingTool()
+            try await withHistory { hako in
+                hako.expectedErrors = ["][ERROR]["]
+                try await Record.waitStarted(hako)
+                let busy = try Busy(.all)
+                defer { busy.stop() }
+                let watch = Process()
+                watch.executableURL = tool
+                watch.arguments = ["watch", "62"]
+                let pipe = Pipe()
+                watch.standardOutput = pipe
+                try watch.run()
+                let arguments = [tool.path, way, "55"]
+                let copies =
+                    policy == "-"
+                    ? try run(tool.path, Array(arguments.dropFirst()))
+                    : try run("/usr/sbin/taskpolicy", ["-b"] + arguments)
+                let seen = String(
+                    decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                try await pause(.seconds(6))
+                let found = try Record.count("found copy")
+                let kept = try Record.count("kept copy [0-9]+ as")
+                say("PROBE slow \(way) \(policy): \(copies); found \(found), kept \(kept)")
+                for line in seen.split(separator: "\n") { say("PROBE   \(line)") }
+                let lines = (try Record.text() ?? "").split(separator: "\n")
+                for line in lines where line.contains("did not") { say("PROBE   \(line)") }
+            }
+        }
+
         /// Copy after copy in a Hako that runs, with the history opened at once or a moment
         /// later.
         @Test(arguments: Work.allCases)
@@ -251,3 +284,86 @@ private final class Busy {
         processes = []
     }
 }
+
+private func copyingTool() throws -> URL {
+    let folder = FileManager.default.temporaryDirectory
+    let tool = folder.appending(path: "hako-probe-tool")
+    if FileManager.default.fileExists(atPath: tool.path) { return tool }
+    let source = folder.appending(path: "hako-probe-tool.swift")
+    try Data(toolSource.utf8).write(to: source)
+    try run(
+        "/usr/bin/xcrun", ["swiftc", "-swift-version", "5", "-O", source.path, "-o", tool.path])
+    return tool
+}
+
+private let toolSource = #"""
+    import AppKit
+    let board = NSPasteboard.general
+    let rtf = Data("{\\rtf1\\ansi {\\b styled}}".utf8)
+    let end = Date().addingTimeInterval(Double(CommandLine.arguments[2])!)
+    if CommandLine.arguments[1] == "watch" {
+        var count = board.changeCount
+        var states: [(String, Date)] = []
+        var paths: [String: Int] = [:]
+        var longest: [String: Double] = [:]
+        func close() {
+            guard !states.isEmpty else { return }
+            paths[states.map { $0.0 }.joined(separator: " > "), default: 0] += 1
+            for (state, next) in zip(states, states.dropFirst()) {
+                longest[state.0] = max(longest[state.0] ?? 0, next.1.timeIntervalSince(state.1))
+            }
+            states = []
+        }
+        var looks = 0
+        while Date() < end {
+            autoreleasepool {
+                looks += 1
+                let before = board.changeCount
+                let forms = (board.pasteboardItems ?? []).map {
+                    $0.types.map { $0.rawValue }.joined(separator: "+")
+                }
+                let now = Date()
+                if before != board.changeCount { return }
+                if before != count { close(); count = before }
+                let state = "[" + forms.joined(separator: "|") + "]"
+                if states.last?.0 != state { states.append((state, now)) }
+            }
+        }
+        close()
+        print("\(looks) looks")
+        for (path, times) in paths { print("\(times) x \(path)") }
+        for (state, time) in longest { print("\(state) for up to \(Int(time * 1000)) ms before the next") }
+    } else {
+        var times = 0
+        var slowest = 0.0
+        while Date() < end {
+            autoreleasepool {
+                times += 1
+                let text = "\(times)-copied"
+                let start = Date()
+                switch CommandLine.arguments[1] {
+                case "item":
+                    board.clearContents()
+                    let item = NSPasteboardItem()
+                    item.setData(rtf, forType: .rtf)
+                    item.setString(text, forType: .string)
+                    board.writeObjects([item])
+                case "steps":
+                    board.clearContents()
+                    board.setData(rtf, forType: .rtf)
+                    board.setString(text, forType: .string)
+                case "declare":
+                    board.declareTypes([.rtf, .string], owner: nil)
+                    board.setData(rtf, forType: .rtf)
+                    board.setString(text, forType: .string)
+                default:
+                    board.clearContents()
+                    board.setString(text, forType: .string)
+                }
+                slowest = max(slowest, Date().timeIntervalSince(start))
+            }
+            Thread.sleep(forTimeInterval: 0.9)
+        }
+        print("\(times) copies, the slowest took \(Int(slowest * 1000)) ms")
+    }
+    """#
