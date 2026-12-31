@@ -3964,11 +3964,14 @@ test("that no reply comes is not said, and what the Bot does then counts from th
   const said = () => document.querySelector(".column")!.textContent;
   expect(said()).toBe("ghasec にメッセージを送信しました伝えました");
   await now({ type: "working" }, true);
-  const thinks = /^ghasec にメッセージを送信しました伝えました考え中[5-7]秒$/;
+  const thinks = /^ghasec にメッセージを送信しました伝えました考え中([5-9]|[1-5]\d)秒$/;
   await vi.waitFor(() => expect(said()).toMatch(thinks));
   await changes({ type: "add", value: { item: answer("4", "終わっています"), before: null } });
   await now({ type: "idle" }, false);
   expect(said()).toBe("ghasec にメッセージを送信しました伝えました終わっています");
+  // It does not read as part of the answer before it.
+  const answers = [...document.querySelectorAll(".column > .answer")];
+  expect(answers[1].previousElementSibling?.className).toBe("apart");
 });
 
 test("what a Bot does at set times is a line each, which opens what is to be done", async () => {

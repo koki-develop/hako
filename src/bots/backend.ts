@@ -18,7 +18,6 @@ export type Row = {
   // Whether there is something else that the user has not seen.
   unread: boolean;
   atWork: boolean;
-  // Whether it waits for another Bot to reply.
   // The ones that it is not done with, the oldest first.
   workers: WorkerRow[];
   // Whether they are shown.

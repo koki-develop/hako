@@ -250,8 +250,9 @@ export function Conversation({
           }
           if (what.type === "message") {
             const { did } = what;
-            // Often none was to come, and a line for it looks as if something went wrong.
-            if (did === "ended") return null;
+            // Often none was to come, and a line for it looks as if something went wrong. What the
+            // Bot says to that can come long after what is above it.
+            if (did === "ended") return <div key={id} className="apart" />;
             const other = bots.find((bot) => bot.id === what.bot);
             return (
               <PassedLine

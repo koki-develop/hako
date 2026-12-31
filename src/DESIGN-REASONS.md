@@ -97,7 +97,7 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - The picture is that of the list, so that the Bot is known before its name is read. It is 20px, as the line is 23px high.
 - The line of what a Bot sent says that it was sent, and nothing shows that the Bot waits for a reply, in its row in the list neither. It had a spinner and the time there, and the user has no use for that: a message is often only to let the other one know, and what comes of it is said when it comes.
 - The Bot that was asked has a line for its reply as well. Without it, the short answer after that reads as if it were for the user.
-- That no reply comes is told to the Bot alone. It was a line of its own, and looked as if something had gone wrong where no reply was to come. What the user has to know of it, the Bot says.
+- That no reply comes is told to the Bot alone. It was a line of its own, and looked as if something had gone wrong where no reply was to come. What the Bot does about it has the 24px above it, as with nothing in between it reads as part of the answer before it.
 
 ## What a Bot does at set times
 
