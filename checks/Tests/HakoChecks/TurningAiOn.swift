@@ -6,8 +6,9 @@ extension Checks {
     /// Turning the features on that work in Claude Code, and off again. The Bots stand for
     /// all of them.
     @Suite struct TurningAiOn {
-        /// Nothing of Claude Code is there until the user agreed, also with Bots from before.
-        /// Then what they pressed opens after all.
+        /// Nothing of Claude Code is there until the user agreed, also with Bots from before,
+        /// and Hako stops getting it when they turn the features off again. Once they agreed,
+        /// what they pressed opens after all.
         @Test func asksFirst() async throws {
             try await withBot { hako, _ in
                 try await pressBots(hako, "Bots Hako 有効化が必要")
@@ -19,25 +20,27 @@ extension Checks {
                 try checkNothingRuns()
                 try check(!(try AiFeatures.isClaudeCodeThere()), "Hako got Claude Code")
 
+                // Open before Hako gets Claude Code, which can be there in 3 seconds.
+                try await MenuBar.choose("設定…", in: hako)
+                try await SettingsWindow.waitInFront(hako, "the settings show")
+                try await pressBots(hako, "Bots Hako 有効化が必要")
+                try await AiWindow.waitAsks(hako)
+                try await Keyboard.press(.enter)
+                // Which is no work of a Bot.
+                try await wait(for: "Hako gets Claude Code", in: hako) {
+                    try AiFeatures.gotSoFar() != nil
+                }
+                try SettingsWindow.pressCoveredAiFeatures(in: hako)
+                try await waitSwitch(on: false, hako)
+                try await waitGetsNoMore(hako)
+                try await BotsWindow.waitClosed(hako, "the window of the Bots closes")
+
                 try await pressBots(hako, "Bots Hako 有効化が必要")
                 try await AiWindow.waitAsks(hako)
                 try await Keyboard.press(.enter)
                 try await BotsWindow.waitInFront(hako, "the Bots open once they are on")
                 try await AiWindow.waitClosed(hako, "the question is gone")
                 try await waitText("Said before.", hako, "the conversation from before is there")
-
-                // Hako gets Claude Code now, which is no work of a Bot.
-                try await wait(for: "Hako gets Claude Code", in: hako) {
-                    try AiFeatures.isClaudeCodeThere()
-                }
-                try await MenuBar.choose("設定…", in: hako)
-                try await SettingsWindow.waitInFront(hako, "the settings show")
-                try await SettingsWindow.pressAiFeatures(in: hako)
-                try await waitSwitch(on: false, hako)
-                try await BotsWindow.waitClosed(hako, "the window of the Bots closes")
-                try await holds("Hako gets no more of it", in: hako, for: .seconds(5)) {
-                    try !AiFeatures.isClaudeCodeOnItsWay() && AiFeatures.processes().isEmpty
-                }
             }
         }
 
@@ -130,6 +133,25 @@ func waitSwitch(on: Bool, _ hako: Hako) async throws {
         for: "the switch is \(on ? "on" : "off")", in: hako,
         seen: "\(String(describing: SettingsWindow.aiFeatures(in: hako)))"
     ) { SettingsWindow.aiFeatures(in: hako) == on }
+}
+
+/// Waits until Hako stopped getting Claude Code, once the features are off. A moment later
+/// is soon enough: it looks whether to go on between what it reads and before each check.
+private func waitGetsNoMore(_ hako: Hako) async throws {
+    var left = ""
+    try await wait(for: "Hako stops getting it", in: hako, seen: left) {
+        left = try AiFeatures.atWork()
+        return left.isEmpty
+    }
+    try await holds("Hako gets no more of it", in: hako, for: .seconds(5), seen: left) {
+        left = try AiFeatures.atWork()
+        return left.isEmpty
+    }
+    // Had it gone on, all of it would be there in seconds, and nothing on its way either.
+    let since = try Record.lines(after: "turned the AI features on: false")
+    try check(
+        !since.contains { $0.contains("got Claude Code") },
+        "Hako got all of it though the features were off: \(since)")
 }
 
 private func checkNothingRuns() throws {
