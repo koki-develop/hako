@@ -41,7 +41,7 @@
   height: 4px;
   border-radius: var(--radius-pill);
   background: var(--line);
-  transition: background 0.24s;
+  transition: background-color var(--comes) var(--curve);
 }
 
 .steps > [data-is="done"] {
@@ -73,7 +73,7 @@
   display: flex;
   gap: var(--gap);
   width: 400px;
-  animation: appear 0.24s 0.08s ease-out both;
+  animation: appear var(--comes) 0.08s var(--curve) both;
 }
 
 .cap,
@@ -177,12 +177,12 @@
 /* The hotkey was pressed: the words step back, and the keys go down and up. */
 .screen[inert] > * {
   opacity: 0.28;
-  animation: fade 0.2s ease-out both;
+  animation: fade var(--comes) var(--curve) both;
 }
 
 .screen[inert] > .pressed {
   opacity: 1;
-  animation: press 0.24s ease-out both;
+  animation: press var(--comes) ease-out both;
 }
 
 @keyframes blink {

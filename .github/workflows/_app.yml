@@ -1,7 +1,7 @@
 # Builds the app and signs it. It runs only when another workflow calls it:
 # _verify.yml for CI and for a release, which has it notarize the app too, and
-# check-named.yml for the checks someone asked for. What it uses counts in
-# app-fingerprint.sh.
+# check-named.yml and load.yml when no run made one from the same files yet. What
+# it uses counts in app-fingerprint.sh.
 name: App
 
 permissions: {}
@@ -151,7 +151,7 @@ jobs:
           # A job run again replaces what its earlier run uploaded.
           overwrite: true
       # The same again, under the fingerprint of what it was made from, for
-      # check-named.yml to find.
+      # check-named.yml and load.yml to find.
       - id: fingerprint
         run: |
           fingerprint="$(.github/scripts/app-fingerprint.sh)"

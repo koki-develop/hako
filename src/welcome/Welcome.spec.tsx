@@ -4,6 +4,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { moves } from "../shared/motion/testing";
 import type { InUse, PermissionState, Values } from "../shared/page/backend";
 import { firstHotkeys, heard, seen } from "../shared/page/testing";
 import Welcome from "./Welcome";
@@ -37,6 +38,7 @@ beforeEach(() => {
   };
   permissions = () => having(true);
   reducesMotion = false;
+  moves();
   vi.stubGlobal("matchMedia", () => ({ matches: reducesMotion }));
   mockWindows("welcome");
   mockIPC(

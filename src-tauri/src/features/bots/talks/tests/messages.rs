@@ -142,7 +142,7 @@ fn says_what_a_bot_waits_for_until_hako_bots_is_gone() {
 
     hear(Said::Over(Over::UnknownMessage));
     while hako.told() != Told::Awaits(vec![]) {}
-    assert!(!hako.talks.rows().unwrap()[0].awaits);
+    assert!(!hako.listed(&hako.bot.id).awaits);
 }
 
 /// The one that asked tells the user what comes of it.

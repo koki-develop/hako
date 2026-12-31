@@ -5,8 +5,8 @@ use std::io;
 
 use super::files::BOOKMARK;
 use super::history::History;
-use super::message::Content;
-use super::read::TEXT;
+use crate::support::clipboard::message::Content;
+use crate::support::clipboard::{Put, TEXT};
 use crate::support::store::Failure;
 
 /// How much of a text is wanted.
@@ -15,26 +15,6 @@ pub enum Wanted {
     All,
     /// Without its styles.
     TextAlone,
-}
-
-#[derive(Debug, PartialEq)]
-pub enum Put {
-    /// The forms of each item, the items in their order and the forms of one with
-    /// the best first.
-    Contents(Vec<Content>),
-    /// Files, by their URLs.
-    Files(Vec<String>),
-}
-
-impl Put {
-    /// Whether it is a text, which an input takes when it is pasted there. An image
-    /// leaves the input as it is, and of a file its place would be typed.
-    pub fn is_text(&self) -> bool {
-        match self {
-            Put::Contents(contents) => contents.iter().any(|content| content.form == TEXT),
-            Put::Files(_) => false,
-        }
-    }
 }
 
 /// Why nothing is put on the clipboard.
@@ -134,10 +114,10 @@ mod tests {
     use crate::features::clipboard::files::testing::{DELETED, MOVED, MOVED_TO, PHOTO};
     use crate::features::clipboard::history::key::testing::Memory;
     use crate::features::clipboard::history::{Clip, Digest, Kind};
-    use crate::features::clipboard::image::TIFF;
-    use crate::features::clipboard::image::testing::image;
-    use crate::features::clipboard::message::testing::content;
     use crate::features::clipboard::read::{FILE, OF_WEB_APPS};
+    use crate::support::clipboard::image::TIFF;
+    use crate::support::clipboard::image::testing::image;
+    use crate::support::clipboard::message::testing::content;
     use crate::testing::Folder;
 
     const RTF: &str = "public.rtf";
@@ -188,14 +168,6 @@ mod tests {
 
     fn no_files(_: Vec<Vec<u8>>) -> io::Result<Vec<Option<String>>> {
         panic!("it looks for files")
-    }
-
-    #[test]
-    fn only_a_text_is_one_an_input_takes() {
-        let styled = vec![content(0, RTF, "{}"), content(0, TEXT, "plain")];
-        assert!(Put::Contents(styled).is_text());
-        assert!(!Put::Contents(vec![content(0, TIFF, "II*")]).is_text());
-        assert!(!Put::Files(vec![PHOTO.to_owned()]).is_text());
     }
 
     fn find(bookmarks: Vec<Vec<u8>>) -> io::Result<Vec<Option<String>>> {

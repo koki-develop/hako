@@ -1,5 +1,7 @@
 import { useRef } from "react";
 
+import { slide } from "../../shared/motion/slide";
+import { useComing } from "../../shared/motion/useComing";
 import type { OfBot } from "../backend";
 import { Line, useInSight } from "./Line";
 import { ofBot } from "./past";
@@ -21,6 +23,7 @@ export function BotLine({ talk, id, of, onSetup, onOpened }: BotLineProps) {
   const [output, toggle] = useOutput(talk, id, onOpened);
   const place = useRef<HTMLDivElement>(null);
   useInSight(place, output !== null);
+  const slides = useComing(slide);
   const { name, created, added, removed } = of;
   return (
     <div className="steps of-bot" ref={place}>
@@ -35,7 +38,7 @@ export function BotLine({ talk, id, of, onSetup, onOpened }: BotLineProps) {
         {onSetup && <ToSetup name={name} onPress={onSetup} />}
       </div>
       {output?.type === "changes" && (
-        <figure className="code task-lines">
+        <figure ref={slides} className="code task-lines">
           {output.value.hunks.map(({ lines }, at) => (
             <div key={at} className="hunk">
               {lines.map((line, at) => (

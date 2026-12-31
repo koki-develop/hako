@@ -2,6 +2,8 @@ import { type Ref, useId, useImperativeHandle, useLayoutEffect, useRef } from "r
 
 import { HotkeyText } from "../shared/keys/HotkeyText";
 import { useChoosing } from "../shared/keys/useChoosing";
+import { fold } from "../shared/motion/motion";
+import { useComing } from "../shared/motion/useComing";
 import type { Hotkeys, How } from "../shared/page/backend";
 import { RowButton } from "../shared/ui/buttons";
 import { CrossButton } from "../shared/ui/CrossButton";
@@ -26,6 +28,7 @@ export function AppHotkeyRow({ app, id, selected, onEnded, ref }: AppHotkeyRowPr
   const row = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const nameId = useId();
+  const folds = useComing(fold);
   const hotkeyId = useId();
   useStopElsewhere(choosing, stop, (pressed) => row.current!.contains(pressed));
 
@@ -84,7 +87,7 @@ export function AppHotkeyRow({ app, id, selected, onEnded, ref }: AppHotkeyRowPr
           onClick={focusAnd(remove)}
         />
       )}
-      {inUse && <InUseLine inUse={inUse} onReplace={focusAnd(replace)} />}
+      {inUse && <InUseLine ref={folds} inUse={inUse} onReplace={focusAnd(replace)} />}
     </div>
   );
 }
@@ -96,7 +99,7 @@ type GoneAppRowProps = { app: AppRow; id: string; selected: boolean; onRemove: (
 export function GoneAppRow({ app, id, selected, onRemove }: GoneAppRowProps) {
   const nameId = useId();
   return (
-    <div className="row app" data-selected={selected} data-gone>
+    <div className="row app" data-selected={selected} data-missing>
       <div id={id} role="group" aria-labelledby={nameId} className="app-line">
         <svg className="app-icon" viewBox="0 0 20 20" aria-hidden="true">
           <rect x="1" y="1" width="18" height="18" rx="4.5" />

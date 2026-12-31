@@ -507,13 +507,7 @@ fn going_to_a_bot_is_not_seeing_the_one_that_was_open() {
     while hako.told() != Told::GoTo {}
     // The window comes to the front after it.
     hako.talks.in_front(true);
-    let rows = hako.talks.rows().unwrap();
-    let unread = rows
-        .iter()
-        .find(|row| row.id == hako.bot.id)
-        .unwrap()
-        .unread;
-    assert!(unread);
+    assert!(hako.listed(&hako.bot.id).unread);
     assert_eq!(hako.notices(), ["a"]);
 
     // And the one it goes to is seen, once the window is there.

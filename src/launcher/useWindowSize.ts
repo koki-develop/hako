@@ -1,7 +1,6 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 
-import { resizeLauncher } from "./backend";
-import { sizeOf, type WindowSize } from "./windowSize";
+import { useFit, type WindowSize } from "./windowSize";
 
 // The size the window has before the page first sizes it: the input alone. It
 // matches the window's height in tauri.conf.json.
@@ -28,15 +27,14 @@ export function useWindowSize(
   // The window being sized, which the page waits for before it says it is ready.
   const sized = useRef<Promise<void>>(SIZED);
 
+  const fits = useFit(
+    root,
+    last,
+    useCallback(() => shown.current, []),
+  );
   const fit = useCallback(() => {
-    if (!root.current || !showing) return;
-    const size = sizeOf(root.current);
-    const { height, below } = last.current;
-    if (size.height === height && size.below === below) return;
-
-    last.current = size;
-    if (shown.current) sized.current = resizeLauncher(size);
-  }, [root, showing]);
+    if (root.current && showing) sized.current = fits();
+  }, [root, showing, fits]);
   useLayoutEffect(fit, [fit, count, open, nothing]);
 
   useLayoutEffect(() => {

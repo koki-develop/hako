@@ -21,7 +21,6 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::{running, scan};
-use crate::base::hotkey;
 use crate::base::items::{self, Action, Item};
 use crate::base::launcher::{self, Screen, WINDOW_LABEL};
 use crate::base::permissions;
@@ -312,21 +311,27 @@ pub fn leave_uninstall(app: AppHandle) {
     }
 }
 
-/// The page turns to another screen.
-pub fn turn_away(app: &AppHandle) {
-    desk(app).turn_away();
-}
+/// The screen of the launcher for an app to uninstall.
+pub struct InTheLauncher;
 
-/// The launcher was hidden, so what stayed of an app can be shown.
-pub fn launcher_hidden(app: &AppHandle) {
-    if !desk(app).take_later() {
-        return;
+impl launcher::Part for InTheLauncher {
+    fn turns(&self, app: &AppHandle, to: Screen, _round: u64) {
+        if to != Screen::Uninstall {
+            desk(app).turn_away();
+        }
     }
-    let app = app.clone();
-    // Off the main thread and back, as the launcher is still being hidden.
-    thread::spawn(move || {
-        on_main_thread(&app, |app| launcher::show(app, Screen::Uninstall));
-    });
+
+    /// What stayed of an app can be shown now.
+    fn hidden(&self, app: &AppHandle) {
+        if !desk(app).take_later() {
+            return;
+        }
+        let app = app.clone();
+        // Off the main thread and back, as the launcher is still being hidden.
+        thread::spawn(move || {
+            on_main_thread(&app, |app| launcher::show(app, Screen::Uninstall));
+        });
+    }
 }
 
 fn remove(handle: &AppHandle, going: &Going, by_force: bool) -> Ended {
@@ -390,7 +395,7 @@ fn remove(handle: &AppHandle, going: &Going, by_force: bool) -> Ended {
 /// Shows how it ended. Called on the main thread.
 fn end(handle: &AppHandle, going: Going, ended: Ended) {
     if let (Ended::Moved { .. }, Some(path)) = (&ended, going.app.known.path.to_str()) {
-        hotkey::on_uninstalled(handle, path);
+        super::hotkeys::on_uninstalled(handle, path);
     }
     let launcher = match launcher::is_at(handle, Screen::Uninstall) {
         None => Launcher::Hidden,

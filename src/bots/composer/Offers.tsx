@@ -1,5 +1,6 @@
 import { useEffectEvent, useLayoutEffect, useRef } from "react";
 
+import { above } from "../../shared/motion/motion";
 import type { Command } from "../backend";
 import { keepKeyboard } from "../keyboard";
 import { rowOf } from "./useOffers";
@@ -11,13 +12,15 @@ type OffersProps = {
   id: string;
   commands: Command[];
   selected: number;
+  // Whether they come as the user begins to write one, and not again as they go on.
+  isNew: boolean;
   onSelect: (index: number) => void;
   // None while nothing can be picked.
   onPick: ((command: Command) => void) | undefined;
 };
 
 // The commands and skills above the box to write in, which keeps the keyboard.
-export function Offers({ id, commands, selected, onSelect, onPick }: OffersProps) {
+export function Offers({ id, commands, selected, isNew, onSelect, onPick }: OffersProps) {
   const list = useRef<HTMLUListElement>(null);
 
   // Whether the pointer selected a row. One that is cut stays so then, or the next one
@@ -39,6 +42,9 @@ export function Offers({ id, commands, selected, onSelect, onPick }: OffersProps
     observer.observe(document.documentElement);
     return () => observer.disconnect();
   }, []);
+
+  const comes = useEffectEvent(() => above(list.current!, isNew));
+  useLayoutEffect(() => comes(), []);
 
   useLayoutEffect(() => {
     show();

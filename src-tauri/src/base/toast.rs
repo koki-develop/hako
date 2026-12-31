@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder};
 
 use crate::base::{launcher, windows};
 use crate::support::displays;
+use crate::support::motion;
 use crate::support::panel::Panel;
 use crate::support::placement::{self, Screen};
 use showing::{Do, Ended, Showing};
@@ -29,8 +30,10 @@ const PANEL: Panel = Panel {
 /// How long the notice shows, from when it starts to until it starts to fade away.
 const SHOWS_FOR: Duration = Duration::from_millis(1500);
 
-/// How long it takes to appear, and to fade away.
-const FADES_FOR: Duration = Duration::from_millis(150);
+/// How long it takes to appear, and to fade away: `--comes` and `--goes` of the pages
+/// (`src/shared/style/values.css`).
+const COMES_IN: Duration = Duration::from_millis(200);
+const GOES_IN: Duration = Duration::from_millis(120);
 
 /// How long the notice waits for its page to draw. Any later, the user has gone on.
 const DRAW_WAIT: Duration = Duration::from_millis(500);
@@ -103,11 +106,12 @@ fn ended(app: &AppHandle, what: Ended, notice: u64) {
             after(app, SHOWS_FOR, Ended::Time, notice);
             PANEL
                 .redraw_shadow()
-                .and_then(|()| PANEL.fade(1.0, FADES_FOR))
+                .and_then(|()| PANEL.fade(1.0, time(COMES_IN, motion::is_reduced())))
         }
         Some(Do::FadeOut) => {
-            after(app, FADES_FOR, Ended::Fading, notice);
-            PANEL.fade(0.0, FADES_FOR)
+            let goes_in = time(GOES_IN, motion::is_reduced());
+            after(app, goes_in, Ended::Fading, notice);
+            PANEL.fade(0.0, goes_in)
         }
         Some(Do::GiveUp) => {
             log::error!(
@@ -121,6 +125,11 @@ fn ended(app: &AppHandle, what: Ended, notice: u64) {
     if let Err(error) = done {
         log::error!("failed to go on with the notice: {error}");
     }
+}
+
+/// How long something takes that moves: nothing when this Mac is set to reduce motion.
+fn time(time: Duration, is_reduced: bool) -> Duration {
+    if is_reduced { Duration::ZERO } else { time }
 }
 
 fn after(app: &AppHandle, wait: Duration, what: Ended, notice: u64) {
@@ -156,4 +165,27 @@ fn showing(app: &AppHandle) -> MutexGuard<'_, Showing> {
         .showing
         .lock()
         .expect("where the notice is never gets poisoned")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VALUES: &str = include_str!("../../../src/shared/style/values.css");
+
+    #[test]
+    fn the_notice_comes_and_goes_as_fast_as_what_is_in_a_page() {
+        for (name, time) in [("--comes", COMES_IN), ("--goes", GOES_IN)] {
+            assert!(
+                VALUES.contains(&format!("{name}: {}ms;", time.as_millis())),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_notice_comes_and_goes_at_once_with_reduced_motion() {
+        assert_eq!(time(COMES_IN, true), Duration::ZERO);
+        assert_eq!(time(COMES_IN, false), COMES_IN);
+    }
 }

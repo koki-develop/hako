@@ -5,7 +5,7 @@
 //! list and the preview, and a PNG in the place of a TIFF, which many apps copy
 //! and which takes 80 times the room of a PNG for a screenshot. What is in an
 //! image can be from anywhere, so it is looked at only in a process of its own:
-//! the one that reads the clipboard (`read.rs`), or that converts (`convert.rs`).
+//! one of those in `features/` that read the clipboard, convert or look at a file.
 
 mod platform;
 #[cfg_attr(

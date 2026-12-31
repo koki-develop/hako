@@ -33,9 +33,10 @@ use files::Files;
 use key::{Key, Keychain};
 pub use platform::TeamKeychain;
 
-use super::message::Content;
 use super::read;
 use crate::support::backup;
+use crate::support::clipboard::TEXT;
+use crate::support::clipboard::message::Content;
 use crate::support::store::{Failure, Store, open_or_start_again};
 
 const FILE_NAME: &str = "history.db";
@@ -249,7 +250,7 @@ impl History {
                 SELECT 1 FROM clip_contents JOIN clips ON clips.id = clip
                 WHERE clip = ?1 AND kind = 'text' AND type <> ?2
             )",
-            params![id, read::TEXT],
+            params![id, TEXT],
             |row| row.get(0),
         )?)
     }
@@ -377,10 +378,10 @@ mod tests {
     use super::testing::{NOW, SINCE, add, holds, html, keep, names_in, plain, text, texts};
     use super::*;
     use crate::features::clipboard::convert::Converted;
-    use crate::features::clipboard::image::testing::image;
-    use crate::features::clipboard::image::{Image, TIFF};
-    use crate::features::clipboard::message::testing::content;
     use crate::features::clipboard::period::Period;
+    use crate::support::clipboard::image::testing::image;
+    use crate::support::clipboard::image::{Image, TIFF};
+    use crate::support::clipboard::message::testing::content;
     use crate::support::store;
     use crate::testing::{Folder, initialize_sqlite_slowly};
 

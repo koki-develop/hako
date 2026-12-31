@@ -13,7 +13,8 @@
 # checks/times.json from.
 #
 # The tests that update Hako need an old one to update, and are run by
-# check-update.sh.
+# check-update.sh. Those of the suite Load compare it with an old one, and are run
+# by measure-load.sh.
 #
 # usage: check-app.sh <path to the .dmg> <shard, from 1> <count>
 set -euo pipefail

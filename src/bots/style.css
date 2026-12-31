@@ -164,6 +164,11 @@ aside {
   list-style: none;
 }
 
+/* The rows below what goes still come up from where they were, and are not cut off there. */
+.bots:has([data-gone]) {
+  height: 100%;
+}
+
 /* Makes another one. */
 .new,
 .close {
@@ -293,6 +298,7 @@ aside {
 .fold svg {
   width: 10px;
   height: 10px;
+  transition: transform var(--comes) var(--curve);
 }
 
 .fold button[aria-expanded="false"] svg {
@@ -399,7 +405,7 @@ aside {
 /* Once, as it comes. */
 @media (prefers-reduced-motion: no-preference) {
   .asks {
-    animation: comes 0.2s ease-out;
+    animation: comes var(--comes) var(--curve);
   }
 }
 
@@ -407,37 +413,12 @@ aside {
   from {
     transform: scale(0.6);
   }
-  60% {
-    transform: scale(1.12);
-  }
 }
 
-.spinner,
 .rest {
   width: 12px;
   height: 12px;
   color: color-mix(in srgb, var(--ink) 60%, transparent);
-}
-
-.spinner {
-  stroke-width: 1.6;
-  animation: turn 0.9s linear infinite;
-}
-
-.spinner circle {
-  stroke-opacity: 0.3;
-}
-
-@keyframes turn {
-  to {
-    transform: rotate(1turn);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation-duration: 3s;
-  }
 }
 
 /* The conversation */
@@ -573,6 +554,13 @@ main::before {
   position: relative;
 }
 
+/* What goes out of sight does not make it longer, or it would be scrolled for that. What is below it
+   still comes up from where it was. */
+.column:has([data-gone]) {
+  min-height: 100%;
+  overflow-y: clip;
+}
+
 .column > * {
   -webkit-user-select: text;
   user-select: text;
@@ -703,6 +691,14 @@ button.chip {
 }
 
 .large[open] {
+  display: grid;
+}
+
+/* No dialog any more as it goes out of sight. */
+.large[data-gone] {
+  position: fixed;
+  z-index: 5;
+  inset: 0;
   display: grid;
 }
 
@@ -937,6 +933,10 @@ th {
   color: var(--ink);
 }
 
+.copy[data-copied="true"] svg {
+  animation: shows var(--comes) var(--curve);
+}
+
 /* For VoiceOver alone. */
 .heard {
   position: absolute;
@@ -1158,6 +1158,7 @@ th {
 .line .mark svg {
   width: 12px;
   height: 12px;
+  transition: transform var(--comes) var(--curve);
   transform: rotate(-90deg);
 }
 
@@ -2361,6 +2362,11 @@ code[data-goes-on]::after {
   line-height: 1;
   pointer-events: none;
   white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--goes) var(--curve),
+    visibility var(--goes);
 }
 
 /* Above the first one, it would be cut off. */
@@ -2369,8 +2375,10 @@ code[data-goes-on]::after {
   bottom: 3px;
 }
 
-button:not(:hover) > .tip {
-  display: none;
+button:hover > .tip {
+  opacity: 1;
+  visibility: visible;
+  transition-duration: var(--comes);
 }
 
 /* Who is written to, on the box until something was said. It goes down behind the box then, and is
@@ -2385,8 +2393,8 @@ button:not(:hover) > .tip {
   visibility: hidden;
   /* Faster and faster, as it does not stop in sight. */
   transition:
-    transform 0.2s cubic-bezier(0.4, 0, 1, 1),
-    visibility 0.2s;
+    transform var(--comes) cubic-bezier(0.4, 0, 1, 1),
+    visibility var(--comes);
 }
 
 .perched[data-up="true"] {
@@ -2414,13 +2422,14 @@ button:not(:hover) > .tip {
   transform: translateX(-50%);
   visibility: hidden;
   transition:
-    opacity 0.15s,
-    visibility 0.15s;
+    opacity var(--goes) var(--curve),
+    visibility var(--goes);
 }
 
 .to-end[data-below] {
   opacity: 1;
   visibility: visible;
+  transition-duration: var(--comes);
 }
 
 /* Where there is no box to write in, as far from the bottom as that is. */
@@ -2440,15 +2449,16 @@ main > .to-end {
   right: 1px;
   box-shadow: 0 0 0 2px var(--paper);
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity var(--goes) var(--curve);
 }
 
 .to-end[data-below="new"] .dot {
   opacity: 1;
+  transition-duration: var(--comes);
 }
 
 /* The commands are in the same place. */
-.composer:has(.offers) :is(.perched, .to-end) {
+.composer:has(.offers:not([data-gone])) :is(.perched, .to-end) {
   visibility: hidden;
   transition: none;
 }
@@ -2461,8 +2471,12 @@ main > .to-end {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :is(.perched, .to-end, .to-end .dot) {
+  :is(.perched, .to-end, .to-end .dot, .tip, .line .mark svg, .fold svg, .note > svg) {
     transition: none;
+  }
+
+  .copy[data-copied="true"] svg {
+    animation: none;
   }
 }
 
@@ -2564,6 +2578,7 @@ main > .bot-form {
 .note > svg {
   width: 12px;
   height: 12px;
+  transition: transform var(--comes) var(--curve);
   color: var(--quiet);
   transform: rotate(-90deg);
 }

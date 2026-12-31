@@ -13,11 +13,12 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use super::files::{self, BOOKMARK, Disk, File};
-use super::image::{self, Image, Images};
 use super::kind::{self, LooksLike};
-use super::message::{End, Sender};
 use super::platform;
 use crate::base::permissions;
+use crate::support::clipboard::TEXT;
+use crate::support::clipboard::image::{self, Image, Images};
+use crate::support::clipboard::message::{End, Sender};
 use crate::support::system::end_this_process_after;
 
 /// What Hako is started with to read the clipboard, followed by the count the
@@ -33,8 +34,6 @@ const SETTLED: Duration = Duration::from_millis(100);
 /// How often a form that is listed is asked for before it is given up. Some
 /// apps say that they have one, and have it a moment later.
 const TRIES: u8 = 2;
-
-pub const TEXT: &str = "public.utf8-plain-text";
 
 /// What web apps copy for themselves, under the name each browser engine has
 /// for it.
@@ -396,10 +395,10 @@ mod tests {
     use crate::features::clipboard::files::testing::{
         DELETED, FOLDER, Fake as Disk, PHOTO, REPORT,
     };
-    use crate::features::clipboard::image::testing::{Fake as Images, image};
     use crate::features::clipboard::kind::OF_THE_FINDER;
-    use crate::features::clipboard::message::testing::content;
-    use crate::features::clipboard::message::{Content, Received, receive};
+    use crate::support::clipboard::image::testing::{Fake as Images, image};
+    use crate::support::clipboard::message::testing::content;
+    use crate::support::clipboard::message::{Content, Received, receive};
     use crate::testing::Folder;
 
     const COPIED: i64 = 7;

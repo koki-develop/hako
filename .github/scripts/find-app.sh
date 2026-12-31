@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Looks for a signed app that a run of CI already made from what is checked out,
-# so that check-named.yml does not build it again. _app.yml keeps each app it
+# so that check-named.yml and load.yml do not build it again. _app.yml keeps each app it
 # signs under the fingerprint of what it was made from (app-fingerprint.sh).
 #
 # It writes to $GITHUB_OUTPUT the name the app is kept under and, when there is

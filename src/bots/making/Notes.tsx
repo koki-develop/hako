@@ -1,6 +1,8 @@
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 
 import { isComposing } from "../../shared/keys/keys";
+import { fold } from "../../shared/motion/motion";
+import { useComing } from "../../shared/motion/useComing";
 import { RowButton } from "../../shared/ui/buttons";
 import { SearchField } from "../../shared/ui/SearchField";
 import type { Note } from "../backend";
@@ -60,6 +62,7 @@ export function Notes({ notes }: { notes: Note[] }) {
 
 function OneNote({ note }: { note: Note }) {
   const [isOpen, setIsOpen] = useState(false);
+  const folds = useComing(fold);
   const { about, text, when, source, at } = note;
   const folder = folderOf(note);
   return (
@@ -69,7 +72,7 @@ function OneNote({ note }: { note: Note }) {
         <span>{about}</span> <time>{day(at)}</time>
       </RowButton>
       {isOpen && (
-        <div className="answer">
+        <div ref={folds} className="answer">
           <Markdown text={text} lines />
           {(when || source || folder) && (
             <dl>

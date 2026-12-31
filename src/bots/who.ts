@@ -18,3 +18,8 @@ export function whoIs(rows: Row[], open: string | null): Who | null {
   const worker = bot.workers.find(({ id }) => id === open);
   return { id: open, bot, name: "ワーカー", atWork: worker?.atWork ?? false };
 }
+
+// A name with words after it: a space goes only between Japanese and what is not.
+export function named(name: string): string {
+  return /[!-~]$/.test(name) ? `${name} ` : name;
+}

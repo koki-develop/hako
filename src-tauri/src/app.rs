@@ -1,5 +1,6 @@
 pub mod autostart;
 pub mod commands;
+pub mod hotkeys;
 pub mod log_file;
 pub mod menu;
 pub mod quit;

@@ -8,11 +8,6 @@ import { fileName, firstLine } from "../conversation/work";
 // meant what was there before it.
 export const NEW = 500;
 
-// A space goes only between Japanese and what is not.
-export function named(name: string): string {
-  return /[!-~]$/.test(name) ? `${name} ` : name;
-}
-
 // Which MCP server asks, and what for.
 export function fromServer(server: string, wanted: Wanted): string {
   const what = { answer: "質問", confirmation: "確認", visit: "リンク" }[wanted];

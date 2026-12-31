@@ -17,9 +17,8 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
 use crate::base::{items, windows};
-use crate::features::{clipboard, switcher};
-use crate::support::preferences;
 use crate::support::system::{self, Version, on_main_thread};
+use crate::support::{clipboard, preferences};
 use control::Control;
 use finder::Finder;
 use steps::Steps;
@@ -41,6 +40,10 @@ pub struct AfterClosing(Mutex<Option<Next>>);
 /// What the window with the permissions asks for.
 #[derive(Default)]
 pub struct Needed(Mutex<&'static [Permission]>);
+
+/// Who else goes by the permissions, and is told each time that they were read. On the
+/// main thread.
+pub struct Told(pub Vec<fn(&AppHandle)>);
 
 type Next = Box<dyn FnOnce(&AppHandle) + Send>;
 
@@ -364,7 +367,9 @@ pub fn may_control_apps() -> bool {
 /// Tells what goes by the permissions that they were read. On the main thread.
 fn tell(app: &AppHandle) {
     items::permissions_read(app);
-    switcher::permissions_read(app);
+    for tell in &app.state::<Told>().0 {
+        tell(app);
+    }
 }
 
 /// Asks macOS for these permissions as they are now, and does `then` on the main

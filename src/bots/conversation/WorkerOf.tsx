@@ -1,8 +1,8 @@
 import { BotMark } from "../../shared/ui/BotMark";
 import { PushButton } from "../../shared/ui/buttons";
-import { named } from "../asking/asks";
 import type { Row } from "../backend";
 import { Chevron } from "../marks/marks";
+import { named } from "../who";
 
 type WorkerOfProps = { bot: Row; title: string; onBack: () => void };
 

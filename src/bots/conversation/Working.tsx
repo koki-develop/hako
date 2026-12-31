@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { Spinner } from "../../shared/ui/Spinner";
 import type { Holdup } from "../backend";
-import { Spinner } from "../marks/marks";
 import { Named } from "./Line";
 import { useNow } from "./useNow";
 import { duration, saying, type Work } from "./work";

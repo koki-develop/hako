@@ -2,6 +2,7 @@ pub mod backup;
 pub mod beep;
 pub mod bundle;
 pub mod calculation;
+pub mod clipboard;
 pub mod dialog;
 pub mod displays;
 pub mod handover;
@@ -10,6 +11,7 @@ pub mod keyboard;
 #[cfg(feature = "bots")]
 pub mod lock;
 pub mod logging;
+pub mod motion;
 pub mod panel;
 pub mod placement;
 pub mod preferences;
