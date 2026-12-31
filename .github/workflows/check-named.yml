@@ -95,6 +95,18 @@ jobs:
           path: dmg
           run-id: ${{ needs.find.outputs.run || github.run_id }}
           github-token: ${{ github.token }}
+      # Throwaway: the disk is busy for 50 seconds of each 100.
+      - run: |
+          cat >"$RUNNER_TEMP/busy.sh" <<'BUSY'
+          while :; do
+            sleep 50
+            for index in 1 2 3; do
+              (end=$((SECONDS + 50)); while ((SECONDS < end)); do dd if=/dev/zero of="$RUNNER_TEMP/busy-$index" bs=1m count=300 2>/dev/null; sync; done) &
+            done
+            wait
+          done
+          BUSY
+          nohup bash "$RUNNER_TEMP/busy.sh" >/dev/null 2>&1 &
       - run: .github/scripts/check-named.sh dmg/*.dmg "$CHECKS" "$TIMES"
         timeout-minutes: 90
         env:
