@@ -58,6 +58,7 @@ extension Checks {
                 // The press on the Bot that is open leaves the keyboard in the box.
                 try await click(box)
                 try await click(try BotsWindow.buttonFrame(starting: "Hako", in: hako))
+                try await showsTheCaretAsTallAsText(hako)
                 try await Keyboard.type("how are you")
                 try await Keyboard.press(.enter)
                 try await waitText("how are you", hako, "what is said shows at once")
@@ -288,6 +289,53 @@ private func attaches(_ hako: Hako) async throws {
     try await Keyboard.press(.enter)
     try await waitButton("two.log、ファイル", hako)
     try await empty(hako)
+}
+
+/// Also in a line that is folded, where WebKit alone draws it up to the line above.
+private func showsTheCaretAsTallAsText(_ hako: Hako) async throws {
+    // The runners with macOS 27 leave the page out of pictures.
+    if #available(macOS 27, *) { return }
+    let text = "a" + String(repeating: " folded text", count: 14)
+    try await Keyboard.type("a")
+    try await waitWritten(hako, "a")
+    let first = try await caretHeight(hako)
+    try await Keyboard.type(String(text.dropFirst()))
+    try await waitWritten(hako, text)
+    try check(try BotsWindow.boxFrame(in: hako).height > 40, "the text is folded")
+    let end = try await caretHeight(hako)
+    try await Keyboard.press(.left, .maskCommand)
+    let start = try await caretHeight(hako)
+    try check(
+        end == first && start == first,
+        "the caret is \(first) high in the first line, and \(start) to \(end) in a folded one")
+    try await empty(hako)
+}
+
+/// How high what blinks in the box is, in pixels: the same twice in a row, as the first can
+/// have what was typed in it.
+private func caretHeight(_ hako: Hako) async throws -> Int {
+    let box = try BotsWindow.boxFrame(in: hako)
+    var one = try Picture.screen()
+    let columns = Int(box.minX * one.scale)..<Int(box.maxX * one.scale)
+    let rows = Int(box.minY * one.scale)..<Int(box.maxY * one.scale)
+    var height = 0
+    try await wait(for: "the caret blinks", in: hako, every: .milliseconds(170)) {
+        let other = try Picture.screen()
+        let changed = columns.map { x in
+            rows.filter { y in
+                guard let (a, _, _) = one.color(x: x, y: y),
+                    let (b, _, _) = other.color(x: x, y: y)
+                else { return false }
+                return abs(a - b) > 0.3
+            }.count
+        }
+        let now = changed.max() ?? 0
+        guard now > 0 else { return false }
+        defer { (one, height) = (other, now) }
+        return now == height
+    }
+    say("the caret is \(height) high")
+    return height
 }
 
 func empty(_ hako: Hako) async throws {

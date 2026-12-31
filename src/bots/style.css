@@ -1717,10 +1717,15 @@ code[data-goes-on]::after {
 }
 
 .option.other {
+  --surface: var(--face);
   margin-top: 4px;
   padding: 8px;
   border: 1px solid var(--field-edge);
   cursor: text;
+}
+
+.option.other[data-checked="true"] {
+  --tint: var(--chosen);
 }
 
 .option.other:not([data-checked="true"]):hover {
@@ -1733,16 +1738,19 @@ code[data-goes-on]::after {
 
 /* As high as what is written in it. */
 .grows {
+  position: relative;
   display: grid;
 }
 
-.grows::after {
+.grows > span {
   visibility: hidden;
-  content: attr(data-text) " ";
 }
 
-.grows > *,
-.grows::after {
+.grows > span > span {
+  display: block;
+}
+
+.grows > * {
   grid-area: 1 / 1;
   min-width: 0;
   margin: 0;
@@ -2215,6 +2223,7 @@ code[data-goes-on]::after {
 }
 
 .box {
+  /* What covers a part of the caret has it too (caret.css). */
   background: var(--box);
 }
 
@@ -2795,6 +2804,7 @@ main > .bot-form {
 
 /* Grows up to eight lines, and scrolls then. */
 .ProseMirror {
+  position: relative;
   /* All of the queue is in the window with it, however low that is. */
   max-height: min(calc(8 * 27px), calc(100vh - 340px));
   outline: 0;

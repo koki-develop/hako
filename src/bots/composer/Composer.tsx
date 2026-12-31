@@ -254,6 +254,7 @@ export function Composer({
   // They change while the user writes, too: a Bot can get another name at any time.
   useEffect(() => editor.current?.label(label), [label]);
   useEffect(() => editor.current?.hint(hint), [hint]);
+  useLayoutEffect(() => editor.current?.fit(), [draft, places]);
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => onKeyDown(event);
