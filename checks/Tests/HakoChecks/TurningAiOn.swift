@@ -26,13 +26,16 @@ extension Checks {
                 try await pressBots(hako, "Bots Hako 有効化が必要")
                 try await AiWindow.waitAsks(hako)
                 try await Keyboard.press(.enter)
+                // The page of the settings reads it again as the question closes. Pressed before
+                // that, the switch would ask once more.
+                try await waitSwitch(on: true, hako)
                 // Which is no work of a Bot.
                 try await wait(for: "Hako gets Claude Code", in: hako) {
                     try AiFeatures.gotSoFar() != nil
                 }
                 try SettingsWindow.pressCoveredAiFeatures(in: hako)
-                try await waitSwitch(on: false, hako)
                 try await waitGetsNoMore(hako)
+                try await waitSwitch(on: false, hako)
                 try await BotsWindow.waitClosed(hako, "the window of the Bots closes")
 
                 try await pressBots(hako, "Bots Hako 有効化が必要")
@@ -135,11 +138,27 @@ func waitSwitch(on: Bool, _ hako: Hako) async throws {
     ) { SettingsWindow.aiFeatures(in: hako) == on }
 }
 
-/// Waits until Hako stopped getting Claude Code, once the features are off. A moment later
-/// is soon enough: it looks whether to go on between what it reads and before each check.
+/// Waits until the features are off and Hako stopped getting Claude Code. That is a moment
+/// later, as it looks whether to go on between what it reads and before each check.
+///
+/// Had it gone on, all of it would be there in seconds, and nothing on its way either. So
+/// there may come no more of it meanwhile, and it may not be kept.
 private func waitGetsNoMore(_ hako: Hako) async throws {
+    let off = "turned the AI features on: false"
+    let whole = "got Claude Code"
+    try await Record.wait(for: "the features are off", in: hako, lines: off)
+    let before = try AiFeatures.gotSoFar() ?? 0
+    if try Record.count(whole) > 0 {
+        say("Hako had all of it by then, so this does not show that it stops")
+    }
     var left = ""
-    try await wait(for: "Hako stops getting it", in: hako, seen: left) {
+    // A download that has gone silent is given up after 30 seconds.
+    try await wait(
+        for: "Hako stops getting it", in: hako, timeout: .seconds(40), seen: left
+    ) {
+        let now = try AiFeatures.gotSoFar() ?? 0
+        // What it was reading can come still, which is less than that.
+        try check(now < before + 1_000_000, "Hako gets more of it: \(before) bytes, then \(now)")
         left = try AiFeatures.atWork()
         return left.isEmpty
     }
@@ -147,11 +166,8 @@ private func waitGetsNoMore(_ hako: Hako) async throws {
         left = try AiFeatures.atWork()
         return left.isEmpty
     }
-    // Had it gone on, all of it would be there in seconds, and nothing on its way either.
-    let since = try Record.lines(after: "turned the AI features on: false")
-    try check(
-        !since.contains { $0.contains("got Claude Code") },
-        "Hako got all of it though the features were off: \(since)")
+    let since = try Record.lines(after: off)
+    try check(!since.contains { $0.contains(whole) }, "Hako kept it all the same: \(since)")
 }
 
 private func checkNothingRuns() throws {
