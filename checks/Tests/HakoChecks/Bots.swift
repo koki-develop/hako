@@ -312,21 +312,22 @@ private func showsTheCaretAsTallAsText(_ hako: Hako) async throws {
 }
 
 /// How high what blinks in the box is, in pixels. It fades in and out, and at the start of a
-/// line it is over a part of the first letter, so two pictures can miss a part of it. What
-/// counts is how far each pixel goes in a whole blink, from the highest one that changes to
-/// the lowest: the same in two blinks, as the first can have what was typed in it.
+/// line it is over a part of the first letter, so between two pictures a part of it can change
+/// too little to count. What counts is how far each pixel goes in all of the pictures, from the
+/// highest one that changes to the lowest: the same twice in a row, as the first can have what
+/// was typed in it.
 private func caretHeight(_ hako: Hako) async throws -> Int {
     let box = try BotsWindow.boxFrame(in: hako)
-    var blink: [HakoDriver.Picture] = []
+    var pictures: [HakoDriver.Picture] = []
     var height = 0
     try await wait(
         for: "the caret blinks", in: hako, every: .milliseconds(170), seen: "it is \(height) high"
     ) {
-        blink.append(try Picture.screen())
+        pictures.append(try Picture.screen())
         // They take longer than a blink, which is about a second.
-        guard blink.count == 8 else { return false }
-        defer { blink = [] }
-        let now = heightOfChange(in: box, of: blink)
+        guard pictures.count == 4 else { return false }
+        defer { pictures = [] }
+        let now = heightOfChange(in: box, of: pictures)
         defer { height = now }
         return now > 0 && now == height
     }
