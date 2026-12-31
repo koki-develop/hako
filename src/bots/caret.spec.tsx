@@ -85,6 +85,13 @@ test("covers both ends where a line is folded, and stays in the box", () => {
   expect(box.style.getPropertyValue("--caret-end-wide")).toBe("1px");
 });
 
+test("covers the caret at the right end after a space that is past it", () => {
+  Range.prototype.getClientRects = () => [rect(0, 13)] as unknown as DOMRectList;
+  const box = trimmed("<p>abcdefghij    </p>", (box) => [box.querySelector("p")!.firstChild!, 14]);
+  expect(covers(box)).toEqual({ end: [99, 4], start: [99, 4] });
+  expect(box.style.getPropertyValue("--caret-end-wide")).toBe("1px");
+});
+
 test("covers no more than there is of the text, which would scroll otherwise", () => {
   const box = trimmed("<p>abcdefghijklmno</p>", (box) => [box.querySelector("p")!.firstChild!, 13]);
   const room = () => box.style.getPropertyValue("--caret-end-room");

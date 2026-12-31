@@ -3,22 +3,27 @@
 
 [data-caret]:focus-within::before,
 [data-caret]:focus-within::after {
-  /* What is between the text of two lines. */
+  /* What is between the text of two lines. In a textarea the caret can start a pixel above
+     that, where no letter comes down to. */
   --between: calc(1lh - var(--caret-text));
+  --above: calc(var(--between) + 1px);
   --below: min(var(--between), var(--room));
   position: absolute;
-  top: calc(var(--y) - var(--between));
+  top: calc(var(--y) - var(--above));
   /* A pixel more on each side, as the page cannot tell the place to the pixel. */
   left: calc(var(--x) - 1px);
   width: min(4px, var(--wide) + 1px);
-  height: calc(1lh + var(--below));
+  height: calc(var(--above) + var(--caret-text) + var(--below));
   background: linear-gradient(var(--tint, transparent) 0 0) var(--surface, var(--box));
   content: "";
-  mask:
-    radial-gradient(circle at 2px 100%, transparent 1px, #000 1px) top / 100%
-      calc(var(--between) + 1px) no-repeat,
-    radial-gradient(circle at 2px 0, transparent 1px, #000 1px) bottom / 100%
-      calc(var(--below) + 1px) no-repeat;
+  mask-image:
+    radial-gradient(circle at 2px 100%, transparent 1px, #000 1px),
+    radial-gradient(circle at 2px 0, transparent 1px, #000 1px);
+  mask-position: top, bottom;
+  mask-size:
+    100% calc(var(--above) + 1px),
+    100% calc(var(--below) + 1px);
+  mask-repeat: no-repeat;
   pointer-events: none;
 }
 
@@ -34,4 +39,14 @@
   --y: var(--caret-start-y);
   --wide: var(--caret-start-wide);
   --room: var(--caret-start-room);
+}
+
+/* What is attached in the line above or below is higher than the text, so it is over the
+   cover. */
+.ProseMirror {
+  isolation: isolate;
+}
+
+.ProseMirror .chip {
+  z-index: 1;
 }

@@ -311,10 +311,11 @@ private func showsTheCaretAsTallAsText(_ hako: Hako) async throws {
     try await empty(hako)
 }
 
-/// How high what blinks in the box is, in pixels.
+/// How high what blinks in the box is, in pixels: the same twice in a row, as the first can
+/// have what was typed in it.
 private func caretHeight(_ hako: Hako) async throws -> Int {
     let box = try BotsWindow.boxFrame(in: hako)
-    let one = try Picture.screen()
+    var one = try Picture.screen()
     let columns = Int(box.minX * one.scale)..<Int(box.maxX * one.scale)
     let rows = Int(box.minY * one.scale)..<Int(box.maxY * one.scale)
     var height = 0
@@ -328,8 +329,10 @@ private func caretHeight(_ hako: Hako) async throws -> Int {
                 return abs(a - b) > 0.3
             }.count
         }
-        height = changed.max() ?? 0
-        return height > 0
+        let now = changed.max() ?? 0
+        guard now > 0 else { return false }
+        defer { (one, height) = (other, now) }
+        return now == height
     }
     say("the caret is \(height) high")
     return height

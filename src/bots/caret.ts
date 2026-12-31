@@ -77,23 +77,35 @@ function cover(box: HTMLElement, [node, offset]: Place): boolean {
   const { left, top } = box.getBoundingClientRect();
   const { bottom } = box.lastElementChild!.getBoundingClientRect();
   const tall = Math.floor(last.height);
-  const put = (name: string, x: number, y: number) => {
+  const at = (x: number, y: number) => {
     // By a text half of the caret is on each side of its place. By what is attached alone
-    // all of it is after that.
-    const at = Math.max(Math.round(x - left) - (inText ? 1 : 0), 0);
-    const over = Math.floor(y - top);
-    const set = (what: string, size: number) =>
-      box.style.setProperty(`--${name}-${what}`, `${size}px`);
-    set("x", at + box.scrollLeft);
-    set("y", over + box.scrollTop);
-    // What there is of the box to the right and below: past it there would be something to
-    // scroll to.
-    set("wide", box.clientWidth - at);
-    set("room", Math.floor(bottom - top) - over - tall);
+    // all of it is after that. A space can be past the right end, where it never goes.
+    const from = Math.round(x - left) - (inText ? 1 : 0);
+    const across = Math.min(Math.max(from, 0), box.clientWidth - 1);
+    const down = Math.floor(y - top);
+    return {
+      x: across + box.scrollLeft,
+      y: down + box.scrollTop,
+      // What there is of the box to the right and below: past it there would be something to
+      // scroll to.
+      wide: box.clientWidth - across,
+      room: Math.floor(bottom - top) - down - tall,
+    };
   };
-  put("caret-end", before ? last.right : last.left, last.top);
-  put("caret-start", after ? first.left : first.right, first.top);
-  box.style.setProperty("--caret-text", `${tall}px`);
+  const end = at(before ? last.right : last.left, last.top);
+  const start = at(after ? first.left : first.right, first.top);
+  const sizes = {
+    "--caret-text": tall,
+    "--caret-end-x": end.x,
+    "--caret-end-y": end.y,
+    "--caret-end-wide": end.wide,
+    "--caret-end-room": end.room,
+    "--caret-start-x": start.x,
+    "--caret-start-y": start.y,
+    "--caret-start-wide": start.wide,
+    "--caret-start-room": start.room,
+  };
+  for (const [name, size] of Object.entries(sizes)) box.style.setProperty(name, `${size}px`);
   return true;
 }
 
