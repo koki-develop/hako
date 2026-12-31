@@ -77,7 +77,7 @@ struct PermissionRecord: Sendable {
             guard Date.now.timeIntervalSince(start) < limit else {
                 let failure =
                     "macOS counts no permission of \(name), not even \(limit) seconds after its tccd was started anew"
-                // What tidies up after a check lets it pass, and the next checks fail of it.
+                // Where a check tidies up, this is let pass, and the next checks fail of it.
                 say(failure)
                 throw CheckFailure(failure)
             }
