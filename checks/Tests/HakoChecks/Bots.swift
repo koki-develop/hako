@@ -305,7 +305,6 @@ private func showsTheCaretAsTallAsText(_ hako: Hako) async throws {
     let end = try await caretHeight(hako)
     try await Keyboard.press(.left, .maskCommand)
     let start = try await caretHeight(hako)
-    for _ in 1...3 { _ = try await caretHeight(hako) }
     try check(
         end == first && start == first,
         "the caret is \(first) high in the first line, and \(start) to \(end) in a folded one")
@@ -328,40 +327,11 @@ private func caretHeight(_ hako: Hako) async throws -> Int {
         guard blink.count == 8 else { return false }
         defer { blink = [] }
         let now = heightOfChange(in: box, of: blink)
-        probe(box, blink, now)
         defer { height = now }
         return now > 0 && now == height
     }
     say("the caret is \(height) high")
     return height
-}
-
-private func probe(_ box: CGRect, _ blink: [HakoDriver.Picture], _ now: Int) {
-    let scale: Double = blink[0].scale
-    let rows = Int(box.minY * scale)..<Int(box.maxY * scale)
-    let columns = Int(box.minX * scale)..<Int(box.maxX * scale)
-    func red(_ at: Int, _ x: Int, _ y: Int) -> Int {
-        let value: Double = blink[at].color(x: x, y: y)?.red ?? 0
-        return Int((value * 255).rounded())
-    }
-    var old: [Int] = []
-    for at in 1..<blink.count {
-        var most = 0
-        for x in columns {
-            var count = 0
-            for y in rows where abs(red(at - 1, x, y) - red(at, x, y)) > 76 { count += 1 }
-            most = max(most, count)
-        }
-        old.append(most)
-    }
-    say("PROBE new \(now) old \(old) box \(box)")
-    for x in columns {
-        for y in rows {
-            var reds: [Int] = []
-            for at in 0..<blink.count { reds.append(red(at, x, y)) }
-            if reds.max()! - reds.min()! > 20 { say("PROBE x\(x) y\(y) \(reds)") }
-        }
-    }
 }
 
 /// How many pixels it is from the highest to the lowest one that changes, in the column where
