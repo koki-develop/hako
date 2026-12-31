@@ -15,14 +15,7 @@ import { Asking } from "../asking/Asking";
 import { wholeOf } from "../asking/asks";
 import { answersOf, type Asked, type Choosing } from "../asking/choosing";
 import type { Filled } from "../asking/filling";
-import {
-  type Answer,
-  type Awaited,
-  outputOfStep,
-  type Question,
-  type Row,
-  type What,
-} from "../backend";
+import { type Answer, outputOfStep, type Question, type Row, type What } from "../backend";
 import { Answers } from "./Answers";
 import { BotLine } from "./BotLine";
 import { Compacted } from "./Compacted";
@@ -256,19 +249,20 @@ export function Conversation({
             );
           }
           if (what.type === "message") {
+            const { did } = what;
+            // Often none was to come, and a line for it looks as if something went wrong. What the
+            // Bot says to that can come long after what is above it.
+            if (did === "ended") return <div key={id} className="apart" />;
             const other = bots.find((bot) => bot.id === what.bot);
-            // One that broke off does not go on once the reply is there.
-            const waits = what.did === "sent" && talk.state.type !== "failed";
-            const isOf = ({ request }: Awaited) => request === what.request;
-            const awaited = waits ? talk.awaits.find(isOf) : undefined;
             return (
               <PassedLine
                 key={id}
                 talk={talk.bot}
                 id={id}
-                of={{ ...what, name: other?.name ?? what.name }}
+                name={other?.name ?? what.name}
+                did={did}
+                output={what.output}
                 picture={other !== undefined && <BotMark mark={other.mark} small />}
-                awaited={awaited}
                 onOpened={stay}
               />
             );

@@ -100,7 +100,6 @@ function start() {
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
       asking: [],
       known: [],
-      awaits: [],
     },
   })!;
   let asked: Question | null = null;

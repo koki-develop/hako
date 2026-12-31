@@ -60,22 +60,21 @@ fn shows_what_a_bot_sends_and_gets_and_has_its_text() {
         ],
     ]);
     let shown = [
-        ("a", Passed::Sent, "r1", Some("見て\n<b>")),
-        ("a/0", Passed::Received, "r3", Some("そっちは？")),
-        ("b", Passed::Replied, "r1", Some("いいよ")),
-        ("1/0", Passed::Received, "r2", Some("直して\n</bot>")),
-        ("2/0", Passed::GotReply, "r1", Some("直した")),
+        ("a", Passed::Sent, Some("見て\n<b>")),
+        ("a/0", Passed::Received, Some("そっちは？")),
+        ("b", Passed::Replied, Some("いいよ")),
+        ("1/0", Passed::Received, Some("直して\n</bot>")),
+        ("2/0", Passed::GotReply, Some("直した")),
         // That is for the Bot alone.
-        ("3/0", Passed::Ended, "r1", None),
+        ("3/0", Passed::Ended, None),
     ];
     assert_eq!(conversation.items.len(), shown.len());
-    for (item, (id, did, request, text)) in conversation.items.iter().zip(shown) {
+    for (item, (id, did, text)) in conversation.items.iter().zip(shown) {
         assert_eq!((item.id.as_str(), item.at.as_deref()), (id, Some("t")));
         let expected = What::Message {
             bot: "b1".into(),
             name: NAME.into(),
             did,
-            request: request.into(),
             output: text.is_some(),
         };
         assert_eq!(item.what, expected);

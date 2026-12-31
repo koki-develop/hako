@@ -18,8 +18,6 @@ export type Row = {
   // Whether there is something else that the user has not seen.
   unread: boolean;
   atWork: boolean;
-  // Whether it waits for another Bot to reply.
-  awaits: boolean;
   // The ones that it is not done with, the oldest first.
   workers: WorkerRow[];
   // Whether they are shown.
@@ -146,13 +144,12 @@ export type OfBot = {
   output: boolean;
 };
 
-// What went between the Bot and another one, `bot` being the ID of that one. `request` is the ID
-// of the request that it is, or that it is about, and `output` whether there is a text to it.
+// What went between the Bot and another one, `bot` being the ID of that one. `ended` is that no
+// reply comes, and `output` whether there is a text to it.
 export type Passed = {
   bot: string;
   name: string;
   did: "sent" | "replied" | "received" | "gotReply" | "ended";
-  request: string;
   output: boolean;
 };
 
@@ -168,9 +165,6 @@ export type OfSchedule = {
 
 // The time of a schedule came. `due` is the one that it was for, as in `2026-12-30T09:00`.
 export type Scheduled = { name: string; due: string; output: boolean };
-
-// What a Bot waits for another one to reply to, since when in milliseconds.
-export type Awaited = { request: string; since: number };
 
 // What an MCP server asked while a tool of it ran, in its words, and what became of that.
 export type OfServer = { server: string; message: string; wanted: Wanted; became: Became };
@@ -343,7 +337,6 @@ export type News = { bot: string } &
           runs: Runs;
           asking: WorkerAsks[];
           known: Known[];
-          awaits: Awaited[];
         };
       }
     | { type: "changed"; value: Change[] }
@@ -366,7 +359,6 @@ export type News = { bot: string } &
     // The user wants to see what it is, from outside the window.
     | { type: "setup" }
     | { type: "known"; value: Known[] }
-    | { type: "awaits"; value: Awaited[] }
   );
 
 export type Begin = {
