@@ -305,37 +305,75 @@ private func showsTheCaretAsTallAsText(_ hako: Hako) async throws {
     let end = try await caretHeight(hako)
     try await Keyboard.press(.left, .maskCommand)
     let start = try await caretHeight(hako)
+    for _ in 1...3 { _ = try await caretHeight(hako) }
     try check(
         end == first && start == first,
         "the caret is \(first) high in the first line, and \(start) to \(end) in a folded one")
     try await empty(hako)
 }
 
-/// How high what blinks in the box is, in pixels: the same twice in a row, as the first can
-/// have what was typed in it.
+/// How high what blinks in the box is, in pixels. It fades in and out, and at the start of a
+/// line it is over a part of the first letter, so two pictures can miss a part of it. What
+/// counts is how far each pixel goes in a whole blink, from the highest one that changes to
+/// the lowest: the same in two blinks, as the first can have what was typed in it.
 private func caretHeight(_ hako: Hako) async throws -> Int {
     let box = try BotsWindow.boxFrame(in: hako)
-    var one = try Picture.screen()
-    let columns = Int(box.minX * one.scale)..<Int(box.maxX * one.scale)
-    let rows = Int(box.minY * one.scale)..<Int(box.maxY * one.scale)
+    var blink: [Picture] = []
     var height = 0
-    try await wait(for: "the caret blinks", in: hako, every: .milliseconds(170)) {
-        let other = try Picture.screen()
-        let changed = columns.map { x in
-            rows.filter { y in
-                guard let (a, _, _) = one.color(x: x, y: y),
-                    let (b, _, _) = other.color(x: x, y: y)
-                else { return false }
-                return abs(a - b) > 0.3
-            }.count
-        }
-        let now = changed.max() ?? 0
-        guard now > 0 else { return false }
-        defer { (one, height) = (other, now) }
-        return now == height
+    try await wait(
+        for: "the caret blinks", in: hako, every: .milliseconds(170), seen: "it is \(height) high"
+    ) {
+        blink.append(try Picture.screen())
+        // They take longer than a blink, which is about a second.
+        guard blink.count == 8 else { return false }
+        defer { blink = [] }
+        let now = heightOfChange(in: box, of: blink)
+        probe(box, blink, now)
+        defer { height = now }
+        return now > 0 && now == height
     }
     say("the caret is \(height) high")
     return height
+}
+
+private func probe(_ box: CGRect, _ blink: [Picture], _ now: Int) {
+    let scale = blink[0].scale
+    let rows = Int(box.minY * scale)..<Int(box.maxY * scale)
+    let columns = Int(box.minX * scale)..<Int(box.maxX * scale)
+    func red(_ p: Picture, _ x: Int, _ y: Int) -> Int {
+        Int(((p.color(x: x, y: y)?.red ?? 0) * 255).rounded())
+    }
+    let old = (1..<blink.count).map { at in
+        columns.map { x in
+            rows.filter { abs(red(blink[at - 1], x, $0) - red(blink[at], x, $0)) > 76 }.count
+        }.max()!
+    }
+    say("PROBE new \(now) old \(old) box \(box)")
+    let at = columns.max { a, b in
+        func sum(_ x: Int) -> Int {
+            rows.map { y in abs(red(blink[0], x, y) - red(blink[4], x, y)) }.reduce(0, +)
+        }
+        return sum(a) < sum(b)
+    }!
+    for y in rows {
+        let row = (max(at - 1, 0)...at + 1).map { x in blink.map { red($0, x, y) } }
+        if row.contains(where: { $0.max()! - $0.min()! > 20 }) { say("PROBE \(at) \(y) \(row)") }
+    }
+}
+
+/// How many pixels it is from the highest to the lowest one that changes, in the column where
+/// that is most.
+private func heightOfChange(in box: CGRect, of pictures: [Picture]) -> Int {
+    let scale = pictures[0].scale
+    let rows = Int(box.minY * scale)..<Int(box.maxY * scale)
+    let heights = (Int(box.minX * scale)..<Int(box.maxX * scale)).map { x in
+        let changed = rows.filter { y in
+            let reds = pictures.compactMap { $0.color(x: x, y: y)?.red }
+            return (reds.max() ?? 0) - (reds.min() ?? 0) > 0.3
+        }
+        return changed.isEmpty ? 0 : changed.last! - changed.first! + 1
+    }
+    return heights.max() ?? 0
 }
 
 func empty(_ hako: Hako) async throws {
