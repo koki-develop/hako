@@ -61,18 +61,11 @@ reset
 git update-index --chmod=-x .github/scripts/sign.sh
 [[ "$(fingerprint)" != "$base" ]] || fail "with sign.sh not executable, the app counts as the same"
 
-# Everything _app.yml uses has to count, or the app would change unseen. A file
-# is used when one that is used names it, other than in a comment or, in
-# app-fingerprint.sh, to leave it out.
+# Everything _app.yml uses has to count, or the app would change unseen.
+# shellcheck source=.github/scripts/used-files.sh
+source "$scripts/used-files.sh"
 used=(.github/workflows/_app.yml)
-for ((i = 0; i < ${#used[@]}; i++)); do
-  text="$(sed '/^ *#/d; /:(exclude/d' "${used[i]}")"
-  while IFS= read -r file; do
-    name="${file##*/}"
-    if [[ "$name" == action.yml ]]; then name="${file%/action.yml}"; fi
-    if [[ " ${used[*]} " != *" $file "* && "$text" == *"$name"* ]]; then used+=("$file"); fi
-  done < <(git ls-files -- '.github/*.sh' '.github/*.yml')
-done
+while IFS= read -r file; do used+=("$file"); done < <(used_files .github/workflows/_app.yml)
 [[ " ${used[*]} " == *" .github/scripts/sign.sh "* && " ${used[*]} " == *" .github/actions/setup/action.yml "* ]] ||
   fail "_app.yml is not seen to use sign.sh and setup, but only ${used[*]}"
 for file in "${used[@]}"; do expect other "$file"; done
