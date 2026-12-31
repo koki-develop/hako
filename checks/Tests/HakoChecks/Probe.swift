@@ -87,8 +87,13 @@ extension Checks {
 
         /// Copies of an app that is slow itself, in each way an app can make them: what is
         /// there meanwhile, and what Hako does with it.
-        @Test(arguments: ["item", "steps", "declare", "string"], ["-", "background"])
-        func slow(_ way: String, _ policy: String) async throws {
+        @Test(arguments: [
+            "steps 1", "steps 2", "steps 3", "steps 4", "steps 5", "steps 6", "steps 7", "steps 8",
+            "item 1", "item 2",
+        ])
+        func slow(_ round: String) async throws {
+            let way = String(round.split(separator: " ")[0])
+            let policy = "background"
             let tool = try copyingTool()
             try await withHistory { hako in
                 hako.expectedErrors = ["][ERROR]["]
@@ -116,6 +121,12 @@ extension Checks {
                 for line in seen.split(separator: "\n") { say("PROBE   \(line)") }
                 let lines = (try Record.text() ?? "").split(separator: "\n")
                 for line in lines where line.contains("did not") { say("PROBE   \(line)") }
+                let late = seen.split(separator: "\n").filter { $0.hasPrefix("late ") }
+                for line in late {
+                    let count = line.split(separator: " ")[1]
+                    let kept = lines.last { $0.contains("copy \(count)") } ?? "nothing"
+                    say("PROBE   \(line) -> \(kept)")
+                }
             }
         }
 
@@ -317,7 +328,11 @@ private let toolSource = #"""
             guard !states.isEmpty else { return }
             paths[states.map { $0.0 }.joined(separator: " > "), default: 0] += 1
             for (state, next) in zip(states, states.dropFirst()) {
-                longest[state.0] = max(longest[state.0] ?? 0, next.1.timeIntervalSince(state.1))
+                let lasted = next.1.timeIntervalSince(state.1)
+                longest[state.0] = max(longest[state.0] ?? 0, lasted)
+                if state.0.contains("rtf"), !state.0.contains("utf8"), lasted > 0.1 {
+                    print("late \(count) \(Int(lasted * 1000)) ms")
+                }
             }
             states = []
         }

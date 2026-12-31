@@ -5,7 +5,8 @@
 //! asks waits until it is made, on whichever thread, and nothing but the end of
 //! the process stops the wait: an app that hangs would take Hako with it for
 //! minutes. macOS also says that something is copied before it is there, so
-//! what was copied is read once it stays the same for a moment.
+//! what was copied is read once it stays the same for a moment, and what Hako does
+//! not keep is looked at again for a while.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
@@ -30,6 +31,11 @@ const LIMIT: Duration = Duration::from_secs(5);
 
 /// What was copied is all there once it has been the same for this long.
 const SETTLED: Duration = Duration::from_millis(100);
+
+/// How long what was copied is looked at again when it is nothing Hako keeps. An
+/// app can put its forms there one by one, and on a busy Mac the text came 263 ms
+/// after its style.
+const LATE: Duration = Duration::from_secs(1);
 
 /// How often a form that is listed is asked for before it is given up. Some
 /// apps say that they have one, and have it a moment later.
@@ -180,16 +186,14 @@ impl<B: Board, I: Images, D: Disk, P: Fn(Duration)> Reader<'_, B, I, D, P> {
     fn read(&self, sender: &mut Sender<impl Write>) -> Result<(), Stop> {
         let mut began = false;
         let mut text = Text::default();
+        let mut waited = Duration::ZERO;
         loop {
             let items = self.settled()?;
             if is_for_a_moment(&items) {
                 return Err(End::ForAMoment.into());
             }
             let looks_like = kind::of(&items, &self.board.all_forms());
-            if looks_like == LooksLike::Other {
-                return Err(End::NotKept.into());
-            }
-            if !began {
+            if !began && looks_like != LooksLike::Other {
                 sender.began(has(&items, FROM_ANOTHER_DEVICE))?;
                 began = true;
             }
@@ -214,8 +218,13 @@ impl<B: Board, I: Images, D: Disk, P: Fn(Duration)> Reader<'_, B, I, D, P> {
                     }
                     continue;
                 }
+                // The count says nothing when the rest comes, so this looks again.
                 LooksLike::Other | LooksLike::TextUnlessBlank(_) => {
-                    return Err(End::NotKept.into());
+                    if waited >= LATE {
+                        return Err(End::NotKept.into());
+                    }
+                    waited += SETTLED;
+                    continue;
                 }
             };
             // Something can have come meanwhile that makes it another kind.
@@ -965,6 +974,66 @@ mod tests {
         }
         let mixed = [(0, Add(0, PNG, is("x"))), (0, Add(1, FILE, is("x")))];
         assert_eq!(images(mixed), Err(Some(End::NotKept)));
+    }
+
+    /// The longest time that was seen between the forms of one copy.
+    const SEEN: u64 = 263;
+
+    #[test]
+    fn reads_what_comes_after_a_form_hako_does_not_keep_alone() {
+        for late in [150, SEEN, 900] {
+            let acts = [
+                (0, Add(0, RTF, is("{\\rtf1 }"))),
+                (late, Add(0, TEXT, is("a"))),
+            ];
+            let both = vec![content(0, TEXT, "a"), content(0, RTF, "{\\rtf1 }")];
+            assert_eq!(got(acts), (both, Some(End::Whole)), "after {late} ms");
+        }
+
+        let cat = image(PNG, 3, 2, "a cat");
+        let acts = [
+            (0, Add(0, HTML, is("<img>"))),
+            (SEEN, Add(0, PNG, given(&cat))),
+        ];
+        assert_eq!(images(acts), Ok(vec![cat]));
+
+        let acts = [
+            (0, Add(0, "public.url", is("x"))),
+            (SEEN, Add(0, FILE, is(REPORT))),
+        ];
+        assert_eq!(got(acts), (remembered(&[REPORT]), Some(End::Whole)));
+    }
+
+    #[test]
+    fn stops_waiting_for_a_form_hako_keeps() {
+        let (received, time) = reading([
+            (0, Add(0, HTML, is("x"))),
+            (2000, Add(0, TEXT, is("too late"))),
+        ]);
+        assert_eq!(
+            (received.contents, received.end),
+            (vec![], Some(End::NotKept))
+        );
+        assert_eq!(time, SETTLED + LATE);
+    }
+
+    #[test]
+    fn leaves_the_next_copy_while_it_waits_for_a_form_hako_keeps() {
+        assert_eq!(
+            got([(0, Add(0, RTF, is("x"))), (SEEN, CopyAgain)]),
+            (vec![], Some(End::Replaced))
+        );
+    }
+
+    #[test]
+    fn leaves_what_is_marked_as_there_for_a_moment_only_later() {
+        let [transient, _] = FOR_A_MOMENT;
+        let acts = [
+            (0, Add(0, RTF, is("x"))),
+            (SEEN, Add(0, transient, is(""))),
+            (SEEN, Add(0, TEXT, is("a"))),
+        ];
+        assert_eq!(got(acts), (vec![], Some(End::ForAMoment)));
     }
 
     #[test]
