@@ -4,7 +4,7 @@
 # ARCHITECTURE.md, src/DESIGN.md and src/DESIGN-REASONS.md, the README.md of the root and the
 # template of pull requests. The web page in site/ counts as one of them, as no
 # part of the app is in it. It is sourced, not run: only-docs.sh and
-# app-fingerprint.sh go by it. A new kind of document goes in here only if
+# unused-on-macos.sh go by it. A new kind of document goes in here only if
 # nothing in the app or its checks reads it.
 
 # shellcheck disable=SC2034 # Used by those that source it.

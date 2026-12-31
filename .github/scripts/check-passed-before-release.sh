@@ -21,7 +21,7 @@ fail() {
 }
 
 mkdir "$workdir"/{scripts,repository}
-cp "$scripts"/{passed-before-release,documents}.sh "$workdir/scripts"
+cp "$scripts"/{passed-before-release,unused-on-macos,documents}.sh "$workdir/scripts"
 cat >"$workdir/scripts/passed-in-pull-request.sh" <<'PASSED'
 #!/usr/bin/env bash
 # passed has the subject of each commit whose pull request passed.
@@ -43,12 +43,12 @@ commit() {
 
 # Every case starts from code whose pull request passed.
 start() {
-  rm -rf .git ./* .release-please-manifest.json
+  rm -rf .git .github ./* .release-please-manifest.json
   git init --quiet
   git config user.name check
   git config user.email check@example.com
-  mkdir src
-  echo code >src/main.ts
+  mkdir -p src .github/scripts
+  echo code | tee src/main.ts .github/scripts/{compare-load,check-app}.sh >/dev/null
   echo '# Hako' | tee README.md AGENTS.md CHANGELOG.md >/dev/null
   echo '{"name": "hako", "version": "0.1.0", "scripts": {"dev": "vite"}}' >package.json
   echo '{".": "0.1.0"}' >.release-please-manifest.json
@@ -85,6 +85,16 @@ echo more >>AGENTS.md && commit "documents alone"
 echo more >>README.md && commit "more documents"
 bump && commit release
 passes "a release after documents alone"
+
+start
+echo more >>.github/scripts/compare-load.sh && commit "a script that no job on macOS uses"
+bump && commit release
+passes "a release after a script that no job on macOS uses"
+
+start
+echo more >>.github/scripts/check-app.sh && commit "a script of the checks"
+bump && commit release
+runs "a release after a script of the checks that did not pass" "the pull request of \"a script of the checks\" did not pass"
 
 start
 bump && echo more >>src/main.ts && commit release

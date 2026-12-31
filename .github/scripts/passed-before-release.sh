@@ -7,8 +7,8 @@
 # - The release changes the version and the changelog alone, as release-please
 #   does. Someone can have added a commit to its pull request.
 # - The commit before the release passed in its pull request
-#   (passed-in-pull-request.sh). When it changes only documents that no job on
-#   macOS reads (documents.sh), it is the last one before it that changes more.
+#   (passed-in-pull-request.sh). When it changes only what no job on macOS uses
+#   (unused-on-macos.sh), it is the last one before it that changes more.
 #
 # A failed run of daily.yml does not hold up a release: what it finds shows only
 # now and then, and running everything once more is no answer to it.
@@ -23,8 +23,8 @@ set -Eeuo pipefail
 
 commit="$1"
 scripts="$(dirname "$0")"
-# shellcheck source=.github/scripts/documents.sh
-source "$scripts/documents.sh"
+# shellcheck source=.github/scripts/unused-on-macos.sh
+source "$scripts/unused-on-macos.sh"
 
 run_everything() {
   echo "Everything runs: $1."
@@ -50,5 +50,5 @@ same_but .version package.json
 same_but '.["."]' .release-please-manifest.json
 
 code="$before"
-while git diff --quiet "$code^" "$code" -- . "${without_documents[@]}"; do code="$(git rev-parse "$code^")"; done
+while git diff --quiet "$code^" "$code" -- . "${used_on_macos[@]}"; do code="$(git rev-parse "$code^")"; done
 exec "$scripts/passed-in-pull-request.sh" "$code"

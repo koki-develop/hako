@@ -5,7 +5,8 @@
 #
 # CI checks a pull request on a commit that merges it into main as main is then.
 # If main has moved on since, what is merged is something CI never saw, so the
-# files of the two commits are compared, as git does, by their tree.
+# files of the two commits are compared, but for those that no job on macOS uses
+# (unused-on-macos.sh). The jobs on Linux run in any case.
 #
 # One run of the pull request on the same files that passed is enough, also when
 # another failed or when its failed jobs were run again: what fails only now and
@@ -15,11 +16,14 @@
 # Anything else, such as GitHub giving no answer, makes it fail, and everything
 # runs.
 #
-# usage: passed-in-pull-request.sh <commit>
+# usage, at the root of the repository with <commit> checked out:
+#   passed-in-pull-request.sh <commit>
 set -euo pipefail
 
 commit="$1"
 repo="repos/$GITHUB_REPOSITORY"
+# shellcheck source=.github/scripts/unused-on-macos.sh
+source "$(dirname "$0")/unused-on-macos.sh"
 
 run_everything() {
   echo "Everything runs: $1."
@@ -31,7 +35,6 @@ pull="$(gh api "$repo/commits/$commit/pulls" --jq "[.[] | select(.merge_commit_s
 [[ -n "$pull" ]] || run_everything "no pull request was merged as $commit"
 IFS=$'\t' read -r number branch <<<"$pull"
 
-tree="$(gh api "$repo/git/commits/$commit" --jq .tree.sha)"
 # A branch can have been used for more than one pull request. The run says which
 # commit it took the workflow it calls from, which is the one it checked. Its
 # conclusion is that of its last attempt.
@@ -40,15 +43,22 @@ runs="$(gh api --paginate -X GET "$repo/actions/workflows/ci.yml/runs" -f event=
 
 while IFS=$'\t' read -r checked run url; do
   if [[ -z "$run" ]]; then continue; fi
-  # Apart from the test below, which would take an error for other files.
-  checked_tree="$(gh api "$repo/git/commits/$checked" --jq .tree.sha)"
-  if [[ "$checked_tree" != "$tree" ]]; then continue; fi
+  # It is on no branch, but GitHub gives it by its SHA. The API would compare the
+  # two from where they part, which also has all that the pull request changes.
+  git fetch --quiet --no-tags origin "$checked"
+  differ="$(git diff --name-only --no-renames "$checked" "$commit" -- . "${used_on_macos[@]}")"
+  if [[ -n "$differ" ]]; then continue; fi
   # Those of its last attempt, which has the ones that were not run again too.
   jobs="$(gh api --paginate "$repo/actions/runs/$run/jobs?per_page=100" --jq '.jobs[].conclusion')"
   if [[ -n "$jobs" ]] && ! grep -qvx success <<<"$jobs"; then
-    echo "The app is not checked again: #$number passed on the same files, in $url."
+    differ="$(git diff --name-only --no-renames "$checked" "$commit")"
+    if [[ -z "$differ" ]]; then
+      echo "The app is not checked again: #$number passed on the same files, in $url."
+    else
+      echo "The app is not checked again: #$number passed, in $url. Only files that no job on macOS uses differ: ${differ//$'\n'/, }."
+    fi
     exit 0
   fi
 done <<<"$runs"
 
-run_everything "no run of #$number passed on the same files without skipping a job"
+run_everything "no run of #$number passed on the same files that macOS uses without skipping a job"
