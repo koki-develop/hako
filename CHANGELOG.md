@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/koki-develop/hako/compare/v0.36.0...v0.37.0) (2026-12-31)
+
+
+### 新機能
+
+* メニューや行の開閉に短い動きを付け、何がどこから出たか分かるようにする ([#403](https://github.com/koki-develop/hako/issues/403)) ([e391441](https://github.com/koki-develop/hako/commit/e3914418c5ae00dd1011f8a005c6d1c066341dc3))
+
 ## [0.36.0](https://github.com/koki-develop/hako/compare/v0.35.0...v0.36.0) (2026-12-30)
 
 
