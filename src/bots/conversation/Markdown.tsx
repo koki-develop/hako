@@ -53,7 +53,7 @@ const Block = memo(function Block({ text, lines, runs }: BlockProps) {
 type MarkdownProps = {
   text: string;
   unfinished?: boolean;
-  // Whether each line in it is on a line of its own, as it is in the file.
+  // Whether each line in it is on a line of its own.
   lines?: boolean;
   // Whether each run of text is to be an element of its own, for `Ink`.
   runs?: boolean;

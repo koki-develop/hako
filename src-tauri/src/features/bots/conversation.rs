@@ -1062,7 +1062,10 @@ impl Conversation {
                 // What a skill with an agent of its own says is nowhere else.
                 if line.local_command.as_deref() == Some("custom") {
                     let text = line.result.take().unwrap_or_default().0;
-                    self.printed(&line, &text, changes);
+                    if !text.trim().is_empty() {
+                        let what = What::Answer { text, cut: false };
+                        self.add(line.uuid, line.timestamp, what, changes);
+                    }
                 }
             }
             ("attachment", _) => {
@@ -3007,7 +3010,7 @@ mod tests {
             format!(r#"{{"type":"result","uuid":"2","local_command":"{command}","result":"b"}}"#)
         };
         let (_, page) = followed([failed, &result("context"), &result("custom")]);
-        assert_eq!(words(&page), ["printed a", "printed b"]);
+        assert_eq!(words(&page), ["printed a", "b"]);
     }
 
     #[test]

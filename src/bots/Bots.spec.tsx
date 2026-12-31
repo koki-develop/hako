@@ -268,6 +268,16 @@ function stands(): boolean {
   return document.querySelector<HTMLElement>(".composer .perched")?.dataset.up === "true";
 }
 
+test("shows each line that a command printed on its own, and an answer as Markdown has it", async () => {
+  const text = "Usage: a\n  b=1\n  c=2";
+  kept.a = [{ id: "0", at: null, what: { type: "printed", text } }, answer("1", text)];
+  await start();
+  const breaks = [...document.querySelectorAll(".answer")].map(
+    (shown) => shown.querySelectorAll("br").length,
+  );
+  expect(breaks).toEqual([2, 0]);
+});
+
 test("has the Bot stand on the box until something is said", async () => {
   await start();
   expect(stands()).toBe(true);
