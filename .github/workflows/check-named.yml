@@ -79,7 +79,7 @@ jobs:
     # The Mac with macOS 27 has no Xcode 26, so the checks are built there with
     # the Xcode it comes with. The app is the same one, built on macOS 26.
     runs-on: ${{ inputs.macos == '27' && 'xcode-27' || 'macos-latest' }}
-    timeout-minutes: 100
+    timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/${{ inputs.macos == '27' && 'Xcode' || 'Xcode_26.6' }}.app/Contents/Developer
       # The commit the app says it was built from, which the checks expect in
@@ -96,7 +96,7 @@ jobs:
           run-id: ${{ needs.find.outputs.run || github.run_id }}
           github-token: ${{ github.token }}
       - run: .github/scripts/check-named.sh dmg/*.dmg "$CHECKS" "$TIMES"
-        timeout-minutes: 90
+        timeout-minutes: 20
         env:
           CHECKS: ${{ inputs.checks }}
           TIMES: ${{ inputs.times }}
