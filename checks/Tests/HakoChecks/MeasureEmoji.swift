@@ -7,6 +7,40 @@ extension Checks {
     /// Thrown away: how long the emoji take to show beside the history, what they take of the
     /// memory, and how they look.
     @Suite struct MeasureEmoji {
+        /// What macOS does with the keys of the emoji while nobody has them.
+        @Test func withoutHako() async throws {
+            try await TextEdit.typeInEmptyDocument("1")
+            for round in 1...3 {
+                let before = Set(ScreenWindow.onScreen().map(\.id))
+                try await pressEmoji()
+                try await pause(.seconds(3))
+                let new = ScreenWindow.onScreen().filter { !before.contains($0.id) }
+                print(
+                    "MEASURED alone \(round) viewer=\(Emoji.viewerShows()) new=\(new.map(\.owner))")
+                try await pressEmoji()
+                try await Keyboard.press(.escape)
+                try await pause(.seconds(2))
+            }
+        }
+
+        @Test func withHako() async throws {
+            try await withHistory { hako in
+                try await TextEdit.typeInEmptyDocument("1")
+                for round in 1...5 {
+                    let before = Set(ScreenWindow.onScreen().map(\.id))
+                    try await pressEmoji()
+                    try await Emoji.wait(hako, "Hako has the keys")
+                    try await pause(.seconds(3))
+                    let new = ScreenWindow.onScreen().filter { !before.contains($0.id) }
+                    print(
+                        "MEASURED hako \(round) viewer=\(Emoji.viewerShows()) new=\(new.map(\.owner))"
+                    )
+                    try await pressEmoji()
+                    try await Launcher.waitHidden(hako, "hidden")
+                }
+            }
+        }
+
         @Test func memory() async throws {
             try await withHistory { hako in
                 for at in 1...20 { try await copy("text \(at) -copied") }
