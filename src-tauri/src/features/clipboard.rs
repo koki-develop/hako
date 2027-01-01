@@ -24,7 +24,6 @@ pub mod screen;
 mod search;
 mod shown;
 pub mod take;
-mod taking;
 mod tidying;
 mod view;
 mod watch;

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use tauri::webview::{PageLoadEvent, PageLoadPayload};
 use tauri::{AppHandle, Emitter, Manager, Theme, Webview, WebviewWindow, Window, WindowEvent};
 
-use crate::base::{hotkey, items, toast, windows};
+use crate::base::{hotkey, items, taking, toast, windows};
 use crate::support::panel::{Left, Panel};
 use crate::support::placement::{self, Frame, Point};
 use crate::support::{displays, system};
@@ -784,6 +784,7 @@ impl Steps for AppHandle {
     }
 
     fn leave_the_screen(&self) {
+        taking::stop(self);
         for part in &self.state::<State>().parts {
             part.left(self);
         }

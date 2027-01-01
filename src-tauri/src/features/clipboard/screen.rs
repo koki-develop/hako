@@ -20,7 +20,6 @@ use super::pictures::{Asked, asked_at};
 use super::platform;
 use super::put::bookmarks_of;
 use super::shown::{Answer, WholeOf};
-use super::take;
 use super::tidying::{Tidying, Use};
 use super::view::View;
 use super::{Clipboard, NEEDED};
@@ -90,16 +89,17 @@ impl copying::Follower for Follower {
             clipboard.keep(text, &app.config().identifier);
         }
     }
+
+    fn look(&self, app: &AppHandle) -> Option<copying::Wait> {
+        let unread = app.state::<State>().clipboard.get()?.look();
+        Some(Box::new(move |limit| unread.wait(limit)))
+    }
 }
 
 /// The screen of the launcher that shows the history.
 pub struct InTheLauncher;
 
 impl launcher::Part for InTheLauncher {
-    fn left(&self, app: &AppHandle) {
-        take::stop(app);
-    }
-
     /// The history is read for as long as the page is to show it, and no longer.
     fn turns(&self, app: &AppHandle, to: launcher::Screen, round: u64) {
         if to == launcher::Screen::Clipboard {
