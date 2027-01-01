@@ -405,7 +405,9 @@ pub fn end(app: &AppHandle) {
 /// Hako started. The conversations are to last while it does so once a year, and what broke
 /// off when it ended is to be known.
 pub fn start(app: &AppHandle) {
-    let took_over = lock(&app.state::<State>().taken).is_some();
+    // Without Hako Bots, nobody waits for an answer.
+    let took_over =
+        (lock(&app.state::<State>().taken).as_ref()).is_some_and(|taken| taken.pipes.is_some());
     if has_notices() {
         let _ = app.state::<State>().notices.set(Notices::start(took_over));
     }

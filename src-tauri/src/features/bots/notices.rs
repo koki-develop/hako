@@ -94,7 +94,7 @@ struct New {
 pub struct Notices {
     tasks: Sender<Task>,
     new: Arc<Mutex<New>>,
-    /// Whether there can be one of a question that this Hako could be asked.
+    /// Whether one of a question can be there that this Hako was to have the answer to.
     may_ask: AtomicBool,
 }
 
@@ -166,15 +166,12 @@ impl Notices {
 
     /// Hako quits, and nobody can answer a question any more. What was said stays.
     ///
-    /// macOS is asked only when there can be one, as a busy Mac takes long to answer. Those of
-    /// the Hako before are gone by now, or for the next one to remove.
+    /// It waits for macOS only when one of a question can be there, as a busy Mac takes long
+    /// to answer.
     pub fn end(&self) {
-        if !self.may_ask.load(Ordering::Relaxed) {
-            return;
-        }
         let (tell, told) = mpsc::channel();
         self.have_done(Task::End(tell));
-        if told.recv_timeout(END).is_err() {
+        if self.may_ask.load(Ordering::Relaxed) && told.recv_timeout(END).is_err() {
             log::error!("the notices of the questions were not gone in time");
         }
     }
@@ -227,6 +224,7 @@ fn work(center: &impl Center, tasks: impl IntoIterator<Item = Task>, new: &Mutex
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use std::time::Instant;
 
     /// A macOS where something can come `meanwhile`, as it is asked whether Hako may.
     struct Fake<'a> {
@@ -364,39 +362,25 @@ mod tests {
         assert_eq!(mac.there(), ["4"]);
     }
 
-    /// What is there of a question and of words once a Hako quit that was told of `told`.
-    fn left_by_one_that_quits(took_over: bool, told: Option<Told>) -> Vec<String> {
-        let (notices, tasks) = Notices::new(took_over);
-        let new = Arc::clone(&notices.new);
-        if let Some(told) = told {
-            notices.tell(told);
+    #[test]
+    fn quitting_waits_only_where_a_question_can_be_there() {
+        let words = || new(of_words("a"), "1");
+        let question = || new(of_question("a", "q"), "2");
+        for (may_ask, told, waits) in [
+            (false, vec![], false),
+            (false, vec![words()], false),
+            (false, vec![words(), question()], true),
+            (true, vec![], true),
+        ] {
+            // Nobody does any of it, as on a Mac that takes too long.
+            let (notices, _tasks) = Notices::new(may_ask);
+            for told in told {
+                notices.tell(told);
+            }
+            let began = Instant::now();
+            notices.end();
+            assert_eq!(began.elapsed() >= END, waits);
         }
-        let mac = thread::spawn(move || {
-            let mac = Fake::new(true);
-            let there = [(of_question("b", "q"), "1"), (of_words("b"), "2")];
-            mac.there
-                .replace(there.map(|(id, body)| notice(id, body)).into());
-            work(&mac, tasks, &new);
-            mac.there()
-        });
-        notices.end();
-        drop(notices);
-        mac.join().unwrap()
-    }
-
-    #[test]
-    fn quitting_leaves_no_question_that_could_be_asked() {
-        let question = || Some(new(of_question("a", "q"), "3"));
-        assert_eq!(left_by_one_that_quits(false, question()), ["2"]);
-        assert_eq!(left_by_one_that_quits(true, None), ["2"]);
-    }
-
-    /// The one of a question is there to see that nobody asked macOS.
-    #[test]
-    fn quitting_asks_macos_nothing_when_no_question_was_asked() {
-        let words = Some(new(of_words("a"), "3"));
-        assert_eq!(left_by_one_that_quits(false, words), ["1", "2", "3"]);
-        assert_eq!(left_by_one_that_quits(false, None), ["1", "2"]);
     }
 
     #[test]
