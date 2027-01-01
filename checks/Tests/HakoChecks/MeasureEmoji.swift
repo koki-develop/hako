@@ -62,6 +62,30 @@ extension Checks {
             }
         }
 
+        @Test func ways() async throws {
+            for round in 1...4 {
+                for way in ["none", "read", "all"] {
+                    try way.write(toFile: "/tmp/hako-preload", atomically: true, encoding: .utf8)
+                    try await withHistory { hako in
+                        for at in 1...5 { try await copy("text \(at) -copied") }
+                        try await TextEdit.typeInEmptyDocument("1")
+                        try await pause(.seconds(6))
+                        try await HakoDriver.Load.measure("\(way)", hako, for: .seconds(3))
+                        let history = try await open(9, [.maskShift, .maskCommand], hako)
+                        let first = try await open(49, [.maskControl, .maskCommand], hako)
+                        let second = try await open(49, [.maskControl, .maskCommand], hako)
+                        print(
+                            "MEASURED \(round) \(way) history=\(history) first=\(first) second=\(second)"
+                        )
+                        for line in try (Record.text() ?? "").split(separator: "\n")
+                        where line.contains("STEP") || line.contains(" emoji in ") {
+                            print("MEASURED \(line.split(separator: "]").last ?? "")")
+                        }
+                    }
+                }
+            }
+        }
+
         @Test func opening() async throws {
             try await withHistory { hako in
                 for at in 1...20 { try await copy("text \(at) -copied") }

@@ -280,7 +280,9 @@ pub fn launcher_turned(app: AppHandle, round: u64, height: f64, below: f64) {
     if !turns(&app).is_turning(round) {
         return;
     }
+    log::info!("STEP page turned {:?}", std::time::SystemTime::now());
     resize(&app, height, below);
+    log::info!("STEP resized {:?}", std::time::SystemTime::now());
     let handle = app.clone();
     let asked = windows::once_drawn(&window(&app), move || turned(&handle, round));
     if let Err(error) = asked {

@@ -418,6 +418,7 @@ pub fn run() {
             features::bots::screen::start(app);
             base::items::refresh(app);
             base::launcher::finish(app);
+            features::emoji::screen::start(app);
             features::switcher::start(app);
             // The welcome has the hotkeys listened for once it asks for one.
             let welcomed = shown == Shown::Welcome && app::welcome::open(app);
