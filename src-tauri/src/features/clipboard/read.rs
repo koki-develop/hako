@@ -29,12 +29,13 @@ pub const ARGUMENT: &str = "--read-clipboard";
 /// The process ends by itself this long after it started, done or not.
 const LIMIT: Duration = Duration::from_secs(5);
 
-/// What was copied is all there once it has been the same for this long.
+/// What was copied is taken to be all there once it has been the same for this long.
 const SETTLED: Duration = Duration::from_millis(100);
 
 /// How long what was copied is looked at again when it is nothing Hako keeps. An
 /// app can put its forms there one by one, and on a busy Mac the text came 263 ms
-/// after its style.
+/// after its style. A paste from the history waits no longer than this for a copy
+/// (`COPY_WAIT` in `take.rs`).
 const LATE: Duration = Duration::from_secs(1);
 
 /// How often a form that is listed is asked for before it is given up. Some
@@ -349,13 +350,8 @@ impl<B: Board, I: Images, D: Disk, P: Fn(Duration)> Reader<'_, B, I, D, P> {
 
     /// Where the file of each item is. What is in it is not looked at.
     fn read_files(&self, items: &[Vec<String>]) -> Result<Vec<File>, End> {
-        let urls = items
-            .iter()
-            .enumerate()
-            .map(|(item, forms)| {
-                if !forms.iter().any(|form| form == FILE) {
-                    return Err(End::NotKept);
-                }
+        let urls = (0..items.len())
+            .map(|item| {
                 let url = self.data(item, FILE)?.ok_or(End::Partial)?;
                 String::from_utf8(url).map_err(|_| End::NoFile)
             })
@@ -1002,6 +998,14 @@ mod tests {
             (SEEN, Add(0, FILE, is(REPORT))),
         ];
         assert_eq!(got(acts), (remembered(&[REPORT]), Some(End::Whole)));
+
+        // The place of the second file.
+        let acts = [
+            (0, Add(0, FILE, is(REPORT))),
+            (0, Add(1, HTML, is("x"))),
+            (SEEN, Add(1, FILE, is(PHOTO))),
+        ];
+        assert_eq!(got(acts), (remembered(&[REPORT, PHOTO]), Some(End::Whole)));
     }
 
     #[test]
