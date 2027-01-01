@@ -97,7 +97,7 @@ list_app_tests() {
 # a newer one while the tests run.
 #
 # The disk image stays mounted: ejecting it takes 10 seconds, and the Mac is thrown
-# away after the job.
+# away after the job. Only measure-load.sh, which nobody waits for, ejects its own.
 use_app() {
   local folder
   mountpoint="$workdir/mount"
