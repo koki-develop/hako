@@ -97,6 +97,10 @@ public enum Desktop {
                 delay 0.1
               end repeat
               set found to name of menu items of menu 1 of icon
+              if found does not contain "Quit" then
+                set AppleScript's text item delimiters to ", "
+                error "the menu had no Quit, only " & (found as text)
+              end if
               click menu item "Quit" of menu 1 of icon
               return found
             end tell
