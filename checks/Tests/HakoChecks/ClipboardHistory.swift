@@ -23,7 +23,7 @@ extension Checks {
                     && view.names[2] == "text-copied"
             }
             try await withHistory { hako in
-                try await copy("text-copied")
+                try await copySlowly("text-copied", to: hako)
                 try await copy { [NSPasteboardItem.of(.png, try png())] }
                 let file = try folder().appending(path: "one.txt")
                 try Data("a".utf8).write(to: file)
@@ -673,6 +673,21 @@ private func copy(styled text: String, rtf: String) async throws {
         item.setString(text, forType: .string)
         return [item]
     }
+}
+
+/// As on a busy Mac, where the forms of a copy come one by one: the text comes once Hako
+/// has seen one it does not keep. That is not a style, which macOS makes text from.
+private func copySlowly(_ text: String, to hako: Hako) async throws {
+    let clipboard = NSPasteboard.general
+    let count = clipboard.clearContents()
+    let ofItsOwn = NSPasteboard.PasteboardType("me.koki.hako.checks")
+    try check(clipboard.setString("its own", forType: ofItsOwn), "nothing was copied")
+    try await Record.wait(for: "Hako finds the copy", in: hako, lines: "found copy \(count)$")
+    try await pause(.milliseconds(300), while: "Hako reads the form")
+    try check(
+        clipboard.changeCount == count && clipboard.setString(text, forType: .string),
+        "the text was not added")
+    try await pause(.seconds(1.5), while: "Hako reads the text")
 }
 
 func onClipboard() -> String? {

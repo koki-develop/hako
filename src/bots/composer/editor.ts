@@ -11,6 +11,7 @@ import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 
 import { isComposing } from "../../shared/keys/keys";
 import type { Part } from "../backend";
+import { trimCaret } from "../caret";
 import { type Draft, isBlank, type Loading, named, withoutLoading } from "./parts";
 import { close, pick, shut, type Slash, slash } from "./slash";
 
@@ -111,6 +112,8 @@ export type Editor = {
   // Has only the name of an image that is gone.
   forget: (id: string) => void;
   focus: () => void;
+  // Has the caret fit again once what is attached was drawn, which moves the text after it.
+  fit: () => void;
   // Has this for its label.
   label: (label: string) => void;
   // Says this besides its label while it is empty.
@@ -285,7 +288,12 @@ export function edit(place: HTMLElement, props: EditorProps): Editor {
       if (transaction.docChanged) tellOfDraft();
       tellOfSelected();
       tellOfSlash();
+      caret.look();
     },
+  });
+  const caret = trimCaret(view.dom, () => {
+    const { focusNode, focusOffset, isCollapsed } = getSelection()!;
+    return isCollapsed && view.dom.contains(focusNode) ? [focusNode!, focusOffset] : null;
   });
   const tellOfDraft = () => {
     const places = view.dom.querySelectorAll<HTMLElement>("[data-place]");
@@ -364,6 +372,7 @@ export function edit(place: HTMLElement, props: EditorProps): Editor {
     tellOfDraft();
     tellOfSelected();
     tellOfSlash();
+    caret.look();
   };
   // Puts something else in the place of what is attached, where there is something else.
   const change = (other: (part: Part | Loading) => Draft | undefined) => {
@@ -414,6 +423,7 @@ export function edit(place: HTMLElement, props: EditorProps): Editor {
       view.focus();
       view.dispatch(view.state.tr.scrollIntoView());
     },
+    fit: caret.look,
     label(now) {
       label = now;
       view.setProps({ attributes: attributes() });
@@ -430,6 +440,7 @@ export function edit(place: HTMLElement, props: EditorProps): Editor {
     },
     destroy() {
       clearTimeout(ending);
+      caret.stop();
       place.removeEventListener("keydown", onKeyDown, true);
       place.removeEventListener("compositionstart", onStart);
       place.removeEventListener("compositionend", onEnd);

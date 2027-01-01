@@ -93,7 +93,8 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-          # All of main, as documents can come between the code and the release.
+          # All of main, as what no job on macOS uses can come between the code and
+          # the release.
           fetch-depth: 0
       - id: passed
         run: |

@@ -130,6 +130,17 @@ public enum SettingsWindow: OrdinaryWindow {
         try await click(Accessibility.frame(control))
     }
 
+    /// Presses it as assistive technology does, which works while another window is over it.
+    public static func pressCoveredAiFeatures(in hako: Hako) throws {
+        guard let control = aiSwitch(in: hako) else {
+            throw CheckFailure("the settings have no switch for the AI features")
+        }
+        let pressed = AXUIElementPerformAction(control, kAXPressAction as CFString)
+        try check(
+            pressed == .success,
+            "the switch for the AI features was not pressed: \(pressed.rawValue)")
+    }
+
     private static func aiSwitch(in hako: Hako) -> AXUIElement? {
         window(of: hako).flatMap { window in
             all("AXCheckBox", in: window).first { words(of: $0) == "AI 機能" }

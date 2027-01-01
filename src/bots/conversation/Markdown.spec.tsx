@@ -12,6 +12,24 @@ function html(text: string, unfinished = false): string {
   return innerHTML;
 }
 
+test("keeps the lines of the text apart only when it is to", () => {
+  // As `/config` and `/usage` print them.
+  const text = "Usage: a [b ...]\n  c=<value>\n  d=x|y[1m]|z_z\nCost:   $0";
+  const lines = (lines: boolean) => {
+    const { container, unmount } = render(<Markdown text={text} lines={lines} />);
+    const { innerHTML } = container.querySelector("p")!;
+    unmount();
+    return innerHTML;
+  };
+  expect(lines(true).split(/<br>\n?/)).toEqual([
+    "Usage: a [b ...]",
+    "c=&lt;value&gt;",
+    "d=x|y[1m]|z_z",
+    "Cost:   $0",
+  ]);
+  expect(lines(false)).not.toContain("<br>");
+});
+
 test("reads bold text that Japanese is right beside", () => {
   expect(html("これは**「重要」**です")).toBe("<p>これは<strong>「重要」</strong>です</p>");
 });

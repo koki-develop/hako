@@ -46,8 +46,47 @@ public enum NoticeCenter {
     /// Whether something there says the words.
     public static func says(_ words: String) -> Bool { !saying(words).isEmpty }
 
+    /// Presses the notice with the words once it is where it stays: it slides in. macOS shows
+    /// notices of its own too, such as one of what can run in the background, and each new one
+    /// pushes the others down. So the pointer goes there first, and what is under it by then
+    /// says whether to press or to go after the notice.
+    public static func press(_ words: String, in hako: Hako) async throws {
+        let clock = ContinuousClock()
+        let end = clock.now + patience
+        while true {
+            var last: CGRect?
+            try await wait(
+                for: "the notice is still", in: hako, timeout: end - clock.now,
+                every: .milliseconds(200), seen: "\(texts())"
+            ) {
+                let now = frame(saying: words)
+                defer { last = now }
+                return now != nil && now == last
+            }
+            guard let last else { continue }
+            let point = CGPoint(x: last.midX, y: last.midY)
+            try await Pointer.move(to: point)
+            if isAt(point, words) {
+                try await Pointer.hold(at: point) {}
+                return
+            }
+            say("the notice went elsewhere: \(texts())")
+        }
+    }
+
+    /// Whether a press at the point goes to the notice with the words. What is there is
+    /// asked last, as reading all the notices takes a while.
+    private static func isAt(_ point: CGPoint, _ words: String) -> Bool {
+        let notice = saying(words)
+        guard let app = app() else { return false }
+        var found: AXUIElement?
+        AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &found)
+        guard let found else { return false }
+        return notice.contains { CFEqual($0, found) }
+    }
+
     /// Where the text with the words is, in points from the top left of the screens.
-    public static func frame(saying words: String) -> CGRect? {
+    private static func frame(saying words: String) -> CGRect? {
         let texts = saying(words).filter {
             Accessibility.attribute($0, "AXRole") as? String == "AXStaticText"
         }

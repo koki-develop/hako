@@ -34,15 +34,24 @@ pub enum LooksLike {
 /// clipboard as a whole.
 pub fn of(items: &[Vec<String>], all: &[String]) -> LooksLike {
     let any = |form: &str| items.iter().flatten().any(|name| name == form);
+    let has_a_file = |forms: &Vec<String>| forms.iter().any(|name| name == FILE);
+    let all_are_files = items.iter().all(has_a_file);
+    let files = |files| {
+        if all_are_files {
+            files
+        } else {
+            LooksLike::Other
+        }
+    };
     let from_another_device = any(FROM_ANOTHER_DEVICE);
     if !from_another_device && all.iter().any(|name| name == OF_THE_FINDER) {
-        return LooksLike::Files;
+        return files(LooksLike::Files);
     }
     if any(FILE) {
         return if from_another_device {
-            LooksLike::FilesOfAnotherDevice
+            files(LooksLike::FilesOfAnotherDevice)
         } else {
-            images(items).unwrap_or(LooksLike::Files)
+            images(items).unwrap_or_else(|| files(LooksLike::Files))
         };
     }
     match (any(TEXT), images(items)) {
@@ -176,5 +185,11 @@ mod tests {
         assert_eq!(kind(&[&[PNG], &[HTML]]), LooksLike::Other);
         assert_eq!(kind(&[&[HTML]]), LooksLike::Other);
         assert_eq!(kind(&[&["public.url"]]), LooksLike::Other);
+        assert_eq!(kind(&[&[FILE], &[TEXT]]), LooksLike::Other);
+        let other_device: &[&str] = &[FILE, FROM_ANOTHER_DEVICE];
+        assert_eq!(kind(&[other_device, &[TEXT]]), LooksLike::Other);
+        // The Finder's mark without a file.
+        let all = owned(&[OF_THE_FINDER]);
+        assert_eq!(of(std::slice::from_ref(&all), &all), LooksLike::Other);
     }
 }

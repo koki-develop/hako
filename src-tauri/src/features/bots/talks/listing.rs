@@ -139,8 +139,6 @@ impl Talks {
         // As its conversation has it, so that the question is there wherever the list says so.
         listed.row.asks = matches!(now, State::Asks(_));
         listed.row.at_work = talk.is_at_work() && talk.asks.is_empty();
-        // One that cannot go on does not do so once the reply is there.
-        listed.row.awaits = !talk.awaits.is_empty() && talk.failure.is_none();
         listed.row.workers = workers::rows(&workers);
         let sees = |id: &str| view.in_front && view.shows(id);
         let asks = talk.asks.iter().map(|asks| (asks.id.clone(), sees(bot)));
@@ -272,7 +270,6 @@ pub(super) fn row(bot: &Bot) -> Row {
         asks: false,
         unread: bot.unread,
         at_work: false,
-        awaits: false,
         workers: workers::rows_before(&bot.id, &bot.workers),
         expanded: bot.expanded,
     }

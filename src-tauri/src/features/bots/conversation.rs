@@ -114,8 +114,6 @@ pub enum What {
         bot: String,
         name: String,
         did: Passed,
-        /// The ID of the request that it is, or that it is about.
-        request: String,
         /// Whether there is a text to it ([`Conversation::output`]).
         output: bool,
     },
@@ -253,7 +251,8 @@ pub enum Passed {
     Received,
     /// The other one replied.
     GotReply,
-    /// The other one will not.
+    /// The other one will not. The page does not say so, and counts from when it was how long
+    /// the Bot is at what it does about that.
     Ended,
 }
 
@@ -719,7 +718,7 @@ impl Conversation {
                         Passes::Ended => (Passed::Ended, String::new()),
                     };
                     let with = (of.bot, of.name);
-                    self.passed(with, did, of.request, text, id, at.clone(), changes);
+                    self.passed(with, did, text, id, at.clone(), changes);
                 }
                 Of::Schedule(of) => {
                     let output = (!report.text.trim().is_empty()).then_some(report.text);
@@ -735,12 +734,10 @@ impl Conversation {
     }
 
     /// Something went between the Bot and another one, by its ID and name.
-    #[expect(clippy::too_many_arguments, reason = "all of it is in the item")]
     fn passed(
         &mut self,
         (bot, name): (String, String),
         did: Passed,
-        request: String,
         text: String,
         id: String,
         at: Option<String>,
@@ -751,7 +748,6 @@ impl Conversation {
             bot,
             name,
             did,
-            request,
             output: output.is_some(),
         };
         self.did(id, at, what, output, changes);
@@ -1062,7 +1058,10 @@ impl Conversation {
                 // What a skill with an agent of its own says is nowhere else.
                 if line.local_command.as_deref() == Some("custom") {
                     let text = line.result.take().unwrap_or_default().0;
-                    self.printed(&line, &text, changes);
+                    if !text.trim().is_empty() {
+                        let what = What::Answer { text, cut: false };
+                        self.add(line.uuid, line.timestamp, what, changes);
+                    }
                 }
             }
             ("attachment", _) => {
@@ -1704,7 +1703,7 @@ impl Conversation {
         };
         let at = line.timestamp.clone();
         let with = (sent.bot, sent.name);
-        self.passed(with, did, sent.request, text, id.into(), at, changes);
+        self.passed(with, did, text, id.into(), at, changes);
     }
 
     fn add(
@@ -3007,7 +3006,7 @@ mod tests {
             format!(r#"{{"type":"result","uuid":"2","local_command":"{command}","result":"b"}}"#)
         };
         let (_, page) = followed([failed, &result("context"), &result("custom")]);
-        assert_eq!(words(&page), ["printed a", "printed b"]);
+        assert_eq!(words(&page), ["printed a", "b"]);
     }
 
     #[test]

@@ -376,7 +376,7 @@ impl Hako {
             Told::Queue(queue) => self.queue = queue,
             Told::Held(held) => self.held = held,
             Told::Runs(runs) => self.runs = runs,
-            Told::Answered | Told::Commands | Told::GoTo | Told::Task(_) | Told::Awaits(_) => {}
+            Told::Answered | Told::Commands | Told::GoTo | Told::Task(_) => {}
             Told::Schedules(_) | Told::Setup => {}
             Told::Returned(back) => self.returned.push(said::text(&back.parts)),
         }
@@ -1028,7 +1028,6 @@ fn asks_another_bot_and_is_told_what_it_replied_or_that_it_did_not() {
     let expected = ["Sent", "GotReply", "Sent", "Ended"];
     assert_eq!(shown, expected.map(|did| format!("レビュー {did}")));
     let rows = hako.talks.rows().unwrap();
-    assert!(rows.iter().all(|row| !row.awaits));
     assert!(rows.iter().any(|row| row.id == other && !row.unread));
 
     // The first times are Hako's own.

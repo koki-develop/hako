@@ -1009,7 +1009,6 @@ mod tests {
             asks: false,
             unread: false,
             at_work: false,
-            awaits: false,
             workers: Vec::new(),
             expanded: false,
         };

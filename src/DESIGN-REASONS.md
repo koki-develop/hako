@@ -95,9 +95,9 @@ Others go by the same: Raycast has the name of the main action white and the nex
 - It is a line that opens, as a step is. The user wants what comes of it, and seldom how the Bot put it. The answers can be read with it closed, as what the worker is for stands above the conversation, and a Bot tells the user what another one replied.
 - What comes unasked has more room above it than a step, 24px, as it starts something new. With less, it reads as part of the answer before it. What the Bot sends, and a reply it gets, goes on with what it is at, and has the room of a step.
 - The picture is that of the list, so that the Bot is known before its name is read. It is 20px, as the line is 23px high.
-- While a Bot waits for a reply, the line of what it sent says so, with a spinner and the time, and says that it was sent once that is over. The Bot can be done with its answer by then or go on with something else, so a line at the end, as while it works, would be wrong. Its row in the list has the spinner too: with no sign it looks as if it were done.
+- The line of what a Bot sent says that it was sent, and nothing shows that the Bot waits for a reply, in its row in the list neither. It had a spinner and the time there, and the user has no use for that: a message is often only to let the other one know, and what comes of it is said when it comes.
 - The Bot that was asked has a line for its reply as well. Without it, the short answer after that reads as if it were for the user.
-- That no reply comes is a line which does not open, as there is no message.
+- That no reply comes is told to the Bot alone. It was a line of its own, and looked as if something had gone wrong where no reply was to come. What the Bot does about it has the 24px above it, as with nothing in between it reads as part of the answer before it.
 
 ## What a Bot does at set times
 

@@ -81,6 +81,7 @@ jobs:
       - run: .github/scripts/check-shards.sh
       - run: .github/scripts/check-named-checks.sh
       - run: .github/scripts/check-find-app.sh
+      - run: .github/scripts/check-unused-on-macos.sh
       - run: .github/scripts/check-update-settings.sh
       - run: .github/scripts/check-update-names.sh
       - run: .github/scripts/check-load.sh

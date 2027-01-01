@@ -25,7 +25,6 @@ const talk: Talk = {
   whole: false,
   asking: [],
   known: [],
-  awaits: [],
   compacting: null,
   wentOn: 0,
 };
@@ -124,7 +123,6 @@ test("takes nothing of a Bot that is not open, or not told of yet", () => {
       runs: RUNS,
       asking: [],
       known: [],
-      awaits: [],
     };
   const opened: News = { bot: "b", type: "opened", value };
   expect(told(talk, "a", opened)).toBe(talk);
@@ -186,7 +184,7 @@ test("only what came from a worker does not count as the last thing", () => {
   const passed = (did: Passed["did"]): Item => ({
     id: did,
     at: null,
-    what: { type: "message", bot: "b", name: "", did, request: "r", output: false },
+    what: { type: "message", bot: "b", name: "", did, output: false },
   });
   const others = [
     did("done"),

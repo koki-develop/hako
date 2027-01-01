@@ -66,17 +66,19 @@ export function ofScheduled(name: string): Words {
   return [{ text: withSpace(name) }, { text: "を開始しました" }];
 }
 
-const PASSED: Record<Passed["did"], string> = {
+// What the conversation has a line for. That no reply comes is for the Bot alone.
+export type Shown = Exclude<Passed["did"], "ended">;
+
+const PASSED: Record<Shown, string> = {
   sent: "にメッセージを送信しました",
   replied: "に返事を送信しました",
   received: "からメッセージが届きました",
   gotReply: "から返事が届きました",
-  ended: "から返事は届きませんでした",
 };
 
 // What went between the Bot, or a worker, and the Bot with this name.
-export function ofMessage(name: string, did: Passed["did"], isAwaited = false): Words {
-  return [{ text: withSpace(name) }, { text: isAwaited ? "の返事を待っています" : PASSED[did] }];
+export function ofMessage(name: string, did: Shown): Words {
+  return [{ text: withSpace(name) }, { text: PASSED[did] }];
 }
 
 type Verb = { and: string; done: string };
