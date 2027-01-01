@@ -24,17 +24,9 @@ pub struct State {
     pub uses: Uses,
 }
 
-/// Reads them in the background, as the hotkey would otherwise wait for it the first time,
-/// while what the user types goes to the app in front.
-pub fn start(app: &AppHandle) {
-    let app = app.clone();
-    std::thread::spawn(move || {
-        app.state::<State>().emoji();
-    });
-}
-
 impl State {
-    /// It takes a while the first time. Not on the main thread.
+    /// The first time it reads them, in some 50 ms. Not before the user asks for them: they
+    /// and the font to look with take 4 MB. Not on the main thread.
     fn emoji(&self) -> &[Emoji] {
         self.emoji.get_or_init(|| {
             let started = Instant::now();
@@ -57,8 +49,7 @@ fn read() -> Result<Vec<Emoji>, String> {
     let json = std::fs::read(place).map_err(|error| error.to_string())?;
     let mut emoji = data::read(&json)?;
     let drawing = Drawing::new();
-    // Only those that came later than the oldest macOS Hako runs on: to draw each of them
-    // takes time and memory.
+    // Only those that came later than the oldest macOS Hako runs on, as the user waits for it.
     emoji.retain(|emoji| emoji.newer != Some(Newer::Itself) || drawing.draws(&emoji.text));
     for emoji in emoji.iter_mut().filter(|emoji| emoji.newer.is_some()) {
         if !drawing.draws(emoji.with(Tone::Medium)) {
