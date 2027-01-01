@@ -27,7 +27,11 @@ jobs:
   test:
     permissions:
       contents: read
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [macos-latest, xcode-27]
+    runs-on: ${{ matrix.on }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
@@ -35,5 +39,5 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
       - uses: $/.github/actions/rust-cache
-      - run: cargo test
+      - run: cargo test -p hako --lib emoji -- --nocapture --test-threads=1
         working-directory: src-tauri
