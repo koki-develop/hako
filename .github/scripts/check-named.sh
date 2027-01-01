@@ -82,7 +82,9 @@ run_rounds() {
 
 use_app "$dmg"
 restart_finder
+for _ in $(seq $((2 * $(sysctl -n hw.activecpu)))); do yes >/dev/null 2>&1 & done
 icon_style_last run_rounds "${mine[@]}"
+pkill yes || true
 echo
 printf '%s\n' "${results[@]}"
 ((failed == 0)) || fail "$failed of ${#results[@]} rounds failed"

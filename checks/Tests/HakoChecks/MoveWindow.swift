@@ -102,8 +102,10 @@ extension Checks {
             }
         }
 
-        @Test("a window that does not get that small keeps to the side it was sent to")
-        func least() async throws {
+        @Test(
+            "a window that does not get that small keeps to the side it was sent to",
+            arguments: 1...6)
+        func least(_ round: Int) async throws {
             let least = CGSize(
                 width: (try Desktop.usableArea().width * 0.6).rounded(), height: 300)
             try await withPermission { hako in

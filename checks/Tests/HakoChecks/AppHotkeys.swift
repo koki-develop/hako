@@ -184,8 +184,10 @@ extension Checks {
             }
         }
 
-        @Test("from the launcher, Command+K gives an app its hotkey, also from another app")
-        func fromTheLauncher() async throws {
+        @Test(
+            "from the launcher, Command+K gives an app its hotkey, also from another app",
+            arguments: 1...6)
+        func fromTheLauncher(_ round: Int) async throws {
             let two = {
                 let apps = try TestApps()
                 for name in ["HakoKey1", "HakoKey2"] { try apps.make(name) }

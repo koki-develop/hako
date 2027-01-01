@@ -81,16 +81,30 @@ extension Checks {
 
         /// macOS brings Hako to the front when it is opened, so there the keyboard
         /// is Hako's to give back.
-        @Test("Escape gives the keyboard back when Hako was opened, and opened again")
-        func opened() async throws {
+        @Test(
+            "Escape gives the keyboard back when Hako was opened, and opened again",
+            arguments: 1...6)
+        func opened(_ round: Int) async throws {
             let before = { try await TextEdit.typeInEmptyDocument("1") }
             try await withHako(start: .opened, before: before) { hako in
                 try await Launcher.waitShownOnceOpened(hako, "opening Hako shows the launcher")
                 try await escapeAndType("2", hako, holding: "12")
                 try hako.openAgain()
-                try await Launcher.waitShownOnceOpened(
-                    hako, "opening Hako again shows the launcher")
+                do {
+                    try await Launcher.waitShownOnceOpened(
+                        hako, "opening Hako again shows the launcher")
+                } catch {
+                    say("PROBE reopen failed: front \((try? Desktop.frontmostApp()) ?? "?")")
+                    try hako.openAgain()
+                    try? await Launcher.waitShownOnceOpened(hako, "PROBE opened once more")
+                    throw error
+                }
                 try await escapeAndType("3", hako, holding: "123")
+                for turn in 1...4 {
+                    try hako.openAgain()
+                    try await Launcher.waitShownOnceOpened(hako, "PROBE again \(turn)")
+                    try await escapeAndType("", hako, holding: "123")
+                }
                 try await showAndType(hako)
                 try await escapeAndType("4", hako, holding: "1234")
             }

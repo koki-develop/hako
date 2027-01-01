@@ -17,6 +17,8 @@ public enum Evidence {
         let windows = folder.appending(path: "windows.txt")
         let alerts = (try? Desktop.alerts()) ?? "could not be read"
         let listed = onScreenWindows() + "\nwhat macOS shows for itself:\n\(alerts)\n"
+        say("--- the windows on the screen, front to back:\n\(listed)")
+        say("in front: \((try? Desktop.frontmostApp()) ?? "could not be read")")
         if (try? listed.write(to: windows, atomically: true, encoding: .utf8)) != nil {
             files.append(windows)
         }
