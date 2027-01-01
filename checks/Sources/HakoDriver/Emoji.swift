@@ -45,11 +45,9 @@ public enum Emoji {
         }
     }
 
-    /// Whether the viewer that macOS opens with the same keys shows.
+    /// Whether the viewer that macOS opens with the same keys shows. It is called so on a
+    /// Mac in English, as the runners are.
     public static func viewerShows() -> Bool {
-        ScreenWindow.onScreen().contains {
-            $0.owner.contains("CharacterPalette") || $0.owner.contains("Character Viewer")
-                || $0.owner == "文字ビューア"
-        }
+        ScreenWindow.onScreen().contains { $0.owner == "Emoji & Symbols" }
     }
 }
