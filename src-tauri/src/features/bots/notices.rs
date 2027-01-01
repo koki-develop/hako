@@ -5,6 +5,7 @@
 mod platform;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -38,6 +39,10 @@ pub fn of_words(bot: &str) -> String {
 /// The ID of the notice of what the Bot, or a worker of it, waits for an answer to.
 pub fn of_question(bot: &str, question: &str) -> String {
     format!("{ASKS}/{bot}/{question}")
+}
+
+fn is_of_a_question(id: &str) -> bool {
+    id.split('/').next() == Some(ASKS)
 }
 
 /// The Bot that the notice with this ID is of.
@@ -89,6 +94,8 @@ struct New {
 pub struct Notices {
     tasks: Sender<Task>,
     new: Arc<Mutex<New>>,
+    /// Whether there can be one of a question that this Hako could be asked.
+    may_ask: AtomicBool,
 }
 
 impl Notices {
@@ -97,7 +104,7 @@ impl Notices {
     /// Those of the questions that the Hako before asked are removed, as no answer goes to
     /// that, unless this one took over what it had.
     pub fn start(took_over: bool) -> Notices {
-        let (notices, tasks) = Notices::new();
+        let (notices, tasks) = Notices::new(took_over);
         if !took_over {
             notices.have_done(Task::RemoveQuestions);
         }
@@ -106,11 +113,12 @@ impl Notices {
         notices
     }
 
-    fn new() -> (Notices, Receiver<Task>) {
+    fn new(may_ask: bool) -> (Notices, Receiver<Task>) {
         let (tasks, asked) = mpsc::channel();
         let notices = Notices {
             tasks,
             new: Arc::default(),
+            may_ask: may_ask.into(),
         };
         (notices, asked)
     }
@@ -125,6 +133,9 @@ impl Notices {
         let mut new = self.new.lock().unwrap_or_else(PoisonError::into_inner);
         self.have_done(match told {
             Told::New(notice) => {
+                if is_of_a_question(&notice.id) {
+                    self.may_ask.store(true, Ordering::Relaxed);
+                }
                 new.last += 1;
                 let number = new.last;
                 new.numbers.insert(notice.id.clone(), number);
@@ -154,7 +165,13 @@ impl Notices {
     }
 
     /// Hako quits, and nobody can answer a question any more. What was said stays.
+    ///
+    /// macOS is asked only when there can be one, as a busy Mac takes long to answer. Those of
+    /// the Hako before are gone by now, or for the next one to remove.
     pub fn end(&self) {
+        if !self.may_ask.load(Ordering::Relaxed) {
+            return;
+        }
         let (tell, told) = mpsc::channel();
         self.have_done(Task::End(tell));
         if told.recv_timeout(END).is_err() {
@@ -171,7 +188,7 @@ impl Notices {
 fn work(center: &impl Center, tasks: impl IntoIterator<Item = Task>, new: &Mutex<New>) {
     let remove_questions = || {
         let mut ids = center.all();
-        ids.retain(|id| id.starts_with(&format!("{ASKS}/")));
+        ids.retain(|id| is_of_a_question(id));
         center.remove(&ids);
     };
     for task in tasks {
@@ -275,7 +292,7 @@ mod tests {
     #[test]
     fn shows_one_for_what_a_bot_said_and_one_for_each_question() {
         let mac = Fake::new(true);
-        let (notices, tasks) = Notices::new();
+        let (notices, tasks) = Notices::new(false);
         for told in [
             new(of_words("a"), "1"),
             new(of_words("b"), "2"),
@@ -294,7 +311,7 @@ mod tests {
     #[test]
     fn shows_what_came_after_the_user_saw_the_one_before() {
         let mac = Fake::new(true);
-        let (notices, tasks) = Notices::new();
+        let (notices, tasks) = Notices::new(false);
         // It gets to all of them only then.
         notices.tell(new(of_words("a"), "1"));
         notices.tell(Told::Over(vec![of_words("a")]));
@@ -307,7 +324,7 @@ mod tests {
     #[test]
     fn shows_nothing_when_it_may_not() {
         let mac = Fake::new(false);
-        let (notices, tasks) = Notices::new();
+        let (notices, tasks) = Notices::new(false);
         notices.tell(new(of_words("a"), "1"));
         work(&mac, tasks.try_iter(), &notices.new);
         assert!(mac.shown.borrow().is_empty());
@@ -315,7 +332,7 @@ mod tests {
 
     #[test]
     fn shows_nothing_that_was_seen_meanwhile() {
-        let (notices, tasks) = Notices::new();
+        let (notices, tasks) = Notices::new(false);
         let seen = || notices.tell(Told::Over(vec![of_words("a")]));
         let mac = Fake {
             meanwhile: &seen,
@@ -334,7 +351,7 @@ mod tests {
             mac.there.replace(notices.collect());
         };
         there(&[(of_words("a"), "1"), (of_question("a", "q"), "2")]);
-        let (notices, tasks) = Notices::new();
+        let (notices, tasks) = Notices::new(false);
         notices.have_done(Task::RemoveQuestions);
         work(&mac, tasks.try_iter(), &notices.new);
         assert_eq!(mac.there(), ["1"]);
@@ -345,6 +362,41 @@ mod tests {
         work(&mac, tasks.try_iter(), &notices.new);
         assert_eq!(told.recv(), Ok(()));
         assert_eq!(mac.there(), ["4"]);
+    }
+
+    /// What is there of a question and of words once a Hako quit that was told of `told`.
+    fn left_by_one_that_quits(took_over: bool, told: Option<Told>) -> Vec<String> {
+        let (notices, tasks) = Notices::new(took_over);
+        let new = Arc::clone(&notices.new);
+        if let Some(told) = told {
+            notices.tell(told);
+        }
+        let mac = thread::spawn(move || {
+            let mac = Fake::new(true);
+            let there = [(of_question("b", "q"), "1"), (of_words("b"), "2")];
+            mac.there
+                .replace(there.map(|(id, body)| notice(id, body)).into());
+            work(&mac, tasks, &new);
+            mac.there()
+        });
+        notices.end();
+        drop(notices);
+        mac.join().unwrap()
+    }
+
+    #[test]
+    fn quitting_leaves_no_question_that_could_be_asked() {
+        let question = || Some(new(of_question("a", "q"), "3"));
+        assert_eq!(left_by_one_that_quits(false, question()), ["2"]);
+        assert_eq!(left_by_one_that_quits(true, None), ["2"]);
+    }
+
+    /// The one of a question is there to see that nobody asked macOS.
+    #[test]
+    fn quitting_asks_macos_nothing_when_no_question_was_asked() {
+        let words = Some(new(of_words("a"), "3"));
+        assert_eq!(left_by_one_that_quits(false, words), ["1", "2", "3"]);
+        assert_eq!(left_by_one_that_quits(false, None), ["1", "2"]);
     }
 
     #[test]
