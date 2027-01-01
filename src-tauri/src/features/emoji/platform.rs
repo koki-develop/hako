@@ -90,7 +90,7 @@ pub use imp::Drawing;
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
-    use crate::features::emoji::data::{Emoji, tests::all};
+    use crate::features::emoji::data::{Emoji, Newer, tests::all};
     use crate::features::emoji::tone::Tone;
 
     #[test]
@@ -139,7 +139,22 @@ mod tests {
         assert!(untoned.len() * 20 < emoji.len(), "{untoned:?}");
     }
 
-    /// As it says in `screen.rs`, which asks of none whether it is.
+    /// They show without a look at whether they are drawn.
+    #[test]
+    fn draws_each_that_is_not_marked_as_newer() {
+        let drawing = Drawing::new();
+        let all = all();
+        for emoji in all.iter().filter(|emoji| !emoji.is_symbol()) {
+            if emoji.newer != Some(Newer::Itself) {
+                assert!(drawing.draws(&emoji.text), "{}", emoji.name);
+            }
+            if emoji.newer.is_none() {
+                assert!(drawing.draws(emoji.with(Tone::Medium)), "{}", emoji.name);
+            }
+        }
+    }
+
+    /// None of them is looked at before it shows.
     #[test]
     fn each_symbol_is_in_some_font() {
         use objc2_core_foundation::{CFRange, CFString};
