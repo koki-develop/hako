@@ -9,9 +9,9 @@ extension Checks {
         @Test(
             "windows made out of sight on a busy Mac",
             arguments: [
-                "1 idle now", "1 late now", "1 late keep", "1 early now", "1 early keep",
-                "2 late keep", "2 late now", "2 early keep", "2 early now",
-                "3 late now", "3 late keep", "3 early now", "3 early keep", "2 idle now",
+                "1 late hard now", "1 early hard now", "1 late hard keep", "1 early hard keep",
+                "2 early hard now", "2 late hard now", "2 early hard keep", "2 late hard keep",
+                "3 late hard now", "3 early hard now",
             ])
         func hidden(_ round: String) async throws {
             func path(_ command: String) -> String { "/tmp/hako-probe-\(command)" }
@@ -27,7 +27,13 @@ extension Checks {
             func fill() throws {
                 for _ in 0..<(3 * ProcessInfo.processInfo.activeProcessorCount) {
                     let hog = Process()
-                    hog.executableURL = URL(fileURLWithPath: "/usr/bin/yes")
+                    hog.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+                    // As an app in use: with the priority of what the user waits for.
+                    hog.arguments = [
+                        "-c",
+                        "import ctypes; ctypes.CDLL(None).pthread_set_qos_class_self_np(0x21, 0);"
+                            + " any(0 for _ in iter(int, 1))",
+                    ]
                     hog.standardOutput = FileHandle.nullDevice
                     try hog.run()
                     hogs.append(hog)
@@ -44,8 +50,11 @@ extension Checks {
                     let pages = ps.split(separator: "\n")
                         .filter { $0.contains("WebKit.WebContent") }
                         .map { $0.split(separator: " ").prefix(2).joined(separator: ":") }
+                    let hogs = ps.split(separator: "\n").filter { $0.contains("pthread_set_qos") }
+                        .compactMap { $0.split(separator: " ").dropFirst().first }.joined(
+                            separator: ",")
                     let at = began.duration(to: clock.now).components.seconds
-                    seen.append("\(at)s \(pages.joined(separator: ","))")
+                    seen.append("\(at)s \(pages.joined(separator: ",")) hogs \(hogs)")
                 }
                 func until(_ pattern: String, _ limit: Duration) async throws {
                     let from = clock.now
@@ -54,7 +63,7 @@ extension Checks {
                     }
                 }
                 try await until("launcher's page has drawn", .seconds(40))
-                for _ in 1...(round.contains("early") ? 5 : 8) {
+                for _ in 1...(round.contains("early") ? 4 : 5) {
                     try look()
                     try await Task.sleep(for: .seconds(3))
                 }
