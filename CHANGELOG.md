@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.37.1](https://github.com/koki-develop/hako/compare/v0.37.0...v0.37.1) (2027-01-01)
+
+
+### 修正
+
+* Bots で /config などのコマンドの結果を改行のとおりに表示する ([#410](https://github.com/koki-develop/hako/issues/410)) ([c21bfab](https://github.com/koki-develop/hako/commit/c21bfab6f8de2cd65e49f24da9b72cfe4da1f77f))
+* Bots でほかの Bot の返事待ちと「返事は届きませんでした」を表示しない ([#412](https://github.com/koki-develop/hako/issues/412)) ([7832b17](https://github.com/koki-develop/hako/commit/7832b17909f092a00084a756cfd31ddd1e93481f))
+* Bots の入力欄の点滅カーソルを文字と同じ高さにする ([#413](https://github.com/koki-develop/hako/issues/413)) ([3d8ca3d](https://github.com/koki-develop/hako/commit/3d8ca3ddf4dc0f85dbfd3a7284809d9afd25be53))
+* 書式つきの文字をコピーしたとき、クリップボード履歴に残らないことがあるのを直す ([#418](https://github.com/koki-develop/hako/issues/418)) ([b985d82](https://github.com/koki-develop/hako/commit/b985d82f40abfe4a9bceecbb348cc1ac195cf0d8))
+
 ## [0.37.0](https://github.com/koki-develop/hako/compare/v0.36.0...v0.37.0) (2026-12-31)
 
 
