@@ -675,8 +675,8 @@ private func copy(styled text: String, rtf: String) async throws {
     }
 }
 
-/// As an app that gives its forms one by one, on a busy Mac: the text comes once Hako has
-/// seen a form it does not keep.
+/// As on a busy Mac, where the forms of a copy come one by one: the text comes once Hako
+/// has seen one it does not keep. That is not a style, which macOS makes text from.
 private func copySlowly(_ text: String, to hako: Hako) async throws {
     let clipboard = NSPasteboard.general
     let count = clipboard.clearContents()
