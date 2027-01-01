@@ -32,11 +32,12 @@ public enum MenuBar {
     public static func open(_ hako: Hako) async throws -> [Item] {
         let frame = try await settledIconFrame(of: hako)
         let icon = CGPoint(x: frame.midX, y: frame.midY)
+        let front = Desktop.inFrontByNow()
         try await Pointer.click(at: icon)
         do {
             return try await openItems(of: hako)
         } catch {
-            say("\(error)\n\(Evidence.onScreenWindows())")
+            say("\(error)\nin front before the click: \(front)\n\(Evidence.onScreenWindows())")
             Evidence.sample(hako, in: FileManager.default.temporaryDirectory)
             if hako.isRunning, !isOpen(hako) {
                 do {
@@ -66,7 +67,9 @@ public enum MenuBar {
         return try await still("the menu of Hako", in: hako) {
             let items = items(of: hako)
             let first = items.first.map { "\($0.frame)" } ?? "none"
-            reads.append("\(first) after \(opened.duration(to: clock.now))")
+            reads.append(
+                "\(first) after \(opened.duration(to: clock.now))"
+                    + " with \(Desktop.inFrontByNow()) in front")
             // macOS still tells of the items of a menu that closed, in a corner of the
             // screen, where a click would go to the desktop.
             try check(
