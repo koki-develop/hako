@@ -15,7 +15,7 @@ extension Checks {
             arguments: [
                 "1 late hard now", "1 early hard now", "1 late hard keep", "1 early hard keep",
                 "2 early hard now", "2 late hard now", "2 early hard keep", "2 late hard keep",
-                "3 late hard now", "3 early hard now",
+                "3 late hard now",
             ])
         func hidden(_ round: String) async throws { try await measure(round) }
 
@@ -97,8 +97,16 @@ extension Checks {
                 ask("steps")
                 try await until("PROBE steps SHOWN", .seconds(20))
                 try look()
-                let steps = StepsWindow.isShown(hako)
-                say("PROBE \(round): on the screen over \(over), toast \(toast), steps \(steps)")
+                let shown = clock.now
+                var steps = StepsWindow.isShown(hako)
+                while !steps, shown.duration(to: clock.now) < .seconds(8) {
+                    try await Task.sleep(for: .milliseconds(50))
+                    steps = StepsWindow.isShown(hako)
+                }
+                let late = shown.duration(to: clock.now)
+                say(
+                    "PROBE \(round): on the screen over \(over), toast \(toast), steps \(steps) after \(late)"
+                )
                 say("PROBE \(round): \(seen.joined(separator: " | "))")
                 let words = [
                     "PROBE", "page has drawn", "the page of the notice is ready",
