@@ -34,32 +34,56 @@ struct Row {
     words: Vec<String>,
     /// With each color of the skin, from light to dark.
     tones: Option<[String; 5]>,
+    newer: Option<Newer>,
 }
 
-/// An emoji or a symbol.
+/// What of it an older macOS may not draw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Newer {
+    Itself,
+    Tones,
+}
+
+/// An emoji or a symbol. All of them stay in memory, so the many short texts of one are in
+/// few long ones, with a [`BETWEEN`] between two.
 #[derive(Debug)]
 pub struct Emoji {
-    pub text: String,
+    pub text: Box<str>,
     pub kind: Kind,
-    pub name: String,
-    /// The names it has, as [`key`] makes them.
-    pub names: Vec<String>,
-    /// The words it is found by besides, as [`key`] makes them.
-    pub words: Vec<String>,
-    tones: Option<[String; 5]>,
+    pub name: Box<str>,
+    names: Box<str>,
+    words: Box<str>,
+    tones: Option<Box<str>>,
+    pub newer: Option<Newer>,
 }
+
+const BETWEEN: char = '\n';
 
 impl Emoji {
     pub fn is_symbol(&self) -> bool {
         self.kind == Kind::Symbols
     }
 
+    /// The names it has, as [`key`] makes them.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.names.split(BETWEEN)
+    }
+
+    /// The words it is found by besides, as [`key`] makes them.
+    pub fn words(&self) -> impl Iterator<Item = &str> {
+        self.words.split(BETWEEN).filter(|word| !word.is_empty())
+    }
+
+    fn tones(&self) -> impl Iterator<Item = &str> {
+        self.tones.iter().flat_map(|tones| tones.split(BETWEEN))
+    }
+
     /// The text that goes into an app. One without a skin is the same with every `tone`.
     pub fn with(&self, tone: Tone) -> &str {
-        match (&self.tones, tone.place()) {
-            (Some(tones), Some(place)) => &tones[place],
-            _ => &self.text,
-        }
+        tone.place()
+            .and_then(|place| self.tones().nth(place))
+            .unwrap_or(&self.text)
     }
 
     /// Without them it is the same with every color of the skin.
@@ -69,7 +93,7 @@ impl Emoji {
 
     /// Whether `text` is what goes into an app for it, with some color of the skin.
     pub fn goes_as(&self, text: &str) -> bool {
-        self.text == text || self.tones.iter().flatten().any(|toned| toned == text)
+        &*self.text == text || self.tones().any(|toned| toned == text)
     }
 
     /// Whether it is this one, whatever the color of its skin, and whether or not the text
@@ -77,7 +101,7 @@ impl Emoji {
     pub fn is(&self, text: &str) -> bool {
         let bare = |text: &str| -> String { text.chars().filter(|c| !is_a_style(*c)).collect() };
         let text = bare(text);
-        bare(&self.text) == text || self.tones.iter().flatten().any(|toned| bare(toned) == text)
+        bare(&self.text) == text || self.tones().any(|toned| bare(toned) == text)
     }
 }
 
@@ -97,17 +121,25 @@ pub fn read(json: &[u8]) -> Result<Vec<Emoji>, String> {
     let rows: Vec<Row> = serde_json::from_slice(json).map_err(|error| error.to_string())?;
     rows.into_iter()
         .map(|row| {
-            let keys = |names: &[String]| names.iter().map(|name| key(name)).collect();
+            let keys = |names: &[String]| joined(names.iter().map(|name| key(name)));
             Ok(Emoji {
-                name: row.names.first().ok_or("one has no name")?.clone(),
+                name: row.names.first().ok_or("one has no name")?.as_str().into(),
                 names: keys(&row.names),
                 words: keys(&row.words),
-                text: row.text,
+                text: row.text.into(),
                 kind: row.group,
-                tones: row.tones,
+                tones: row.tones.map(|tones| joined(tones.into_iter())),
+                newer: row.newer,
             })
         })
         .collect()
+}
+
+fn joined(texts: impl Iterator<Item = String>) -> Box<str> {
+    texts
+        .collect::<Vec<_>>()
+        .join(&BETWEEN.to_string())
+        .into_boxed_str()
 }
 
 #[cfg(test)]
@@ -137,13 +169,13 @@ pub mod tests {
     fn each_can_be_found_by_how_its_name_is_read() {
         for emoji in all() {
             assert!(
-                emoji.names.iter().any(|name| !name.contains(is_kanji)),
+                emoji.names().any(|name| !name.contains(is_kanji)),
                 "{}",
                 emoji.name
             );
-            let reading = (emoji.names.len() > 2).then(|| &emoji.names[1]);
-            assert!(reading.is_none_or(|name| !name.contains(is_kanji)));
-            assert!(emoji.names.iter().all(|name| !name.trim().is_empty()));
+            let names: Vec<_> = emoji.names().collect();
+            assert!(names.len() < 3 || !names[1].contains(is_kanji));
+            assert!(names.iter().all(|name| !name.trim().is_empty()));
         }
     }
 
@@ -170,7 +202,7 @@ pub mod tests {
     #[test]
     fn only_one_with_a_skin_takes_its_color() {
         let all = all();
-        let of = |text: &str| all.iter().find(|emoji| emoji.text == text).unwrap();
+        let of = |text: &str| all.iter().find(|emoji| &*emoji.text == text).unwrap();
         assert_eq!(of("👍").with(Tone::None), "👍");
         assert_eq!(of("👍").with(Tone::Dark), "👍🏿");
         assert_eq!(of("🎉").with(Tone::Dark), "🎉");
@@ -179,7 +211,7 @@ pub mod tests {
     #[test]
     fn one_that_lost_its_colors_has_the_same_text_with_each() {
         let mut all = all();
-        let thumb = all.iter_mut().find(|emoji| emoji.text == "👍").unwrap();
+        let thumb = all.iter_mut().find(|emoji| &*emoji.text == "👍").unwrap();
         thumb.lose_tones();
         assert_eq!(thumb.with(Tone::Dark), "👍");
     }
@@ -187,7 +219,7 @@ pub mod tests {
     #[test]
     fn it_is_the_same_with_another_skin_or_without_the_style() {
         let all = all();
-        let of = |text: &str| all.iter().find(|emoji| emoji.text == text).unwrap();
+        let of = |text: &str| all.iter().find(|emoji| &*emoji.text == text).unwrap();
         assert!(of("👍").is("👍🏽"));
         assert!(of("❤️").is("❤"));
         assert!(!of("👍").is("👎"));
@@ -202,6 +234,15 @@ pub mod tests {
         for symbol in all().iter().filter(|emoji| emoji.is_symbol()) {
             assert!(!symbol.text.contains(is_a_style), "{}", symbol.name);
         }
+    }
+
+    #[test]
+    fn says_what_an_older_macos_may_not_draw() {
+        let all = all();
+        let of = |text: &str| all.iter().find(|emoji| &*emoji.text == text).unwrap();
+        assert_eq!(of("🎉").newer, None);
+        assert_eq!(of("🫨").newer, Some(Newer::Itself));
+        assert_eq!(of("👯").newer, Some(Newer::Tones));
     }
 
     #[test]

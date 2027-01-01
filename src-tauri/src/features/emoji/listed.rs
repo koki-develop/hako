@@ -44,7 +44,7 @@ impl Shown {
     fn of(emoji: &Emoji, tone: Tone) -> Shown {
         Shown {
             text: emoji.with(tone).to_owned(),
-            name: emoji.name.clone(),
+            name: emoji.name.to_string(),
             symbol: emoji.is_symbol(),
         }
     }
@@ -58,7 +58,7 @@ pub fn listed(
     weights: &HashMap<String, f64>,
     tone: Tone,
 ) -> Vec<Section> {
-    let weight = |emoji: &Emoji| weights.get(&emoji.text).copied().unwrap_or(0.0);
+    let weight = |emoji: &Emoji| weights.get(&*emoji.text).copied().unwrap_or(0.0);
     match search(emoji, query) {
         None => everything(emoji, weight, tone),
         Some(hits) => {
@@ -197,12 +197,12 @@ mod tests {
         let all = all();
         let used: HashMap<_, _> = all[..40]
             .iter()
-            .map(|emoji| (emoji.text.clone(), 1.0))
+            .map(|emoji| (emoji.text.to_string(), 1.0))
             .collect();
         let sections = listed(&all, "", &used, Tone::None);
         assert_eq!(sections[0].heading, Some(Heading::Used));
         assert_eq!(sections[0].emoji.len(), 24);
-        assert_eq!(sections[0].emoji[0].text, all[0].text);
+        assert_eq!(sections[0].emoji[0].text, *all[0].text);
     }
 
     /// As when a later Hako has it under another text, or this macOS cannot draw it.

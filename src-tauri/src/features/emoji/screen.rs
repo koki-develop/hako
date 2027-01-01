@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use tauri::{AppHandle, Manager};
 
-use super::data::{self, Emoji};
+use super::data::{self, Emoji, Newer};
 use super::listed::{Section, listed};
 use super::platform::Drawing;
 use super::tone::{self, Tone};
@@ -57,11 +57,11 @@ fn read() -> Result<Vec<Emoji>, String> {
     let json = std::fs::read(place).map_err(|error| error.to_string())?;
     let mut emoji = data::read(&json)?;
     let drawing = Drawing::new();
-    // Every letter of a symbol is in some font of macOS.
-    emoji.retain(|emoji| emoji.is_symbol() || drawing.draws(&emoji.text));
-    for emoji in &mut emoji {
-        // Some had no colors of the skin for years after they came.
-        if !drawing.draws(emoji.with(Tone::Medium)) && !emoji.is_symbol() {
+    // Only those that came later than the oldest macOS Hako runs on: to draw each of them
+    // takes time and memory.
+    emoji.retain(|emoji| emoji.newer != Some(Newer::Itself) || drawing.draws(&emoji.text));
+    for emoji in emoji.iter_mut().filter(|emoji| emoji.newer.is_some()) {
+        if !drawing.draws(emoji.with(Tone::Medium)) {
             emoji.lose_tones();
         }
     }

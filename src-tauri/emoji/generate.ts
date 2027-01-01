@@ -17,13 +17,16 @@ type Row = {
   words: string[];
   // With each of the five skin tones, the lightest first.
   tones?: string[];
+  // What of it an older macOS may not draw: all of it, or those with a skin tone.
+  newer?: "itself" | "tones";
 };
 type Annotations = Record<string, { default?: string[]; tts?: string[] }>;
 type Emoji = {
   emoji: string;
   group?: number;
   order?: number;
-  skins?: { emoji: string; tone: number | number[] }[];
+  version: number;
+  skins?: { emoji: string; tone: number | number[]; version: number }[];
 };
 type Token = { surface_form: string; reading?: string };
 type Tokenizer = { tokenize: (text: string) => Token[] };
@@ -47,6 +50,9 @@ const FEWEST_SYMBOLS = 400;
 
 // The longest first, as one can be in another.
 const PARTS_BY_LENGTH = Object.entries(PARTS).toSorted((one, two) => two[0].length - one[0].length);
+
+// The version of the emoji that the oldest macOS Hako runs on, 13, draws all of.
+const DRAWN_BY_ALL = 14;
 
 const KANJI = /[\p{Script=Han}々]/u;
 const PLAIN = /\uFE0F/g;
@@ -96,11 +102,17 @@ function rowsOfEmoji(): Row[] {
       return group ? [{ ...one, group }] : [];
     })
     .toSorted((one, two) => (one.order ?? 0) - (two.order ?? 0))
-    .map(({ emoji: text, group, skins = [] }) => {
-      const tones = [1, 2, 3, 4, 5].flatMap(
-        (tone) => skins.find((skin) => skin.tone === tone)?.emoji ?? [],
+    .map(({ emoji: text, group, version, skins = [] }) => {
+      const toned = [1, 2, 3, 4, 5].flatMap(
+        (tone) => skins.find((skin) => skin.tone === tone) ?? [],
       );
-      return { ...row(text, group), ...(tones.length === 5 && { tones }) };
+      return {
+        ...row(text, group),
+        ...(toned.length === 5 && { tones: toned.map((skin) => skin.emoji) }),
+        ...(version > DRAWN_BY_ALL
+          ? { newer: "itself" as const }
+          : toned.some((skin) => skin.version > DRAWN_BY_ALL) && { newer: "tones" as const }),
+      };
     });
 }
 

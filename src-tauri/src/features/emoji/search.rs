@@ -42,13 +42,13 @@ impl Typed {
 
     fn finds(&self, emoji: &Emoji) -> Option<Closeness> {
         let key = self.key.as_str();
-        let all = || emoji.names.iter().chain(&emoji.words);
+        let all = || emoji.names().chain(emoji.words());
         if emoji.is(&self.text) {
             Some(Closeness::Itself)
-        } else if emoji.names.iter().any(|name| name == key) {
+        } else if emoji.names().any(|name| name == key) {
             Some(Closeness::Name)
-        } else if emoji.words.iter().any(|word| word == key) {
-            let is_in_a_name = emoji.names.iter().any(|name| name.contains(key));
+        } else if emoji.words().any(|word| word == key) {
+            let is_in_a_name = emoji.names().any(|name| name.contains(key));
             Some(if is_in_a_name {
                 Closeness::InANameAndAWord
             } else {
@@ -111,7 +111,7 @@ mod tests {
         search(&list, query)
             .unwrap()
             .into_iter()
-            .map(|hit| (list[hit.at].text.clone(), hit.closeness))
+            .map(|hit| (list[hit.at].text.to_string(), hit.closeness))
             .collect()
     }
 
@@ -192,7 +192,7 @@ mod tests {
             ("check", "✓"),
         ] {
             let hits = search(&all, query).unwrap();
-            assert!(hits.iter().any(|hit| all[hit.at].text == text), "{query}");
+            assert!(hits.iter().any(|hit| &*all[hit.at].text == text), "{query}");
         }
     }
 }
