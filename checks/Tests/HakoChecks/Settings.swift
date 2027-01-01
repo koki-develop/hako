@@ -119,6 +119,9 @@ extension Checks {
                             for: "the record says \(line)", in: hako, lines: line)
                     }
                 }
+                try await Record.wait(
+                    for: "the page of the settings was kept running until they showed", in: hako,
+                    lines: "the page of settings is no longer kept running")
                 try await holds(
                     "the settings stay, without the launcher", in: hako, for: .seconds(1)
                 ) {

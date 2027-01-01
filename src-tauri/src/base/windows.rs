@@ -22,6 +22,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use tauri::utils::config::WindowConfig;
+use tauri::webview::{PageLoadEvent, PageLoadPayload};
 use tauri::{
     AppHandle, LogicalPosition, LogicalSize, Manager, Webview, WebviewWindow, WebviewWindowBuilder,
     Window, WindowEvent,
@@ -90,6 +91,18 @@ pub fn reopen(app: &AppHandle, label: &str, stood: &Stood) {
     }
 }
 
+/// Keeps the page of a window running until the window shows. Nobody sees it before that, and
+/// macOS would have it come after everything else that a busy Mac does.
+pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload) {
+    let (app, label) = (webview.app_handle(), webview.label());
+    if matches!(payload.event(), PageLoadEvent::Started)
+        && with_opening(app, label, |opening| opening.is_preparing())
+        && let Err(error) = keep_running(webview)
+    {
+        log::error!("failed to keep the page of {label} running: {error}");
+    }
+}
+
 /// The page of the window has what to show, or knows that it cannot have it. It
 /// has not drawn it yet: shown now, the window could show what the page drew
 /// before.
@@ -106,7 +119,7 @@ pub fn window_ready(window: WebviewWindow) {
     let handle = app.clone();
     let drawn = move || {
         if let Some(among) = with_opening(&handle, &label, |opening| opening.page_drawn(number)) {
-            show_among(&handle, &label, among);
+            show_first(&handle, &label, among);
         }
     };
     if let Err(error) = once_drawn(&window, drawn) {
@@ -135,7 +148,7 @@ fn make_and_wait(app: &AppHandle, label: &str, window: u64, frame: Option<Frame>
                     "the page of {label} did not draw within {} ms, so its window shows as it is",
                     PAGE_WAIT.as_millis()
                 );
-                show_among(&waited, &label, among);
+                show_first(&waited, &label, among);
             }
         });
         if let Err(error) = asked {
@@ -201,6 +214,16 @@ pub fn bring_forward(app: &AppHandle, label: &str) {
 
 fn show(app: &AppHandle, label: &str) {
     show_among(app, label, Among::InFront);
+}
+
+/// Shows a window that was out of sight until now. Its page needs no keeping any more.
+fn show_first(app: &AppHandle, label: &str, among: Among) {
+    show_among(app, label, among);
+    if let Some(window) = app.get_webview_window(label)
+        && let Err(error) = let_go(&window)
+    {
+        log::error!("failed to let the page of {label} go: {error}");
+    }
 }
 
 fn show_among(app: &AppHandle, label: &str, among: Among) {
