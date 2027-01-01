@@ -9,8 +9,11 @@ extension Checks {
         @Test(
             "settings on a busy Mac",
             arguments: [
-                "1 now", "1 kept", "2 kept", "2 now", "3 now", "3 kept", "4 kept", "4 now", "5 now",
-                "5 kept", "6 kept", "6 now",
+                "1 slow now", "1 slow kept", "1 slow busy now", "1 slow busy kept",
+                "1 early busy now", "1 early busy kept", "2 slow kept", "2 slow now",
+                "2 slow busy kept", "2 slow busy now", "2 early busy kept", "2 early busy now",
+                "3 slow now", "3 slow kept", "3 slow busy now", "3 slow busy kept",
+                "3 early busy now", "3 early busy kept",
             ])
         func settings(_ round: String) async throws {
             let flag = "/tmp/hako-no-keep"
@@ -18,14 +21,14 @@ extension Checks {
             if round.hasSuffix("now") {
                 _ = FileManager.default.createFile(atPath: flag, contents: nil)
             }
-            try await withHako(["--login"] + japanese) { hako in
-                hako.expectedErrors = ["did not draw within"]
-                try await Record.wait(
-                    for: "the launcher has drawn", in: hako, lines: "launcher's page has drawn")
-                try await pause(.seconds(1))
-                var hogs: [Process] = []
-                defer { for hog in hogs { hog.terminate() } }
-                try await MenuBar.choose("設定…", in: hako)
+            let slow = "/tmp/hako-slow"
+            try? FileManager.default.removeItem(atPath: slow)
+            if round.contains("slow") {
+                _ = FileManager.default.createFile(atPath: slow, contents: nil)
+            }
+            var hogs: [Process] = []
+            defer { for hog in hogs { hog.terminate() } }
+            let fill = {
                 for _ in 0..<(3 * ProcessInfo.processInfo.activeProcessorCount) {
                     let hog = Process()
                     hog.executableURL = URL(fileURLWithPath: "/usr/bin/yes")
@@ -33,6 +36,15 @@ extension Checks {
                     try hog.run()
                     hogs.append(hog)
                 }
+            }
+            let before = { if round.contains("early") { try fill() } }
+            try await withHako(["--login"] + japanese, before: before) { hako in
+                hako.expectedErrors = ["did not draw within"]
+                try await Record.wait(
+                    for: "the launcher has drawn", in: hako, lines: "launcher's page has drawn")
+                try await pause(.seconds(1))
+                try await MenuBar.choose("設定…", in: hako)
+                if round.contains("slow busy") { try fill() }
                 let clock = ContinuousClock()
                 let began = clock.now
                 var seen: [String] = []

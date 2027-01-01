@@ -105,9 +105,13 @@ fn apply(kept: &impl Kept, change: &Change) -> Result<(), String> {
 }
 
 /// The settings as they are.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_settings(app: AppHandle) -> Settings {
-    read(&app)
+    if std::path::Path::new("/tmp/hako-slow").exists() {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+    }
+    let here = app.clone();
+    crate::support::system::on_main_thread(&app, move || read(&here)).expect("the settings")
 }
 
 /// Changes the settings the change names, and answers with all of them as they
