@@ -8,7 +8,7 @@ extension Checks {
     /// memory, and how they look.
     @Suite struct MeasureEmoji {
         /// What macOS does with the keys of the emoji while nobody has them.
-        @Test func withoutHako() async throws {
+        @Test func keysAlone() async throws {
             try await TextEdit.typeInEmptyDocument("1")
             for round in 1...3 {
                 let before = Set(ScreenWindow.onScreen().map(\.id))
@@ -23,7 +23,7 @@ extension Checks {
             }
         }
 
-        @Test func withHako() async throws {
+        @Test func keysTaken() async throws {
             try await withHistory { hako in
                 try await TextEdit.typeInEmptyDocument("1")
                 for round in 1...5 {
