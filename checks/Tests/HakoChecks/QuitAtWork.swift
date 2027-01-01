@@ -32,7 +32,7 @@ extension Checks {
         /// Homebrew.
         @Test func quitsForOthersWhileItAsks() async throws {
             try await withWork { hako in
-                try Desktop.quitInTheDock("Hako", at: HakoApp.path())
+                try await Desktop.quitInTheDock(hako)
                 try await QuitWindow.waitAsks(hako)
                 try await hako.quit()
             }
