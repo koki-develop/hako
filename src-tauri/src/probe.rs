@@ -10,8 +10,8 @@ use tauri::{AppHandle, Manager, Webview};
 use crate::base::{launcher, permissions, toast, windows};
 use crate::features::clipboard::over;
 
-const COMMANDS: [&str; 8] = [
-    "launcher", "over", "hide", "toast", "steps", "close", "made", "beside",
+const COMMANDS: [&str; 9] = [
+    "launcher", "over", "hide", "toast", "steps", "close", "made", "beside", "copied",
 ];
 
 fn path(command: &str) -> String {
@@ -67,14 +67,15 @@ pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload) {
 pub fn listen(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        let mut done = Vec::new();
+        let mut done = std::collections::HashMap::new();
         loop {
             std::thread::sleep(Duration::from_millis(20));
             for command in COMMANDS {
-                if done.contains(&command) || !Path::new(&path(command)).exists() {
+                let asked = std::fs::metadata(path(command)).and_then(|file| file.modified());
+                let Ok(asked) = asked else { continue };
+                if done.insert(command, asked) == Some(asked) {
                     continue;
                 }
-                done.push(command);
                 let here = app.clone();
                 let _ = app.run_on_main_thread(move || {
                     say(command, "asked");
@@ -87,6 +88,10 @@ pub fn listen(app: &AppHandle) {
                         "hide" => launcher::hide(&here),
                         "toast" => {
                             keep(&here, "toast");
+                            toast::copied(&here);
+                        }
+                        "copied" => {
+                            launcher::hide(&here);
                             toast::copied(&here);
                         }
                         "close" => permissions::steps::stop_waiting(&here),

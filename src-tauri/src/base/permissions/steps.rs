@@ -187,8 +187,11 @@ fn change(app: &AppHandle, steps: Option<Steps>) {
 }
 
 /// The steps the page is to show.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_steps(app: AppHandle) -> Option<Steps> {
+    if std::path::Path::new("/tmp/hako-probe-slow").exists() {
+        std::thread::sleep(Duration::from_secs(5));
+    }
     now(&app).steps
 }
 

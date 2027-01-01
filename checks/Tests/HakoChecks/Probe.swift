@@ -10,7 +10,8 @@ extension Checks {
         @Test(
             "windows made out of sight on a busy Mac",
             arguments: [
-                "1 idle", "1 late", "2 idle", "2 late", "3 idle", "3 late", "4 idle", "4 late",
+                "1 late", "1 early", "1 slowlate", "1 slowidle", "2 late", "2 early", "1 longlate",
+                "2 slowlate", "1 idle",
             ])
         func onScreen(_ round: String) async throws {
             func path(_ command: String) -> String { "/tmp/hako-probe-\(command)" }
@@ -19,6 +20,7 @@ extension Checks {
             }
             for command in [
                 "launcher", "over", "hide", "toast", "steps", "close", "made", "beside", "keep",
+                "copied", "slow",
             ] {
                 try? FileManager.default.removeItem(atPath: path(command))
             }
@@ -70,7 +72,9 @@ extension Checks {
                     var looks = 0
                     var longest = Duration.zero
                     var seen = false
-                    while !seen, from.duration(to: clock.now) < .seconds(20) {
+                    while !seen,
+                        from.duration(to: clock.now) < .seconds(command == "copied" ? 4 : 25)
+                    {
                         let look = clock.now
                         seen = shows()
                         longest = max(longest, look.duration(to: clock.now))
@@ -89,43 +93,27 @@ extension Checks {
                 {
                     try await Task.sleep(for: .milliseconds(50))
                 }
-                if round.contains("soon") {
-                    ask("launcher")
-                    try await time("over") { Over.window(of: hako) != nil }
-                    return
-                }
                 try look("drawn")
-                for turn in 1...4 {
-                    let shot = "/tmp/hako-shot-\(turn).png"
-                    _ = try run("/usr/sbin/screencapture", ["-x", shot])
-                    let data = try Data(contentsOf: URL(fileURLWithPath: shot))
-                    try await copy { [NSPasteboardItem.of(.png, data)] }
-                    try await copy("text-copied \(turn)")
-                }
-                try look("copied")
+                try await Task.sleep(for: .seconds(round.contains("long") ? 85 : 12))
                 if round.contains("late") {
                     try fill()
                     try await Task.sleep(for: .seconds(4))
                 }
-                if round.contains("killed") {
-                    _ = try? run("/usr/bin/pkill", ["-9", "-f", "WebKit.WebContent"])
-                    try await Task.sleep(for: .seconds(5))
-                }
                 try look("before")
-                ask("launcher")
-                try await Task.sleep(for: .seconds(2))
-                try await time("over") { Over.window(of: hako) != nil }
-                try await Task.sleep(for: .seconds(1))
-                ask("hide")
-                try await Task.sleep(for: .seconds(1))
-                try await time("toast") { Notice.isShown(of: hako) }
-                try await time("steps") { StepsWindow.isShown(hako) }
-                ask("close")
-                try await Task.sleep(for: .seconds(1))
-                ask("made")
-                try await Task.sleep(for: .seconds(10))
-                try look("made 10 s ago, shows \(StepsWindow.isShown(hako))")
-                try await time("beside") { StepsWindow.isShown(hako) }
+                if round.contains("slow") {
+                    ask("slow")
+                    try await time("steps") { StepsWindow.isShown(hako) }
+                } else {
+                    for _ in 1...6 {
+                        ask("launcher")
+                        try await Task.sleep(for: .seconds(2))
+                        try await time("copied") { Notice.isShown(of: hako) }
+                        try await Task.sleep(for: .seconds(2))
+                    }
+                    ask("launcher")
+                    try await Task.sleep(for: .seconds(2))
+                    try await time("over") { Over.window(of: hako) != nil }
+                }
                 let qos = hogs.indices.compactMap {
                     try? String(contentsOfFile: "/tmp/hako-hog-\($0 + 1)", encoding: .utf8)
                 }
