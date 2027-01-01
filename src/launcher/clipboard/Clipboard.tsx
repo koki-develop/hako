@@ -16,6 +16,7 @@ import {
 } from "../backend";
 import { Footer } from "../Footer";
 import { isModifier, isPressed, OPEN_ACTIONS, WITH_COMMAND } from "../keys";
+import { seen } from "../list";
 import { Listbox } from "../Listbox";
 import { SearchInput } from "../SearchInput";
 import { useAnnounce } from "../useAnnounce";
@@ -94,7 +95,7 @@ export function Clipboard({
   const [open, setOpen] = useState<Open>();
   const inputRef = useRef<HTMLInputElement>(null);
   const wholeRef = useRef<HTMLDivElement>(null);
-  const { listRef, see } = useScrolled(listed, setListed);
+  const { listRef, see } = useScrolled(listed, setListed, seen<Listed>);
   const { pointerMoved, settle } = usePointerMoved();
   // The query the latest search asked about, read when the history changes.
   const queryRef = useRef("");

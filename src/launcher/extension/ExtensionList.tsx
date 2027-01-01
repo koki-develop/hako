@@ -9,7 +9,7 @@ import { Back } from "../Back";
 import type { Came, ExtensionAction, OpenedExtension } from "../backend";
 import { Footer } from "../Footer";
 import { isPressed, OPEN_ACTIONS } from "../keys";
-import { placeOfActions } from "../list";
+import { placeOfActions, seen } from "../list";
 import { Listbox } from "../Listbox";
 import { NothingFound } from "../NothingFound";
 import { useCovered } from "../useCovered";
@@ -18,6 +18,7 @@ import { usePointerMoved } from "../usePointerMoved";
 import { useScrolled } from "../useScrolled";
 import type { WindowSize } from "../windowSize";
 import { type Level, rowsOf, saidOf, selectedRow } from "./answers";
+import type { Listed } from "./answers";
 import { Field } from "./Field";
 import { Row } from "./Row";
 import { useListed } from "./useListed";
@@ -62,7 +63,7 @@ export function ExtensionList({ id, extension, level, showing, visible, ...props
   );
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { listRef, see } = useScrolled(listed, setListed, showing);
+  const { listRef, see } = useScrolled(listed, setListed, seen<Listed>, showing);
   const { pointerMoved, settle } = usePointerMoved();
 
   const selected = selectedRow(listed);

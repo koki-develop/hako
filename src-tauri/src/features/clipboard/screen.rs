@@ -171,7 +171,13 @@ pub fn toggle(app: &AppHandle) {
                 permissions::close_and(app, move |app| launcher::show_after_a_window(app, screen));
             }
             Way::Over => over::open(app),
-            Way::InTheLauncher => launcher::toggle(app, screen),
+            Way::InTheLauncher => {
+                if launcher::is_at(app, launcher::Screen::Emoji) == Some(true) {
+                    launcher::show_in_place(app, screen);
+                } else {
+                    launcher::toggle(app, screen);
+                }
+            }
         }
     });
 }

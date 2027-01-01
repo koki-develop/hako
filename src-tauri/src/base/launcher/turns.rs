@@ -1,7 +1,7 @@
 //! Which screen the launcher's page shows, and when the window may show it. The
-//! page has one screen for the items, one for the clipboard history, one for an app to
-//! uninstall, one for an extension and one for an extension to uninstall, in the same
-//! window. macOS shows a window with what its page drew last, so a window
+//! page has one screen for the items, one for the clipboard history, one for the emoji, one for
+//! an app to uninstall, one for an extension and one for an extension to uninstall, in the
+//! same window. macOS shows a window with what its page drew last, so a window
 //! asked for with another screen shows only once the page has turned to that
 //! screen, and has drawn it. The history is never left in a hidden window: hiding it turns
 //! the page back to the items. From a screen the user chose in the items they go back to
@@ -18,6 +18,7 @@ pub enum Screen {
     Uninstall,
     Extension,
     UninstallExtension,
+    Emoji,
 }
 
 /// A turn of the page to a screen. The page says the number back once it has
@@ -61,6 +62,8 @@ pub struct Turns {
     at: Screen,
     round: u64,
     turning: bool,
+    /// Whether the user goes back to the items from it.
+    back: bool,
     /// Whether the window is to show once the page has turned.
     wanted: bool,
 }
@@ -71,6 +74,7 @@ impl Default for Turns {
             at: Screen::Items,
             round: 0,
             turning: false,
+            back: false,
             wanted: false,
         }
     }
@@ -99,6 +103,13 @@ impl Turns {
     /// The user chose the screen in the items: they go back to them from it.
     pub fn show_from_items(&mut self, screen: Screen, visible: bool) -> Do {
         self.ask(screen, true, visible)
+    }
+
+    /// The window was asked to show the screen in the place of what it shows now. From the
+    /// items, or from a screen the user goes back to them from, they go back to them.
+    pub fn show_in_place(&mut self, screen: Screen, visible: bool) -> Do {
+        let back = visible && (self.at == Screen::Items || self.back);
+        self.ask(screen, back, visible)
     }
 
     fn ask(&mut self, screen: Screen, back: bool, visible: bool) -> Do {
@@ -164,6 +175,7 @@ impl Turns {
         self.at = to;
         self.round += 1;
         self.turning = true;
+        self.back = back;
         Turn {
             to,
             round: self.round,
@@ -174,7 +186,7 @@ impl Turns {
 
 #[cfg(test)]
 mod tests {
-    use super::Screen::{Clipboard, Items, Uninstall};
+    use super::Screen::{Clipboard, Emoji, Extension, Items, Uninstall};
     use super::*;
 
     const HIDDEN: bool = false;
@@ -212,6 +224,59 @@ mod tests {
         assert_eq!(turns.turned(1), Some(true));
         // Said again, it shows nothing again.
         assert_eq!(turns.turned(1), None);
+    }
+
+    /// The page has turned to what `asked` is for, and the window shows that. Gives whether
+    /// the user goes back to the items from there.
+    fn come_to(turns: &mut Turns, screen: Screen, asked: Do) -> bool {
+        let Do::Turn(turn) = asked else {
+            panic!("the page is not to turn: {asked:?}");
+        };
+        assert_eq!(turn.to, screen);
+        assert_eq!(turns.turned(turn.round), Some(true));
+        turn.back
+    }
+
+    #[test]
+    fn a_screen_in_the_place_of_the_items_goes_back_to_them() {
+        let mut turns = Turns::default();
+        let asked = turns.show_in_place(Emoji, VISIBLE);
+        assert!(come_to(&mut turns, Emoji, asked));
+    }
+
+    #[test]
+    fn a_screen_over_another_app_goes_back_to_nothing() {
+        let mut turns = Turns::default();
+        let asked = turns.show_in_place(Emoji, HIDDEN);
+        assert!(!come_to(&mut turns, Emoji, asked));
+    }
+
+    #[test]
+    fn a_screen_goes_back_to_where_the_one_it_takes_the_place_of_does() {
+        for first in [Extension, Uninstall, Clipboard] {
+            let mut turns = Turns::default();
+            let asked = turns.show_from_items(first, VISIBLE);
+            assert!(come_to(&mut turns, first, asked));
+            let asked = turns.show_in_place(Emoji, VISIBLE);
+            assert!(come_to(&mut turns, Emoji, asked), "{first:?}");
+            let asked = turns.show_in_place(Clipboard, VISIBLE);
+            assert!(come_to(&mut turns, Clipboard, asked), "{first:?}");
+        }
+
+        let mut turns = showing_the_history();
+        let asked = turns.show_in_place(Emoji, VISIBLE);
+        assert!(!come_to(&mut turns, Emoji, asked));
+    }
+
+    #[test]
+    fn where_a_screen_goes_back_to_is_forgotten_as_the_window_hides() {
+        let mut turns = Turns::default();
+        let asked = turns.show_in_place(Emoji, VISIBLE);
+        assert!(come_to(&mut turns, Emoji, asked));
+        turns.hide();
+        // Pressed again before the page is back at the items.
+        let asked = turns.show_in_place(Emoji, HIDDEN);
+        assert!(!come_to(&mut turns, Emoji, asked));
     }
 
     #[test]

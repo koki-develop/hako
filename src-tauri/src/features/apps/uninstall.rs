@@ -24,6 +24,7 @@ use super::{running, scan};
 use crate::base::items::{self, Action, Item};
 use crate::base::launcher::{self, Screen, WINDOW_LABEL};
 use crate::base::permissions;
+use crate::support::bundle;
 use crate::support::search::Searchable;
 use going::{App, Desk, Files, Going, Launcher, Next, View};
 use leftovers::{Known, Leftover, Leftovers, Registry, Stays};
@@ -196,7 +197,7 @@ impl Finder {
 
 /// The table that comes with Hako (`casks/generate.ts`).
 fn read_casks() -> Result<Vec<Cask>, String> {
-    let place = platform::resource("casks/casks.json").ok_or("Hako has no folder for it")?;
+    let place = bundle::resource("casks/casks.json").ok_or("Hako has no folder for it")?;
     let text = fs::read(place).map_err(|error| error.to_string())?;
     serde_json::from_slice(&text).map_err(|error| error.to_string())
 }

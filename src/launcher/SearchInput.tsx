@@ -9,13 +9,15 @@ type Props = Pick<
   // Whether it says that its list is open, and the id of that list while one is in the page.
   expanded: boolean;
   list: string | undefined;
+  // What that is, when it is not a list of rows.
+  popup?: "grid";
   onType: (text: string) => void;
 };
 
 // The input at the top of a screen that searches. It is a combobox to assistive technology,
 // which hears of the selected row through it:
 // https://www.w3.org/WAI/ARIA/apg/patterns/combobox/
-export function SearchInput({ ref, label, expanded, list, value, onType, ...on }: Props) {
+export function SearchInput({ ref, label, expanded, list, popup, value, onType, ...on }: Props) {
   return (
     <input
       ref={ref}
@@ -24,6 +26,7 @@ export function SearchInput({ ref, label, expanded, list, value, onType, ...on }
       role="combobox"
       aria-label={label}
       aria-autocomplete="list"
+      aria-haspopup={popup}
       aria-expanded={expanded}
       aria-controls={list}
       placeholder={label}

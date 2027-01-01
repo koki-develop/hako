@@ -33,7 +33,8 @@ button {
 }
 
 button:focus-visible,
-select:focus-visible {
+select:focus-visible,
+.tone input:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;
 }
@@ -337,6 +338,52 @@ select:focus-visible {
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: none;
+}
+
+.tones {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.tone {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control);
+  height: var(--control);
+  border-radius: var(--radius-control);
+  font-size: var(--text-title);
+  line-height: 1;
+}
+
+/* It takes the whole of the place, and the emoji shows what it is. */
+.tone input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border-radius: inherit;
+  appearance: none;
+}
+
+.tone:hover {
+  background: var(--lit);
+}
+
+.tone:active {
+  background: var(--fill-lit);
+}
+
+/* A dark line around a picture that is chosen: a surface would hardly show in the dark. */
+.tone input:checked {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+.tone input:disabled + span {
+  opacity: 0.45;
 }
 
 .push {

@@ -33,7 +33,7 @@ import { EntryActions } from "./EntryActions";
 import { EntryRow } from "./EntryRow";
 import { Footer } from "./Footer";
 import { isModifier, isPressed, OPEN_ACTIONS, WITH_COMMAND } from "./keys";
-import { placeOfActions } from "./list";
+import { placeOfActions, seen } from "./list";
 import { Listbox } from "./Listbox";
 import { NothingFound } from "./NothingFound";
 import {
@@ -86,7 +86,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const [composed, setComposed] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { listRef, see } = useScrolled(results, setResults, showing);
+  const { listRef, see } = useScrolled(results, setResults, seen<Results>, showing);
   const selected = selectedEntry(results);
   const { open, isOpening, isLooking, openFor, act, close, leave } = useEntryActions(selected);
   const { take, stop, forget } = useTaking();

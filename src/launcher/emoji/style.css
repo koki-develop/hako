@@ -1,0 +1,85 @@
+/* The emoji and the symbols (EmojiScreen.tsx), as tall as the clipboard history however few are
+   found. */
+.emoji-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 324px;
+  border-top: 1px solid var(--line);
+}
+
+.emoji-list {
+  flex: none;
+  box-sizing: border-box;
+  height: var(--list-height);
+  padding: 0 8px;
+  overflow-y: auto;
+}
+
+/* More is below: without this a face would be cut through next to the name under it. */
+.emoji-list[data-more] {
+  mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent);
+}
+
+.emoji-grid {
+  position: relative;
+}
+
+/* It helps to find the place, and is not chosen from: bold, it would be seen before the emoji. */
+.emoji-heading {
+  position: absolute;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  height: var(--heading-height);
+  margin: 0;
+  color: var(--quiet);
+  font-size: var(--text-control);
+}
+
+.emoji-row {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--columns), 1fr);
+}
+
+.emoji-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--row-height);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  font-size: var(--text-emoji);
+  line-height: 1;
+}
+
+.emoji-cell[data-symbol] {
+  font-size: var(--text-symbol);
+}
+
+.emoji-cell[aria-selected="true"] {
+  background: color-mix(in srgb, CanvasText var(--selected-row), transparent);
+}
+
+.launcher[data-pointer]:not([data-actions]) .emoji-cell:not([aria-selected="true"]):hover {
+  background: color-mix(in srgb, CanvasText var(--row-under-pointer), transparent);
+}
+
+/* While the actions are open, one of them is what is selected. */
+.launcher[data-actions] .emoji-cell[aria-selected="true"] {
+  background: var(--fill);
+}
+
+/* What tells two alike apart. */
+.emoji-name {
+  flex: 1;
+  min-width: 0;
+  padding-left: 12px;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

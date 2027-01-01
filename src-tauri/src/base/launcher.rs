@@ -235,6 +235,21 @@ pub fn show_from_items(app: &AppHandle, screen: Screen) {
     }
 }
 
+/// Shows the launcher with the screen, in the place of what it shows now: the user goes back
+/// from it to the items when they came from there. What is over the launcher closes.
+pub fn show_in_place(app: &AppHandle, screen: Screen) {
+    let ready = readiness(app).is_ready();
+    if !ready {
+        show(app, screen);
+        return;
+    }
+    app.state::<State>().over.close(app);
+    if let Some(visible) = is_visible() {
+        let asked = turns(app).show_in_place(screen, visible);
+        act(app, asked);
+    }
+}
+
 fn act(app: &AppHandle, asked: Do) {
     match asked {
         Do::Show => {

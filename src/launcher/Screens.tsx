@@ -2,9 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   type ExtensionToGo,
+  type EmojiSection,
   hideLauncher,
   launcherTurned,
   leaveClipboard,
+  leaveEmoji,
   onClipsChanged,
   onLauncherHidden,
   onLauncherShown,
@@ -12,11 +14,13 @@ import {
   onUninstallChanged,
   readExtensionUninstall,
   readUninstall,
+  searchEmoji,
   type Turn,
 } from "./backend";
 import { Clipboard } from "./clipboard/Clipboard";
 import { oncePictured, readFirst } from "./clipboard/first";
 import type { First } from "./clipboard/useWhole";
+import { EmojiScreen } from "./emoji/EmojiScreen";
 import { type FirstExtension, readFirst as readExtension } from "./extension/ask";
 import { Extension } from "./extension/Extension";
 import Launcher, { type LauncherHandle } from "./Launcher";
@@ -27,12 +31,13 @@ import { sizeOf } from "./windowSize";
 type Screen =
   | { of: "items"; round: number }
   | { of: "clipboard"; round: number; first: First; back: boolean }
+  | { of: "emoji"; round: number; first: EmojiSection[]; back: boolean }
   | { of: "uninstall"; round: number; first: FirstUninstall }
   | { of: "extension"; round: number; first: FirstExtension }
   | { of: "uninstallExtension"; round: number; extension: ExtensionToGo };
 
 // The screens of the launcher, one at a time in its window: the items, which the
-// page starts with, the clipboard history, uninstalling an app, an extension, and
+// page starts with, the clipboard history, the emoji, uninstalling an app, an extension, and
 // uninstalling an extension. Rust says when to turn to one. The page turns once it has what
 // that screen shows first, and says so: Rust shows the window once that is drawn, as macOS
 // shows it with what the page drew last. From a screen the user chose in the items they go
@@ -65,6 +70,8 @@ export function Screens() {
       // Where the window has room for the actions it is clear, and the screen would show there.
       await itemsRef.current?.closeActions();
       if (latest.current !== round) return;
+      // What an input method composes is typed first, and not lost with the input.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       // The text stays for when the user goes back.
       if (!back) itemsRef.current?.empty();
       setScreen(next);
@@ -74,6 +81,7 @@ export function Screens() {
       if (to === "uninstall") return readUninstalling(round, uninstallChanged.current);
       if (to === "extension") return readOpened(round);
       if (to === "uninstallExtension") return readToGo(round);
+      if (to === "emoji") return readEmoji(round, back);
       return readHistory(round, changed.current, back);
     }
 
@@ -113,6 +121,15 @@ export function Screens() {
           back={screen.back}
         />
       )}
+      {screen.of === "emoji" && (
+        <EmojiScreen
+          key={screen.round}
+          first={screen.first}
+          visible={visible}
+          onEscape={() => void (screen.back ? leaveEmoji() : hideLauncher())}
+          back={screen.back}
+        />
+      )}
       {screen.of === "uninstall" && (
         <Uninstall key={screen.round} first={screen.first} changes={uninstallChanges} />
       )}
@@ -129,6 +146,11 @@ export function Screens() {
 // The screen of the history, with what it shows first.
 async function readHistory(round: number, changes: number, back: boolean): Promise<Screen> {
   return { of: "clipboard", round, back, first: await readFirst(round, changes) };
+}
+
+// The screen of the emoji, with all of them.
+async function readEmoji(round: number, back: boolean): Promise<Screen> {
+  return { of: "emoji", round, back, first: await searchEmoji("") };
 }
 
 // The screen of the app that is uninstalled, or nothing when none is any more.

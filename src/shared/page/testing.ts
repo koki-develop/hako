@@ -6,6 +6,7 @@ import type { Hotkeys } from "./backend";
 export const firstHotkeys: Hotkeys = {
   launcher: "⌥ Space",
   clipboardHistory: "⇧ ⌘ V",
+  emoji: "⌃ ⌘ Space",
   leftHalf: "⌃ ⌥ ←",
   rightHalf: "⌃ ⌥ →",
   topHalf: "⌃ ⌥ ↑",
