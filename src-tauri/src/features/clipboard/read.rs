@@ -33,8 +33,8 @@ const LIMIT: Duration = Duration::from_secs(5);
 const SETTLED: Duration = Duration::from_millis(100);
 
 /// How long what was copied is looked at again when it is nothing Hako keeps. An
-/// app can put its forms there one by one, and on a busy Mac the text came 263 ms
-/// after its style. A paste from the history waits no longer than this for a copy
+/// app can put its forms there one by one, and on a busy Mac the text came up to a
+/// second after its style. A paste from the history waits no longer than this for a copy
 /// (`COPY_WAIT` in `take.rs`).
 const LATE: Duration = Duration::from_secs(1);
 
@@ -972,7 +972,7 @@ mod tests {
         assert_eq!(images(mixed), Err(Some(End::NotKept)));
     }
 
-    /// The longest time that was seen between the forms of one copy.
+    /// A time that was seen between the forms of one copy, on a busy Mac.
     const SEEN: u64 = 263;
 
     #[test]
