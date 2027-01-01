@@ -1,6 +1,6 @@
 // What emoji.json has beside the data it is made of: symbols that CLDR has no Japanese
-// name for, or one that says nothing to most people, words that it misses, and readings
-// that the dictionary gets wrong or does not know.
+// name for, or one that says nothing to most people, words that it misses, readings that the
+// dictionary gets wrong or does not know, and what comes first.
 
 // A symbol, its name in Japanese, what it reads as, its name in English, and what else it
 // is found by.
@@ -56,6 +56,79 @@ export const SYMBOLS: [string, string, string, string, ...string[]][] = [
     ];
   }),
 ];
+
+// The emoji that people send most, the most first. Of those that a word finds equally well,
+// these come before the others, but after those that the user takes. Chosen by what Unicode
+// found in 2019 (Emoji Frequency), with more of what is used at work and of things.
+export const OFTEN =
+  "😂 ❤️ 😍 🤣 😊 🙏 😭 😘 👍 😅 👏 😁 🔥 💕 💔 💖 💙 😢 🤔 😆 🙄 💪 😉 👌 🤗 💜 😔 😎 🎉 ✨ 😱 🌸 🙌 😋 💚 💛 🙂 🤩 😄 😀 😃 💯 👀 😡 ☀️ 😴 🌟 ⭐ 🌈 ✅ 🎂 💐 🌹 ☕ 🍺 🚀 ⚠️ ❌ ☔ 🎶 📱 🏠 🚗 ✈️ 📧 📝 📚 ⏰ 🐶 🐱 🙇 😲".split(
+    " ",
+  );
+
+// What one thinks of first with a word, where neither the data nor OFTEN says so. It shows
+// before all that the word finds, but for those as close that the user takes more.
+export const FIRST: Record<string, string[]> = {
+  "❤️": ["ハート", "好き", "すき", "love"],
+  "⭐": ["星", "ほし"],
+  "✨": ["sparkle"],
+  "😂": ["笑", "笑う", "わらう"],
+  "😀": ["顔", "かお", "face"],
+  "😊": ["happy", "笑顔", "えがお", "スマイル", "smile"],
+  "😭": ["泣", "涙", "なみだ"],
+  "😢": ["sad"],
+  "😡": ["angry"],
+  "😴": ["眠い", "ねむい", "good night"],
+  "😲": ["驚"],
+  "🤔": ["think"],
+  "🥵": ["暑い", "あつい", "hot"],
+  "🥶": ["寒い", "さむい"],
+  "💀": ["dead"],
+  "🎉": ["おめでとう"],
+  "🎂": ["誕生日", "たんじょうび"],
+  "👌": ["オッケー", "オーケー"],
+  "👍": ["thumbs"],
+  "👋": ["こんにちは"],
+  "✋": ["手", "て", "hand", "ハイタッチ", "high five"],
+  "👆": ["上", "うえ", "up"],
+  "👇": ["下", "した", "down"],
+  "👈": ["left"],
+  "👉": ["right"],
+  "⭕": ["丸", "まる"],
+  "❗": ["!"],
+  "❓": ["?", "質問", "しつもん", "question"],
+  "➡️": ["矢印", "やじるし", "arrow"],
+  "🐱": ["猫", "ねこ", "cat"],
+  "🐶": ["犬", "いぬ", "dog"],
+  "🐻": ["くま"],
+  "🐍": ["蛇", "へび"],
+  "🌸": ["花", "はな", "flower"],
+  "☔": ["rain"],
+  "⚡": ["雷", "かみなり", "thunder", "lightning"],
+  "❄️": ["雪", "ゆき", "snow"],
+  "🌙": ["月", "つき", "moon"],
+  "🌊": ["海", "うみ", "sea", "ocean"],
+  "💧": ["みず", "water"],
+  "🧊": ["氷", "こおり"],
+  "💥": ["爆発", "ばくはつ"],
+  "⚽": ["ボール", "ball"],
+  "🎮": ["game"],
+  "🚀": ["space"],
+  "🚗": ["car"],
+  "🚲": ["bike"],
+  "👑": ["king"],
+  "💰": ["お金", "おかね", "money"],
+  "💋": ["キス", "kiss"],
+  "✉️": ["手紙", "てがみ"],
+  "👀": ["見る", "みる"],
+  "📞": ["電話", "でんわ"],
+  "💼": ["仕事", "しごと"],
+  "📖": ["本", "ほん"],
+  "🏆": ["win"],
+  "🍽️": ["食べる", "たべる"],
+  "🆕": ["new"],
+  "🍚": ["rice"],
+  "🇯🇵": ["日本", "にほん", "japan"],
+};
 
 // What people look for an emoji or a symbol of CLDR by, which CLDR does not have.
 export const WORDS: Record<string, string[]> = {

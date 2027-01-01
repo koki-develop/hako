@@ -183,7 +183,7 @@ extension Checks {
                     try await Emoji.wait(hako, "the hotkey turns to the emoji") { $0.input == "" }
                     try await Keyboard.type(codes: [45, 14, 40, 31])
                     try await Emoji.wait(hako, "what is composed finds one") {
-                        $0.input == "ねこ" && $0.selected == "ネコ"
+                        $0.input == "ねこ" && $0.selected == "ネコの顔"
                     }
                     try await Keyboard.press(.enter)
                     try await holds("Enter ends the composing alone", in: hako, for: .seconds(1)) {

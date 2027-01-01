@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use serde::Serialize;
 
 use super::data::{Emoji, Kind};
-use super::search::{Closeness, search};
+use super::search::{Hit, search};
 use super::tone::Tone;
 
 /// How many of those used most are listed, which are two rows of the page.
@@ -62,10 +62,7 @@ pub fn listed(
     match search(emoji, query) {
         None => everything(emoji, weight, tone),
         Some(hits) => {
-            let hits = hits
-                .into_iter()
-                .map(|hit| (&emoji[hit.at], hit.closeness))
-                .collect();
+            let hits = hits.into_iter().map(|hit| (&emoji[hit.at], hit)).collect();
             found(hits, weight, tone)
         }
     }
@@ -92,17 +89,28 @@ fn everything(emoji: &[Emoji], weight: impl Fn(&Emoji) -> f64, tone: Tone) -> Ve
 }
 
 /// The emoji, then the symbols, or the other way around when the user takes one of the
-/// symbols more than any of the emoji.
-fn found(
-    mut hits: Vec<(&Emoji, Closeness)>,
-    weight: impl Fn(&Emoji) -> f64,
-    tone: Tone,
-) -> Vec<Section> {
-    hits.sort_by(|(one, close), (other, closer)| {
-        close
-            .cmp(closer)
+/// symbols more than any of the emoji. The closest come first, of those the ones the user
+/// takes most, and then those that people send most. What one thinks of first comes before
+/// them all, but for those as close that the user takes more.
+fn found(mut hits: Vec<(&Emoji, Hit)>, weight: impl Fn(&Emoji) -> f64, tone: Tone) -> Vec<Section> {
+    let place = |emoji: &Emoji| emoji.often.unwrap_or(usize::MAX);
+    hits.sort_by(|(one, hit), (other, than)| {
+        hit.closeness
+            .cmp(&than.closeness)
             .then_with(|| weight(other).total_cmp(&weight(one)))
+            .then(place(one).cmp(&place(other)))
     });
+    if let Some(at) = hits.iter().position(|(_, hit)| hit.is_first) {
+        let (first, hit) = hits.remove(at);
+        let (mut ahead, after): (Vec<_>, Vec<_>) = hits.into_iter().partition(|(emoji, one)| {
+            emoji.is_symbol() == first.is_symbol()
+                && one.closeness <= hit.closeness
+                && weight(emoji) > weight(first)
+        });
+        ahead.push((first, hit));
+        ahead.extend(after);
+        hits = ahead;
+    }
     let most = |symbols: bool| {
         hits.iter()
             .filter(|(emoji, _)| emoji.is_symbol() == symbols)
@@ -236,6 +244,53 @@ mod tests {
                 (Some(Heading::Of(Kind::Symbols)), vec!["♥", "♡"]),
             ]
         );
+    }
+
+    /// Return pastes the first right away.
+    #[test]
+    fn the_first_is_the_one_people_think_of() {
+        let all = all();
+        for (query, text) in [
+            ("ハート", "❤️"),
+            ("heart", "❤️"),
+            ("star", "⭐"),
+            ("ほし", "⭐"),
+            ("笑", "😂"),
+            ("わらう", "😂"),
+            ("泣", "😭"),
+            ("ok", "👌"),
+            ("いいね", "👍"),
+            ("good", "👍"),
+            ("ありがとう", "🙏"),
+            ("おめでとう", "🎉"),
+            ("火", "🔥"),
+            ("怒", "😡"),
+            ("花", "🌸"),
+            ("水", "💧"),
+            ("チョコ", "🍫"),
+            ("milk", "🥛"),
+            ("car", "🚗"),
+            ("矢印", "➡️"),
+        ] {
+            let sections = listed(&all, query, &HashMap::new(), Tone::None);
+            assert_eq!(sections[0].emoji[0].text, text, "{query}");
+        }
+        for emoji in &all {
+            for word in emoji.firsts() {
+                let sections = listed(&all, word, &HashMap::new(), Tone::None);
+                assert_eq!(sections[0].emoji[0].text, *emoji.text, "{word}");
+            }
+        }
+        let first = |query: &str, used: &str| {
+            let sections = listed(&all, query, &weights(&[(used, 9.0)]), Tone::None);
+            sections[0].emoji[0].text.clone()
+        };
+        // What the user takes comes before what people send most.
+        assert_eq!(first("party", "🥳"), "🥳");
+        assert_eq!(first("おめでとう", "🥳"), "🥳");
+        assert_eq!(first("ハート", "💙"), "💙");
+        // But not before one that is closer.
+        assert_eq!(first("star", "🤩"), "⭐");
     }
 
     #[test]

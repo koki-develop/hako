@@ -24,6 +24,8 @@ pub enum Closeness {
 pub struct Hit {
     pub at: usize,
     pub closeness: Closeness,
+    /// It is what one thinks of first with what was typed.
+    pub is_first: bool,
 }
 
 /// What was typed, as it is looked for.
@@ -58,10 +60,19 @@ impl Typed {
             Some(Closeness::Start)
         } else {
             all()
-                .any(|word| word.contains(key))
+                .any(|word| is_within(key, word))
                 .then_some(Closeness::Within)
         }
     }
+}
+
+/// Whether `key` is in `word`. When all of it is in English, only from where a word starts:
+/// "star" is not in "custard".
+fn is_within(key: &str, word: &str) -> bool {
+    let goes_on = |c: char| c.is_ascii_alphanumeric();
+    let is_english = key.is_ascii() && key.starts_with(goes_on);
+    word.match_indices(key)
+        .any(|(at, _)| !(is_english && word[..at].ends_with(goes_on)))
 }
 
 /// Those that `query` finds, in the order of the list. With spaces in it, each part has to
@@ -83,7 +94,11 @@ pub fn search(emoji: &[Emoji], query: &str) -> Option<Vec<Hit>> {
             (Some(one), Some(other)) => one.min(other),
             (one, other) => one.or(other)?,
         };
-        Some(Hit { at, closeness })
+        Some(Hit {
+            at,
+            closeness,
+            is_first: emoji.firsts().any(|word| word == whole.key),
+        })
     });
     Some(hits.collect())
 }
@@ -133,6 +148,33 @@ mod tests {
         assert_eq!(found("いわ"), one("🎉", Closeness::Within));
         assert_eq!(found("cat f"), one("🐱", Closeness::Start));
         assert_eq!(found("祝"), one("🎉", Closeness::Within));
+    }
+
+    /// Japanese is found anywhere, also after letters of English.
+    #[test]
+    fn english_is_found_from_where_a_word_starts() {
+        assert_eq!(found("popper"), one("🎉", Closeness::Within));
+        assert_eq!(found("opper"), []);
+        let list = read(
+            r#"[
+                {"text":"👕","group":"food","names":["Tシャツ","t-shirt"],"words":["what hat","24時間"]},
+                {"text":"🍮","group":"food","names":["プリン","custard"],"words":[]}
+            ]"#
+            .as_bytes(),
+        )
+        .unwrap();
+        let found = |query| {
+            let hits = search(&list, query).unwrap();
+            hits.iter()
+                .map(|hit| &*list[hit.at].text)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(found("シャツ"), ["👕"]);
+        assert_eq!(found("リン"), ["🍮"]);
+        assert_eq!(found("4時"), ["👕"]);
+        // It is at the end of another word first.
+        assert_eq!(found("hat"), ["👕"]);
+        assert_eq!(found("star"), [""; 0]);
     }
 
     #[test]

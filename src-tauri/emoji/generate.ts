@@ -7,7 +7,7 @@
 // AGENTS.md says when to run it.
 import { join } from "node:path";
 
-import { PARTS, READINGS, SYMBOLS, WORDS } from "./words";
+import { FIRST, OFTEN, PARTS, READINGS, SYMBOLS, WORDS } from "./words";
 
 type Row = {
   text: string;
@@ -19,6 +19,10 @@ type Row = {
   tones?: string[];
   // What of it an older macOS may not draw: all of it, or those with a skin tone.
   newer?: "itself" | "tones";
+  // Its place among those that people send most.
+  often?: number;
+  // The words of FIRST in words.ts.
+  first?: string[];
 };
 type Annotations = Record<string, { default?: string[]; tts?: string[] }>;
 type Emoji = {
@@ -72,7 +76,7 @@ const [japanese, english, emoji, tokenizer] = await Promise.all([
 const unread = new Set<string>();
 // What of words.ts some word needed.
 const used = new Set<string>();
-const rows = [...rowsOfEmoji(), ...rowsOfSymbols()];
+const rows = [...rowsOfEmoji(), ...rowsOfSymbols()].map(withFirst);
 check();
 // One on each line, for a diff that says of which a change is.
 const lines = rows.map((row) => JSON.stringify(row)).join(",\n");
@@ -108,6 +112,7 @@ function rowsOfEmoji(): Row[] {
       );
       return {
         ...row(text, group),
+        ...(OFTEN.includes(text) && { often: OFTEN.indexOf(text) }),
         ...(toned.length === 5 && { tones: toned.map((skin) => skin.emoji) }),
         ...(version > DRAWN_BY_ALL
           ? { newer: "itself" as const }
@@ -155,6 +160,14 @@ function row(text: string, group: string): Row {
   return { text, group, names, words: [...all] };
 }
 
+function withFirst(one: Row): Row {
+  const first = FIRST[one.text];
+  if (first === undefined) return one;
+  const known = new Set([...one.names, ...one.words].map((word) => word.toLowerCase()));
+  const added = first.filter((word) => !known.has(word.toLowerCase()));
+  return { ...one, words: [...one.words, ...added], first };
+}
+
 // What a word with kanji reads as, in hiragana.
 function read(word: string): string[] {
   if (!KANJI.test(word)) return [];
@@ -186,7 +199,10 @@ function check(): void {
   const unused = [...Object.keys(READINGS), ...Object.keys(PARTS)].filter(
     (word) => !used.has(word),
   );
-  unused.push(...Object.keys(WORDS).filter((text) => rows.every((one) => one.text !== text)));
+  const needed = [...Object.keys(WORDS), ...Object.keys(FIRST)];
+  unused.push(...needed.filter((text) => rows.every((one) => one.text !== text)));
+  const often = new Set(rows.flatMap((one) => (one.often === undefined ? [] : [one.text])));
+  unused.push(...OFTEN.filter((text) => !often.has(text)));
   if (unused.length > 0) throw new Error(`no word needs these any more: ${unused.join(" ")}`);
 }
 
