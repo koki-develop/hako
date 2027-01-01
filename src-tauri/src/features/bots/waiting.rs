@@ -32,6 +32,9 @@ pub struct Waiting {
     held: bool,
     /// What Claude Code began to read since it last ended an answer.
     begun: Vec<Text>,
+    /// The IDs of those of them that it has in the conversation that it keeps.
+    #[serde(default)]
+    kept: HashSet<String>,
     asked: Vec<Asked>,
 }
 
@@ -291,21 +294,36 @@ impl Waiting {
 
     /// Takes in a line of Claude Code, which can be the end of an answer. A hook of
     /// the user can hold back what was said, and when it is stopped then, Claude
-    /// never gets that.
+    /// never gets that. A skill with an agent of its own ends with no answer of Claude
+    /// either, but Claude Code has kept what was said by then, and Claude gets it with what
+    /// is said next.
     pub fn ended_one(&mut self, line: &str) -> Back {
         #[derive(Deserialize)]
         struct Line {
             r#type: String,
+            #[serde(rename = "isReplay", default)]
+            is_replay: bool,
+            timestamp: Option<String>,
             terminal_reason: Option<String>,
             num_turns: Option<u64>,
         }
-        let line = serde_json::from_str::<Line>(line);
-        let Some(line) = line.ok().filter(|line| line.r#type == "result") else {
+        let Ok(line) = serde_json::from_str::<Line>(line) else {
             return Back::default();
         };
-        let begun = std::mem::take(&mut self.begun);
+        // Texts that it reads together come one by one, and only the last says when: that
+        // is the one that it keeps, with all of them in it.
+        if line.is_replay && line.timestamp.is_some() {
+            let ids = self.begun.iter().map(|text| text.id.clone());
+            self.kept.extend(ids);
+        }
+        if line.r#type != "result" {
+            return Back::default();
+        }
+        let mut begun = std::mem::take(&mut self.begun);
+        let kept = std::mem::take(&mut self.kept);
         let why = line.terminal_reason.unwrap_or_default();
         if why.starts_with("aborted") && line.num_turns == Some(0) {
+            begun.retain(|text| !kept.contains(&text.id));
             joined(begun)
         } else {
             Back::default()
@@ -323,7 +341,7 @@ impl Waiting {
                 What::One { id, back: false } => drop(take(&mut self.queue, &id)),
             }
         }
-        self.begun.clear();
+        self.rests();
         let back = self.back(&all);
         self.given.clear();
         self.held = true;
@@ -334,6 +352,7 @@ impl Waiting {
     /// end an answer to each command of its own.
     pub fn rests(&mut self) {
         self.begun.clear();
+        self.kept.clear();
     }
 
     fn ids(&self) -> Vec<String> {
@@ -621,5 +640,37 @@ mod tests {
                 Back::default()
             );
         }
+    }
+
+    #[test]
+    fn what_claude_code_kept_stays_when_the_bot_was_stopped() {
+        let stopped = r#"{"type":"result","terminal_reason":"aborted_streaming","num_turns":0}"#;
+        // It says when something was said only in what it keeps.
+        let says = |id: &str, more: &str| {
+            format!(r#"{{"type":"user","uuid":"{id}","isReplay":true{more}}}"#)
+        };
+        let kept = r#","timestamp":"t""#;
+        for (lines, back) in [
+            (vec![says("b", kept)], Back::default()),
+            (vec![says("a", ""), says("b", kept)], Back::default()),
+            (vec![says("a", "")], got("a\nb", &["a", "b"])),
+        ] {
+            let mut waiting = waiting(&["a", "b", "c"]);
+            waiting.began("a");
+            waiting.began("b");
+            for line in lines {
+                assert_eq!(waiting.ended_one(&line), Back::default());
+            }
+            assert_eq!(waiting.ended_one(stopped), back);
+            // Only what was read by then.
+            waiting.began("c");
+            assert_eq!(waiting.ended_one(stopped), got("c", &["c"]));
+        }
+
+        let mut waiting = waiting(&["a", "b"]);
+        waiting.began("a");
+        waiting.ended_one(&says("a", kept));
+        waiting.began("b");
+        assert_eq!(waiting.ended_one(stopped), got("b", &["b"]));
     }
 }

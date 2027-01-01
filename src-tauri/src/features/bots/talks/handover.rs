@@ -423,6 +423,7 @@ mod tests {
             include_str!("handover/3.json"),
             include_str!("handover/4.json"),
             include_str!("handover/5.json"),
+            include_str!("handover/6.json"),
         ];
         for sample in samples {
             let got: Got = serde_json::from_str(sample).unwrap();

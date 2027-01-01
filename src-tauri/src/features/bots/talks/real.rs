@@ -2215,11 +2215,7 @@ fn offers_the_commands_and_skills_there_are_also_new_ones() {
 #[ignore = "needs Claude Code"]
 fn shows_what_a_skill_with_an_agent_of_its_own_answered_also_after_hako_quit() {
     let (folder, _, _, bot, claude_code) = ready();
-    for name in ["look", "bg"] {
-        let skill = folder.join(format!("home/.claude/skills/{name}/SKILL.md"));
-        fs::create_dir_all(skill.parent().unwrap()).unwrap();
-        fs::write(skill, "---\ndescription: 見る\ncontext: fork\n---\nLook.").unwrap();
-    }
+    skills(&folder, &[("look", "Look."), ("bg", "Look.")]);
     let mut first = hako(&folder, &bot, &claude_code);
     for text in ["/look", "/code-review", "/bg", "/context", "次"] {
         first.say(text);
@@ -2237,9 +2233,67 @@ fn shows_what_a_skill_with_an_agent_of_its_own_answered_also_after_hako_quit() {
         "fine",
     ];
     assert_eq!(first.shown(), shown);
+    let is_command = |item: &&Item| matches!(&item.what, Shown::Said { parts } if matches!(parts[..], [Part::Command(_)]));
+    assert_eq!(first.items.iter().filter(is_command).count(), 4);
     let items = first.quit();
     let next = hako(&folder, &bot, &claude_code);
     assert_eq!(next.items, items);
+}
+
+/// Claude Code keeps what was said, and Claude gets it with what is said next. It is there as
+/// any other text that Claude did not answer to, and what the user writes meanwhile is not
+/// touched.
+#[test]
+#[ignore = "needs Claude Code"]
+fn a_skill_with_an_agent_of_its_own_stays_in_the_conversation_when_it_is_stopped() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    skills(&folder, &[("slow", "long")]);
+    let mut first = hako(&folder, &bot, &claude_code);
+    first.send("/slow");
+    while questions.lock().unwrap().is_empty() {
+        thread::sleep(Duration::from_millis(20));
+    }
+    let draft = vec!["打ちかけ".into()];
+    first.talks.write_draft(&bot, draft.clone(), None);
+    first.talks.stop(&bot).unwrap();
+    first.until_idle();
+    let command = Part::Command("/slow".into());
+    let is_said = |item: &Item| {
+        item.what
+            == Shown::Said {
+                parts: vec![command.clone()],
+            }
+    };
+    assert!(first.items.len() == 1 && is_said(&first.items[0]));
+    assert!(first.returned.is_empty());
+    let (drafts, returned) = first.talks.written();
+    assert!(drafts[&bot] == draft && returned.is_empty());
+
+    first.say("次");
+    assert!(questions.lock().unwrap().last().unwrap().contains("/slow"));
+    // Claude Code may have begun with it by then or not.
+    for wait in (0..10).map(|number| number * 10) {
+        let (said, back) = (first.items.len(), first.returned.len());
+        first.send("/slow");
+        thread::sleep(Duration::from_millis(wait));
+        first.talks.stop(&bot).unwrap();
+        first.until_idle();
+        let is_back = first.returned.len() > back;
+        assert_ne!(is_back, first.items[said..].iter().any(is_said), "{wait}");
+    }
+    let items = first.quit();
+    let next = hako(&folder, &bot, &claude_code);
+    assert_eq!(next.items, items);
+}
+
+/// Skills of the user with an agent of their own, by their names and what they say.
+fn skills(folder: &Folder, skills: &[(&str, &str)]) {
+    for (name, says) in skills {
+        let skill = folder.join(format!("home/.claude/skills/{name}/SKILL.md"));
+        fs::create_dir_all(skill.parent().unwrap()).unwrap();
+        let skill_text = format!("---\ndescription: 見る\ncontext: fork\n---\n{says}");
+        fs::write(skill, skill_text).unwrap();
+    }
 }
 
 /// An image of 30x20 and one of 40x20.
@@ -2271,6 +2325,7 @@ fn images_and_files_are_where_the_user_put_them_for_claude_and_after_hako_quit()
     let skill = folder.join("home/.claude/skills/look/SKILL.md");
     fs::create_dir_all(skill.parent().unwrap()).unwrap();
     fs::write(skill, "---\ndescription: a\n---\nThis is a skill.").unwrap();
+    skills(&folder, &[("aside", "This has an agent.")]);
     let inside = folder.join("日本 語 [1]");
     fs::create_dir(&inside).unwrap();
     for name in ["a.log", "b.log", "C#.log"] {
@@ -2332,8 +2387,14 @@ fn images_and_files_are_where_the_user_put_them_for_claude_and_after_hako_quit()
     hako.until_idle();
     let question = last();
     assert!(question.contains("This is a skill.") && question.contains("0.6.0 [画像1] を見て"));
-    assert!(matches!(&hako.items.iter().rev().nth(1).unwrap().what,
-        Shown::Said { parts } if matches!(parts[..], [Part::Command(_), _, Part::Image(_), _])));
+    let is_command_with_image = |hako: &Hako| {
+        matches!(&hako.items.iter().rev().nth(1).unwrap().what,
+            Shown::Said { parts } if matches!(parts[..], [Part::Command(_), _, Part::Image(_), _]))
+    };
+    assert!(is_command_with_image(&hako));
+    hako.send_parts(&["/aside 0.6.0 ".into(), image(0, None), " を見て".into()]);
+    hako.until_idle();
+    assert!(last().contains("This has an agent.") && is_command_with_image(&hako));
 
     // Neither is a command.
     hako.send_parts(&[image(0, None), "/look".into()]);
@@ -2359,7 +2420,7 @@ fn images_and_files_are_where_the_user_put_them_for_claude_and_after_hako_quit()
     assert!(last().contains("途中 [画像1]"));
 
     let said = said_in(&hako.items);
-    assert_eq!(said.len(), 12);
+    assert_eq!(said.len(), 13);
     drop(talks);
     hako.quit();
     let next = self::hako(&folder, &bot, &claude_code);
