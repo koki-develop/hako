@@ -12,6 +12,7 @@ public enum SettingsWindow: OrdinaryWindow {
         case general = "一般"
         case apps = "アプリ"
         case clipboardHistory = "クリップボード履歴"
+        case emoji = "絵文字と記号"
         case windows = "ウィンドウ"
     }
 
@@ -19,6 +20,7 @@ public enum SettingsWindow: OrdinaryWindow {
     public enum Hotkey: String, Sendable {
         case launcher = "ランチャーを開く"
         case clipboardHistory = "履歴を開く"
+        case emoji = "絵文字と記号を開く"
         case switcher = "ウィンドウを切り替える"
         case leftHalf = "左半分"
         case rightHalf = "右半分"
@@ -49,7 +51,20 @@ public enum SettingsWindow: OrdinaryWindow {
         case .general: launchAtLogin(in: hako) != nil
         case .apps: !apps(in: hako).isEmpty
         case .clipboardHistory: hotkey(.clipboardHistory, in: hako) != nil
+        case .emoji: hotkey(.emoji, in: hako) != nil
         case .windows: hotkey(.leftHalf, in: hako) != nil
+        }
+    }
+
+    /// Clicks the emoji with the color of the skin that is called so.
+    public static func pressTone(_ name: String, in hako: Hako) async throws {
+        let tones = window(of: hako).map { all("AXRadioButton", in: $0) } ?? []
+        guard let tone = tones.first(where: { words(of: $0) == name }) else {
+            throw CheckFailure("the settings have no \(name), only \(tones.map(words))")
+        }
+        try await click(Accessibility.frame(tone))
+        try await wait(for: "\(name) is chosen", in: hako) {
+            Accessibility.attribute(tone, "AXValue") as? Int == 1
         }
     }
 

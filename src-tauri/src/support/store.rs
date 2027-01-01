@@ -9,7 +9,7 @@
 //! are opened, and started again when they are broken, by what is here.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use rusqlite::{Connection, ErrorCode};
@@ -31,6 +31,15 @@ const MIGRATIONS: &[M<'static>] = &[
         ) STRICT;
         CREATE INDEX item_uses_used_at ON item_uses (used_at);",
     ),
+    // The emoji and symbols that were taken: how much each counted when it last was, in
+    // milliseconds since 1970. See features/emoji/uses.rs.
+    M::up(
+        "CREATE TABLE emoji_uses (
+            emoji TEXT PRIMARY KEY,
+            weight REAL NOT NULL,
+            used_at INTEGER NOT NULL
+        ) STRICT;",
+    ),
 ];
 
 /// What SQLite takes for a database in memory instead of a file.
@@ -41,9 +50,10 @@ pub const IN_MEMORY: &str = ":memory:";
 /// when Hako is started twice.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The open database. One connection, shared.
+/// The open database. One connection, which every clone of it shares.
+#[derive(Clone)]
 pub struct Store {
-    connection: Mutex<Connection>,
+    connection: Arc<Mutex<Connection>>,
 }
 
 impl Store {
@@ -77,7 +87,7 @@ impl Store {
             .to_latest(&mut connection)
             .expect("the migrations apply to an empty database");
         Store {
-            connection: Mutex::new(connection),
+            connection: Arc::new(Mutex::new(connection)),
         }
     }
 
@@ -93,7 +103,7 @@ impl Store {
         configure(&connection)?;
         migrations.to_latest(&mut connection)?;
         Ok(Store {
-            connection: Mutex::new(connection),
+            connection: Arc::new(Mutex::new(connection)),
         })
     }
 

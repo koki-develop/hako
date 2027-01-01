@@ -23,6 +23,7 @@ The parts there are, and what each is for. Take one of these before you make ano
 | turn on or off                                       | a switch, strong when on, which acts at once                                                                                                    |
 | choose one or some of a few that are all shown       | the marks of `bots/asking/Choices.tsx`                                                                                                          |
 | choose one of many in what is asked                  | the menu of macOS, with the edge of a field (`bots/asking/Form.tsx`)                                                                            |
+| choose one of many by how it looks                   | the grid of `launcher/emoji/`, with the name of the one that is selected in words below                                                         |
 | show which row or thing is chosen                    | `--chosen` in a list, a ✓ in a menu, a dark line around a picture                                                                               |
 | show what is decided on: a command, a plan, a URL    | a grey surface with a faint line, below the question (`bots/asking/Asking.tsx`)                                                                 |
 | ask before something is lost                         | `Question.tsx`                                                                                                                                  |
@@ -56,7 +57,7 @@ Others go by the same: Raycast has the name of the main action white and the nex
 ## Shade
 
 - Dark is what can be opened or is decided by, and quiet what only goes with it, such as a line under one of several options. In the list of the Bots a worker, which opens, is dark, and the last words of a Bot are quiet. The note under a question is dark: it says what is lost.
-- Under the list of the launcher only what Return does is dark and bold, as it happens next.
+- Under the list of the launcher only what Return does is dark and bold, as it happens next. The name of the selected emoji there is dark too: it is what Return pastes.
 - A link in a sentence has an underline, as bold there would look like a heading.
 
 ## Black, white and blue

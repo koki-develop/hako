@@ -35,21 +35,21 @@ pub fn now() -> i64 {
 
 /// An item's weight as it was at a time.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Weight {
-    value: f64,
-    at: i64,
+pub struct Weight {
+    pub value: f64,
+    pub at: i64,
 }
 
 impl Weight {
     /// The weight at `now`. A time before the weight's, as after the clock
     /// was put back, counts as no time at all.
-    fn at(self, now: i64) -> f64 {
+    pub fn at(self, now: i64) -> f64 {
         let elapsed = (now - self.at).max(0) as f64;
         self.value * (-elapsed / HALF_LIFE).exp2()
     }
 
     /// The weight after one more opening at `now`.
-    fn opened(self, now: i64) -> Weight {
+    pub fn opened(self, now: i64) -> Weight {
         Weight {
             value: self.at(now) + 1.0,
             at: self.at.max(now),
@@ -77,22 +77,17 @@ pub struct Usage {
 }
 
 impl Usage {
-    /// Starts keeping openings in `store`, and reads the ones it has, after
-    /// deleting those too old to count. A database whose openings cannot be
-    /// read is not kept in: [`Store::open`] makes a new one when it is damaged.
-    pub fn attach(&self, store: Store, now: i64) -> Result<(), Failure> {
-        let opened = read(&store, now)?;
+    /// Starts keeping openings in `store`, which has those that were `kept`. Once.
+    pub fn attach(&self, store: Store, kept: Kept) {
         if self.store.set(store).is_err() {
-            return Err(Failure::Other(
-                "the openings already have a database".to_owned(),
-            ));
+            log::error!("the openings already have a database");
+            return;
         }
         let mut weights = self.lock();
-        for (item, at) in opened {
+        for (item, at) in kept.0 {
             let weight = weights.entry(item).or_insert(Weight { value: 0.0, at });
             *weight = weight.opened(at);
         }
-        Ok(())
     }
 
     /// Records that the item with `id` was opened at `now`: in the database
@@ -130,11 +125,17 @@ impl Usage {
     }
 }
 
-/// Deletes the openings too old to count, and reads the rest, oldest first.
-fn read(store: &Store, now: i64) -> Result<Vec<(String, i64)>, Failure> {
+/// The openings in a database, oldest first: the item, and when.
+pub struct Kept(Vec<(String, i64)>);
+
+/// Deletes the openings too old to count, and reads the rest. It is apart from
+/// [`Usage::attach`] so that nothing is kept in a database before all that Hako remembers
+/// in it could be read: [`Store::open`] makes a new one when it is damaged.
+pub fn read(store: &Store, now: i64) -> Result<Kept, Failure> {
     let connection = store.connection();
     forget_old(&connection, now)?;
     read_all(&connection)
+        .map(Kept)
         .map_err(|error| Failure::from(error).during("could not read the openings"))
 }
 
@@ -257,13 +258,13 @@ mod tests {
         let folder = Folder::new();
         let path = folder.join(FILE_NAME);
         let first = Usage::default();
-        Store::open(&path, |store| first.attach(store, NOW)).unwrap();
+        Store::open(&path, |store| attach(&first, store)).unwrap();
         first.record("app:/a", NOW - 30 * DAY).unwrap();
         first.record("app:/a", NOW).unwrap();
         drop(first);
 
         let next = Usage::default();
-        Store::open(&path, |store| next.attach(store, NOW)).unwrap();
+        Store::open(&path, |store| attach(&next, store)).unwrap();
 
         assert!(close(next.weights(NOW).of("app:/a"), 1.5));
     }
@@ -282,7 +283,7 @@ mod tests {
                 .unwrap();
         }
         let usage = Usage::default();
-        usage.attach(store, NOW).unwrap();
+        attach(&usage, store).unwrap();
 
         let connection = usage.store.get().unwrap().connection();
         let mut statement = connection.prepare("SELECT used_at FROM item_uses").unwrap();
@@ -324,7 +325,7 @@ mod tests {
             .execute("DROP TABLE item_uses", [])
             .unwrap();
         let usage = Usage::default();
-        assert!(usage.attach(store, NOW).is_err());
+        assert!(attach(&usage, store).is_err());
 
         assert!(usage.store.get().is_none());
         usage.record("app:/a", NOW).unwrap();
@@ -366,9 +367,15 @@ mod tests {
         file.write_all(&vec![0; size as usize]).unwrap();
     }
 
+    fn attach(usage: &Usage, store: Store) -> Result<(), Failure> {
+        let kept = read(&store, NOW)?;
+        usage.attach(store, kept);
+        Ok(())
+    }
+
     fn open(path: &Path) -> Result<Usage, String> {
         let usage = Usage::default();
-        Store::open(path, |store| usage.attach(store, NOW))?;
+        Store::open(path, |store| attach(&usage, store))?;
         Ok(usage)
     }
 
@@ -484,7 +491,7 @@ mod tests {
     #[test]
     fn remembers_an_opening_it_could_not_keep_and_says_so() {
         let usage = Usage::default();
-        usage.attach(Store::in_memory(), NOW).unwrap();
+        attach(&usage, Store::in_memory()).unwrap();
         usage
             .store
             .get()

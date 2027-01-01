@@ -2,6 +2,7 @@ pub mod apps;
 #[cfg(feature = "bots")]
 pub mod bots;
 pub mod clipboard;
+pub mod emoji;
 pub mod extensions;
 pub mod switcher;
 pub mod system_settings;

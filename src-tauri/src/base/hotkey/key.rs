@@ -102,6 +102,15 @@ impl Hotkey {
         key: TAB,
         ..Hotkey::OPTION_SPACE
     };
+
+    pub const CONTROL_COMMAND_SPACE: Hotkey = Hotkey {
+        key: SPACE,
+        control: true,
+        option: false,
+        shift: false,
+        command: true,
+    };
+
     pub const fn control_option(key: u16) -> Hotkey {
         Hotkey {
             key,

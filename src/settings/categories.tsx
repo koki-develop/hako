@@ -6,6 +6,7 @@ import type { ComponentType } from "react";
 import type { Settings } from "../shared/page/useSettings";
 import Apps from "./Apps";
 import ClipboardHistory from "./ClipboardHistory";
+import Emoji from "./Emoji";
 import General from "./General";
 import Windows from "./Windows";
 
@@ -41,6 +42,12 @@ export const categories: readonly [Category, ...Category[]] = [
     name: "クリップボード履歴",
     icon: "M5.6 2.9H4.4A1.4 1.4 0 0 0 3 4.3v8.3A1.4 1.4 0 0 0 4.4 14h7.2a1.4 1.4 0 0 0 1.4-1.4V4.3a1.4 1.4 0 0 0-1.4-1.4h-1.2M6.6 1.7h2.8a1 1 0 0 1 1 1v.7a1 1 0 0 1-1 1H6.6a1 1 0 0 1-1-1v-.7a1 1 0 0 1 1-1M5.7 7.6h4.6M5.7 10.4h4.6",
     Page: ClipboardHistory,
+  },
+  {
+    key: "emoji",
+    name: "絵文字と記号",
+    icon: "M13.6 8a5.6 5.6 0 1 1-11.2 0a5.6 5.6 0 1 1 11.2 0M6.1 6.4v.5M9.9 6.4v.5M5.6 9.5a3 3 0 0 0 4.8 0",
+    Page: Emoji,
   },
   {
     key: "windows",

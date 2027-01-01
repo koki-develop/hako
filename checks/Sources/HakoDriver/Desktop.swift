@@ -83,38 +83,64 @@ public enum Desktop {
         return CGPoint(x: display.minX + display.width * 0.65, y: display.minY + 10)
     }
 
-    /// Chooses to quit the app with the name in the menu of its Dock icon. The menu also has
-    /// what forces the app to quit, which shows while Option is held.
-    public static func quitInTheDock(_ name: String) throws {
-        let items = try osascript(
-            """
-            tell application "System Events" to tell process "Dock"
-              set icon to UI element "\(name)" of list 1
-              perform action "AXShowMenu" of icon
-              delay 1
-              set found to name of menu items of menu 1 of icon
-              click menu item "Quit" of menu 1 of icon
-              return found
-            end tell
-            """)
-        say("the menu of \(name) in the Dock had: \(items)")
+    /// Chooses to quit the app in the menu of its Dock icon. The menu also has what forces
+    /// the app to quit, which shows while Option is held.
+    public static func quitInTheDock(_ hako: Hako) async throws {
+        let app = URL(filePath: try HakoApp.path()).standardizedFileURL.path
+        // One that ran from another folder before can have left an icon of the same name.
+        let icons = dockIcons("Hako")
+        guard let icon = icons.first(where: { address($0) == app }) else {
+            throw CheckFailure("the Dock has no icon of \(app), only of \(icons.map(address))")
+        }
+        AXUIElementPerformAction(icon, kAXShowMenuAction as CFString)
+        // It takes more than a second to show the first time on a Mac.
+        try await wait(
+            for: "the menu of the Dock icon has Quit", in: hako,
+            seen: "\(menuItems(of: icon).map(title))"
+        ) {
+            menuItems(of: icon).contains { title($0) == "Quit" }
+        }
+        let items = menuItems(of: icon)
+        say("the menu of Hako in the Dock had: \(items.map(title))")
+        guard let quit = items.first(where: { title($0) == "Quit" }) else {
+            throw CheckFailure("the menu of the Dock icon is gone")
+        }
+        AXUIElementPerformAction(quit, kAXPressAction as CFString)
+    }
+
+    private static func title(_ element: AXUIElement) -> String {
+        Accessibility.attribute(element, "AXTitle") as? String ?? ""
+    }
+
+    /// Where the app of a Dock icon is.
+    private static func address(_ icon: AXUIElement) -> String {
+        (Accessibility.attribute(icon, "AXURL") as? URL)?.standardizedFileURL.path ?? ""
+    }
+
+    private static func menuItems(of icon: AXUIElement) -> [AXUIElement] {
+        Accessibility.children(icon).flatMap(Accessibility.children)
     }
 
     /// The middle of the Dock icon with the name, in points from the top left of
     /// the screens.
     public static func dockIcon(_ name: String) throws -> CGPoint {
+        guard let icon = dockIcons(name).first else {
+            throw CheckFailure("the Dock has no icon of \(name)")
+        }
+        let frame = Accessibility.frame(icon)
+        return CGPoint(x: frame.midX, y: frame.midY)
+    }
+
+    /// From the left.
+    private static func dockIcons(_ name: String) -> [AXUIElement] {
         guard
             let dock = NSRunningApplication.runningApplications(
                 withBundleIdentifier: "com.apple.dock"
             ).first,
             let list = Accessibility.find(
-                "AXList", in: AXUIElementCreateApplication(dock.processIdentifier)),
-            let icon = Accessibility.children(list).first(where: {
-                Accessibility.attribute($0, "AXTitle") as? String == name
-            })
-        else { throw CheckFailure("the Dock has no icon of \(name)") }
-        let frame = Accessibility.frame(icon)
-        return CGPoint(x: frame.midX, y: frame.midY)
+                "AXList", in: AXUIElementCreateApplication(dock.processIdentifier))
+        else { return [] }
+        return Accessibility.children(list).filter { title($0) == name }
     }
 
     /// How many windows of folders the Finder shows. The desktop is a window of

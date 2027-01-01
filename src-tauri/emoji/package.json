@@ -1,0 +1,11 @@
+{
+  "name": "hako-emoji",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "cldr-annotations-derived-full": "49.1.0",
+    "cldr-annotations-full": "49.1.0",
+    "emojibase-data": "18.0.0",
+    "kuromoji": "0.1.2"
+  }
+}

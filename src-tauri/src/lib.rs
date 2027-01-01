@@ -30,16 +30,21 @@ fn is_first_start(app: &AppHandle) -> bool {
         .is_ok_and(|folder| !folder.join(support::store::FILE_NAME).exists())
 }
 
-/// Opens the database in Hako's data folder and has `usage` keep what was
+/// Opens the database in Hako's data folder and has `usage`, and the emoji, keep what was
 /// used there. Without it, Hako remembers what was used until it quits.
 fn remember(app: &AppHandle, usage: &support::usage::Usage) {
+    let emoji = &app.state::<features::emoji::screen::State>().uses;
     let opened = app
         .path()
         .app_data_dir()
         .map_err(|error| format!("could not find Hako's data folder: {error}"))
         .and_then(|folder| {
             support::store::Store::open(&folder.join(support::store::FILE_NAME), |store| {
-                usage.attach(store, support::usage::now())
+                let kept = support::usage::read(&store, support::usage::now())?;
+                let emoji_kept = features::emoji::uses::read(&store)?;
+                usage.attach(store.clone(), kept);
+                emoji.attach(store, emoji_kept);
+                Ok(())
             })
         });
     match opened {
@@ -155,6 +160,7 @@ pub fn run() {
         .manage(base::permissions::steps::State::default())
         .manage(app::quit::State::default())
         .manage(app::welcome::State::default())
+        .manage(features::emoji::screen::State::default())
         .manage(features::switcher::State::new(Arc::clone(&icons)))
         .manage(base::taking::State::default())
         .manage(base::toast::State::default())
@@ -232,6 +238,9 @@ pub fn run() {
             features::clipboard::screen::delete_all_clips,
             features::clipboard::screen::keep_clips_for,
             features::clipboard::take::take_clip,
+            features::emoji::screen::search_emoji,
+            features::emoji::screen::take_emoji,
+            features::emoji::screen::leave_emoji,
             features::extensions::search_extension,
             features::extensions::run_extension_action,
             features::extensions::hide_after_extension,
@@ -409,6 +418,7 @@ pub fn run() {
             features::bots::screen::start(app);
             base::items::refresh(app);
             base::launcher::finish(app);
+            features::emoji::screen::start(app);
             features::switcher::start(app);
             // The welcome has the hotkeys listened for once it asks for one.
             let welcomed = shown == Shown::Welcome && app::welcome::open(app);

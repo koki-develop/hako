@@ -16,6 +16,10 @@
   --text-title: 18px;
   /* What is typed into the launcher, and its answer, found at once by someone who looks up. */
   --text-input: 22px;
+  /* An emoji to choose by how it looks, so larger than an icon in a row. */
+  --text-emoji: 34px;
+  /* A symbol beside those. Its lines are stronger than those of an emoji, so it is smaller. */
+  --text-symbol: 26px;
   /* The heading of the first start, beside the large logo. */
   --text-welcome: 28px;
 

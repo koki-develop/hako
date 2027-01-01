@@ -121,7 +121,7 @@ export function launcherDrawn(): Promise<void> {
 // The screen the page is to show, and the number to say back once it does. The user goes
 // `back` from it to the items when they chose it there.
 export type Turn = {
-  to: "items" | "clipboard" | "uninstall" | "extension" | "uninstallExtension";
+  to: "items" | "clipboard" | "uninstall" | "extension" | "uninstallExtension" | "emoji";
   round: number;
   back: boolean;
 };
@@ -222,7 +222,8 @@ export function findFiles(id: number): Promise<Found[]> {
 
 // What to do with a clip or an answer: paste it into the app the user came from, or
 // only leave it on the clipboard.
-export type How = "paste" | "pasteTextAlone" | "copy";
+export type How = TakeHow | "pasteTextAlone";
+export type TakeHow = "paste" | "copy";
 
 // Takes a clip out of the history, which hides the launcher, or the history alone when
 // it is over the launcher. It answers once that is done, or once nothing comes of it:
@@ -252,6 +253,42 @@ export function deleteAllClips(): Promise<void> {
 // Rust says so when the history has changed, such as when it has been read.
 export function onClipsChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("clips-changed", handler);
+}
+
+// An emoji or a symbol, with the color of the skin the user chose.
+export type Emoji = { text: string; name: string; symbol: boolean };
+
+// What the emoji of a section have in common. `emoji` are those that were found and are no
+// symbols.
+export type EmojiHeading =
+  | "used"
+  | "emoji"
+  | "people"
+  | "nature"
+  | "food"
+  | "travel"
+  | "activities"
+  | "objects"
+  | "marks"
+  | "flags"
+  | "symbols";
+
+// Some emoji, under a heading unless they are all of one sort.
+export type EmojiSection = { heading: EmojiHeading | null; emoji: Emoji[] };
+
+// Those that the text finds, or all of them without one. None of the sections is empty.
+export function searchEmoji(query: string): Promise<EmojiSection[]> {
+  return invoke<EmojiSection[]>("search_emoji", { query });
+}
+
+// Takes the emoji as `takeClip` does a clip.
+export function takeEmoji(text: string, how: TakeHow): Promise<void> {
+  return invoke("take_emoji", { text, how });
+}
+
+// Goes back from the emoji to the items.
+export function leaveEmoji(): Promise<void> {
+  return invoke("leave_emoji");
 }
 
 // A file that goes to the Trash with an app, and the disk space it takes, or null when

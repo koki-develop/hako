@@ -244,6 +244,8 @@
       "signingIdentity": "-",
       "files": {
         "Helpers/Hako Bots.app": "target/bots/Hako Bots.app",
+        "Resources/emoji/LICENSE": "emoji/LICENSE",
+        "Resources/emoji/emoji.json": "emoji/emoji.json",
         "Resources/casks/LICENSE": "casks/LICENSE",
         "Resources/casks/casks.json": "casks/casks.json",
         "Resources/licenses": "target/licenses"

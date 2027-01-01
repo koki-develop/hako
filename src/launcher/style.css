@@ -92,6 +92,19 @@ body,
   line-height: var(--row-height);
 }
 
+/* The same in a screen that stays as tall: in the middle of it. */
+.nothing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  color: var(--quiet);
+  font-size: var(--text-body);
+  pointer-events: none;
+}
+
 .hit {
   display: flex;
   align-items: center;

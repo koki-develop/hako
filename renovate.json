@@ -43,6 +43,15 @@
       "prBodyNotes": [
         "Before this is ready, the table has to be made of these commits, as `src-tauri/casks/AGENTS.md` says: CI fails until then."
       ]
+    },
+    {
+      "description": "One version of CLDR is in several packages. It is a draft until someone has made the emoji anew and read what changed in them",
+      "groupName": "the names of the emoji",
+      "matchFileNames": ["src-tauri/emoji/package.json"],
+      "automerge": false,
+      "prBodyNotes": [
+        "Before this is ready, `emoji.json` has to be made of these versions, as `src-tauri/emoji/AGENTS.md` says: CI fails until then."
+      ]
     }
   ]
 }
