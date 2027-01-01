@@ -6,6 +6,10 @@ import Testing
 /// taken: "late" some time after Hako started, "early" before.
 extension Checks {
     @Suite struct Probe {
+        /// The first start ever on this Mac, whose pages are the slowest to come.
+        @Test("the first start ever, on a busy Mac")
+        func aFresh() async throws { try await measure("0 early hard now") }
+
         @Test(
             "windows made out of sight on a busy Mac",
             arguments: [
@@ -13,7 +17,9 @@ extension Checks {
                 "2 early hard now", "2 late hard now", "2 early hard keep", "2 late hard keep",
                 "3 late hard now", "3 early hard now",
             ])
-        func hidden(_ round: String) async throws {
+        func hidden(_ round: String) async throws { try await measure(round) }
+
+        private func measure(_ round: String) async throws {
             func path(_ command: String) -> String { "/tmp/hako-probe-\(command)" }
             func ask(_ command: String) {
                 _ = FileManager.default.createFile(atPath: path(command), contents: nil)
@@ -40,7 +46,11 @@ extension Checks {
                 }
             }
             let before = { if round.contains("early") { try fill() } }
-            try await withHako(["--login"] + japanese, before: before) { hako in
+            try await withHako(
+                round.hasPrefix("0") ? japanese : ["--login"] + japanese,
+                first: round.hasPrefix("0"),
+                before: before
+            ) { hako in
                 hako.expectedErrors = ["did not draw within", "PROBE", "of the notice"]
                 let clock = ContinuousClock()
                 let began = clock.now
