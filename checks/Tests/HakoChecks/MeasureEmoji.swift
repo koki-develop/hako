@@ -1,0 +1,115 @@
+import CoreGraphics
+import Foundation
+import HakoDriver
+import Testing
+
+extension Checks {
+    /// Thrown away: how long the emoji take to show beside the history, what they take of the
+    /// memory, and how they look.
+    @Suite struct MeasureEmoji {
+        @Test func opening() async throws {
+            try await withHistory { hako in
+                for at in 1...20 { try await copy("text \(at) -copied") }
+                try await TextEdit.typeInEmptyDocument("1")
+                try await openHistory(hako, count: 20)
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "hidden")
+                try await pause(.seconds(5))
+                try await HakoDriver.Load.measure("before", hako, for: .seconds(8))
+                var first = 0.0
+                var emoji: [Double] = []
+                var history: [Double] = []
+                for at in 0...20 {
+                    let took = try await open(49, [.maskControl, .maskCommand], hako)
+                    if at == 0 { first = took } else { emoji.append(took) }
+                    history.append(try await open(9, [.maskShift, .maskCommand], hako))
+                }
+                print("MEASURED first emoji \(first) ms")
+                print("MEASURED emoji \(emoji.sorted())")
+                print("MEASURED history \(history.sorted())")
+                try await pause(.seconds(8))
+                try await HakoDriver.Load.measure("after", hako, for: .seconds(8))
+                for line in try (Record.text() ?? "").split(separator: "\n")
+                where line.contains(" emoji in ") { print("MEASURED \(line)") }
+            }
+        }
+
+        @Test(arguments: [false, true]) func looks(dark: Bool) async throws {
+            try await withHako(
+                japanese + ["--login"], look: MacLook(dark ? .dark : .light, .white)
+            ) { hako in
+                try await Record.wait(
+                    for: "hotkeys", in: hako, lines: "registered the global hotkeys")
+                _ = try await open(49, [.maskControl, .maskCommand], hako, closes: false)
+                try await shoot("open-\(dark)", hako)
+                try await Keyboard.press(.down, times: 9)
+                try await shoot("down-\(dark)", hako)
+                for text in ["heart", "star", "command"] {
+                    try await Keyboard.type(text)
+                    try await shoot("\(text)-\(dark)", hako)
+                    try await Keyboard.press(.a, .maskCommand)
+                }
+                try await Keyboard.press(.delete)
+                try await Keyboard.press(.up, times: 1)
+                try await Keyboard.press(.down, times: 260)
+                try await shoot("end-\(dark)", hako)
+                try await Keyboard.press(.escape)
+                try await MenuBar.choose("設定…", in: hako)
+                try await SettingsWindow.waitInFront(hako, "the settings open")
+                try await SettingsWindow.show(.emoji, in: hako)
+                try await pause(.seconds(1))
+                if let window = ScreenWindow.onScreen().first(where: {
+                    $0.pid == hako.pid && $0.layer == 0
+                }) {
+                    try shoot("settings-\(dark)", window)
+                }
+            }
+        }
+    }
+}
+
+private func shoot(_ name: String, _ hako: Hako) async throws {
+    try await pause(.seconds(1))
+    guard let window = Launcher.window(of: hako) else { throw CheckFailure("no launcher") }
+    try shoot(name, window)
+}
+
+private func shoot(_ name: String, _ window: ScreenWindow) throws {
+    let png = URL(filePath: "/tmp/\(name).png")
+    let jpeg = URL(filePath: "/tmp/\(name).jpg")
+    try Screen.shoot(window: window.id, to: png)
+    try run(
+        "/usr/bin/sips",
+        ["-s", "format", "jpeg", "-s", "formatOptions", "60", png.path, "--out", jpeg.path])
+    let text = try Data(contentsOf: jpeg).base64EncodedString()
+    var rest = Substring(text)
+    print("PICTURE \(name) start")
+    while !rest.isEmpty {
+        print("PICTURE \(name) \(rest.prefix(3000))")
+        rest = rest.dropFirst(3000)
+    }
+}
+
+/// How many milliseconds from the key until the window shows.
+private func open(
+    _ key: CGKeyCode, _ flags: CGEventFlags, _ hako: Hako, closes: Bool = true
+) async throws -> Double {
+    try await pause(.milliseconds(700))
+    let started = ContinuousClock.now
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
+    }
+    while Launcher.windows(of: hako).isEmpty {
+        if ContinuousClock.now - started > .seconds(10) { throw CheckFailure("nothing showed") }
+        usleep(500)
+    }
+    let took = (ContinuousClock.now - started) / .milliseconds(1)
+    if closes {
+        try await pause(.milliseconds(400))
+        try await Keyboard.press(.escape)
+        try await Launcher.waitHidden(hako, "Escape hides it")
+    }
+    return took
+}
