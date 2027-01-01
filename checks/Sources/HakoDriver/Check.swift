@@ -56,19 +56,23 @@ public func wait(
 }
 
 /// Checks that `condition` holds every `interval` for as long as `duration`, and
-/// at the end of it.
+/// at the end of it. `seen` says what was there instead, as in `wait`.
 public func holds(
     _ what: String,
     in hako: Hako,
     for duration: Duration,
     every interval: Duration = .milliseconds(500),
+    seen: @autoclosure () -> String = "",
     _ condition: () throws -> Bool
 ) async throws {
     let clock = ContinuousClock()
     let end = clock.now + duration
     while true {
         try check(hako.isRunning, "\(what): Hako is no longer running")
-        try check(try condition(), what)
+        if try !condition() {
+            let instead = seen()
+            throw CheckFailure("\(what)\(instead.isEmpty ? "" : " (\(instead))")")
+        }
         let left = end - clock.now
         if left <= .zero { break }
         try await pause(min(interval, left), while: what)

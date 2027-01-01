@@ -39,9 +39,19 @@ public enum AiFeatures {
         return FileManager.default.fileExists(atPath: copies.path)
     }
 
-    /// Whether it is being downloaded, or was until just now.
-    public static func isClaudeCodeOnItsWay() throws -> Bool {
+    /// How many bytes there are of the Claude Code that is on its way, or nil while none is.
+    /// All of them are there while it is checked, and it has another place after that.
+    public static func gotSoFar() throws -> Int? {
         let new = try Remembered.folder().appending(path: "claude-code/new")
-        return FileManager.default.fileExists(atPath: new.path)
+        guard FileManager.default.fileExists(atPath: new.path) else { return nil }
+        let file = new.appending(path: "claude").path
+        return (try? FileManager.default.attributesOfItem(atPath: file))?[.size] as? Int ?? 0
+    }
+
+    /// What Hako is at for them: Claude Code that is on its way, and the processes. Empty
+    /// while it is at nothing.
+    public static func atWork() throws -> String {
+        let new = try gotSoFar().map { "claude-code/new with \($0) bytes" }
+        return [new ?? "", try processes()].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }

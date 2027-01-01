@@ -19,7 +19,7 @@ extension Permission {
     /// 2 is on and 0 off, with when that was written.
     private func kept() -> String {
         do {
-            let row = try Self.read(
+            let row = try PermissionRecord.ofMac.read(
                 "select auth_value || ' since ' || time(last_modified, 'unixepoch', 'localtime')"
                     + " from access where service = '\(rawValue)'"
                     + " and client = '\(try HakoApp.identifier())'")

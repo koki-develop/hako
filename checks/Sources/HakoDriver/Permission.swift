@@ -2,8 +2,7 @@ import ApplicationServices
 import Foundation
 
 /// The permissions of Hako, as macOS keeps them. They are changed in the record of
-/// macOS itself, as System Settings asks for a password on the Macs of CI. Nobody but
-/// such a Mac lets that be done, and it is thrown away.
+/// macOS itself, as System Settings asks for a password on the Macs of CI.
 ///
 /// They count for a Hako that macOS opened (`Start.opened`). One the checks start
 /// by its executable has what the checks themselves are allowed.
@@ -12,8 +11,6 @@ public enum Permission: String, CaseIterable, Sendable {
     case control = "kTCCServiceAccessibility"
     /// To take pictures of the screen.
     case seeScreen = "kTCCServiceScreenCapture"
-
-    private static let record = "/Library/Application Support/com.apple.TCC/TCC.db"
 
     /// `asked` is whether macOS already asked about pictures of the screen, which it does
     /// with the first one otherwise.
@@ -44,66 +41,17 @@ public enum Permission: String, CaseIterable, Sendable {
 
     /// Takes Hako off the list, as on a Mac new to it.
     public func forget() throws {
-        try Self.change(
+        try PermissionRecord.ofMac.change(
             "delete from access where service = '\(rawValue)'"
                 + " and client = '\(try HakoApp.identifier())'")
     }
 
     private func write(allowed: Bool) throws {
-        try Self.change(
+        try PermissionRecord.ofMac.change(
             "insert or replace into access"
                 + " (service, client, client_type, auth_value, auth_reason, auth_version, flags)"
                 + " values ('\(rawValue)', '\(try HakoApp.identifier())', 0,"
                 + " \(allowed ? 2 : 0), 4, 1, 0)")
-    }
-
-    private static func change(_ statement: String) throws {
-        try HakoApp.requireCI()
-        try read(statement)
-        try tellOfChange()
-        if try !isCounted() {
-            try startReaderAnew()
-            try tellOfChange()
-        }
-    }
-
-    /// macOS says so with each change of its own. What keeps an answer, as the window
-    /// server does, asks again only then.
-    private static func tellOfChange() throws {
-        try run("/usr/bin/notifyutil", ["-p", "com.apple.tcc.access.changed"])
-    }
-
-    /// Whether macOS counts the permission to control other apps that the checks
-    /// themselves have, asked by a process of its own, as one keeps the answer.
-    private static func isCounted() throws -> Bool {
-        let script = "ObjC.import('ApplicationServices'); $.AXIsProcessTrusted()"
-        return try run("/usr/bin/osascript", ["-l", "JavaScript", "-e", script]) == "true"
-    }
-
-    /// Has macOS count the permissions again. What reads the record for it opens the
-    /// record now and then. When a change is being written just then, it finds the record
-    /// locked, does not open it again, and says no to every app until it is started anew.
-    private static func startReaderAnew() throws {
-        let limit = 10.0
-        let start = Date.now
-        // It fails when none runs, and macOS starts one when it is asked.
-        _ = try? run("/usr/bin/sudo", ["/usr/bin/pkill", "-9", "-u", "0", "-x", "tccd"])
-        while try !isCounted() {
-            guard Date.now.timeIntervalSince(start) < limit else {
-                let failure =
-                    "macOS counts no permission, not even \(limit) seconds after tccd was started anew"
-                // What tidies up after a check lets it pass, and the next checks fail of it.
-                say(failure)
-                throw CheckFailure(failure)
-            }
-            Thread.sleep(forTimeInterval: 0.1)
-        }
-        sayAllowed("macOS counted no permission after one was changed, until tccd was started anew")
-    }
-
-    @discardableResult
-    static func read(_ statement: String) throws -> String {
-        try run("/usr/bin/sudo", ["/usr/bin/sqlite3", "-cmd", ".timeout 5000", record, statement])
     }
 
     /// macOS asks the user the first time an app takes a picture of the screen, and again
