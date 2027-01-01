@@ -95,11 +95,13 @@ list_app_tests() {
 #
 # Nothing can be written to the folder of the copy, or Hako would replace itself with
 # a newer one while the tests run.
+#
+# The disk image stays mounted: ejecting it takes 10 seconds, and the Mac is thrown
+# away after the job.
 use_app() {
   local folder
   mountpoint="$workdir/mount"
   mkdir "$mountpoint"
-  trap 'diskutil eject "$mountpoint" >/dev/null 2>&1 || true' EXIT
   diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$1"
   folder="$(mktemp -d "${RUNNER_TEMP:-$HOME}/hako-under-check.XXXXXX")"
   ditto "$mountpoint/Hako.app" "$folder/Hako.app"
