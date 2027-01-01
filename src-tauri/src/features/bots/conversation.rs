@@ -1049,13 +1049,11 @@ impl Conversation {
                     let what = What::Said { parts };
                     self.add(line.submitted, line.timestamp, what, changes);
                 } else {
-                    let text = between(&text, "local-command-stdout")
-                        .or_else(|| between(&text, "local-command-stderr"))
-                        .unwrap_or_default();
+                    let text = output(&text);
                     if line.is_of_command() {
-                        self.printed(&line, text, changes);
+                        self.printed(&line, &text, changes);
                     } else {
-                        self.answered(answer(&line, text), changes);
+                        self.answered(answer(&line, &text), changes);
                     }
                 }
             }
@@ -1497,11 +1495,9 @@ impl Conversation {
         }
     }
 
-    /// A command of Claude Code itself printed something. The line breaks at the
-    /// end are there only in what is kept. False when there is no new item: it was
-    /// nothing, or Claude Code says it again, as it does after `/compact`.
+    /// A command of Claude Code itself printed something. False when there is no new
+    /// item: it was nothing, or Claude Code says it again, as it does after `/compact`.
     fn printed(&mut self, line: &Line, text: &str, changes: &mut Vec<Change>) -> bool {
-        let text = text.trim_end();
         let count = self.items.len();
         if !text.is_empty() {
             let command = line.command.as_ref().and_then(|run| run.command.as_deref());
@@ -1967,10 +1963,19 @@ pub fn image_in(line: &[u8], before: usize) -> Option<String> {
     content.images().nth(before)
 }
 
+/// What came of a command, in what is kept of it, as Claude Code says it: what is kept has
+/// its own tags escaped in there, and the spaces around it.
+fn output(kept: &str) -> String {
+    let text = between(kept, "local-command-stdout")
+        .or_else(|| between(kept, "local-command-stderr"))
+        .unwrap_or_default();
+    let text = text.replace("&lt;", "<").replace("&gt;", ">");
+    text.replace("&amp;", "&").trim().into()
+}
+
 /// What a skill with an agent of its own answered, if it is anything. Claude Code says and
 /// keeps it with the same ID, as if a command had printed it.
 fn answer(line: &Line, text: &str) -> Option<Item> {
-    let text = text.trim_end();
     let id = line.uuid.clone().filter(|_| !text.is_empty())?;
     let text = text.into();
     Some(Item {
@@ -3038,21 +3043,22 @@ mod tests {
         assert_eq!(words(&page), ["printed a"]);
     }
 
-    /// One of the user, one that comes with Claude Code, and one whose agent is not there.
-    /// Each answer is there once, and so is what a command printed between them.
+    /// One of the user, one that comes with Claude Code, one with the name of a command that
+    /// Claude Code has too, and one whose agent is not there. Each answer is there once, and so
+    /// is what a command printed between them.
     #[test]
     fn shows_what_skills_with_an_agent_of_their_own_answered() {
         let shown = [
-            "> /fork 1",
-            "2件です。||- *",
+            "> /look 1",
+            "2件です。||- `",
             "> /code-review",
             "fine",
             "> [/context]",
             "printed ## Context Usage",
             "> [/usage]",
             "printed Estimated cost:        $0.0000",
-            "> /fork 2",
-            "2件です。||- *",
+            "> /bg 2",
+            "2件です。||- `",
             "> [/config]",
             "printed Usage: /config key=value [key=value ...]",
             "> [/plain] b",
@@ -3062,11 +3068,13 @@ mod tests {
             "> 次",
             "fine",
         ];
-        assert_eq!(words(&said("skill.live").1), shown);
-        assert_eq!(words(&kept(&["skill.kept"]).items), shown);
+        for page in [said("skill.live").1, kept(&["skill.kept"]).items] {
+            assert_eq!(words(&page), shown);
+            let text = "2件です。\n\n- `<system-reminder>` & `<b>`\n- b".into();
+            assert_eq!(page[1].what, What::Answer { text, cut: false });
+        }
     }
 
-    /// As it is kept when a Bot says it to its worker, after the user ran a command there.
     #[test]
     fn shows_what_a_skill_answered_after_a_command_of_claude_code() {
         let reply = r#"{"type":"system","subtype":"local_command","uuid":"3","content":"<local-command-stdout>b</local-command-stdout>"}"#;
