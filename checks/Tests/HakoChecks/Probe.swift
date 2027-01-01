@@ -1,0 +1,63 @@
+import Foundation
+import HakoDriver
+import Testing
+
+/// PROBE, not for merge: the settings opened on a Mac whose processors are all taken, with
+/// their page kept running and without.
+extension Checks {
+    @Suite struct Probe {
+        @Test(
+            "settings on a busy Mac",
+            arguments: [
+                "1 now", "1 kept", "2 kept", "2 now", "3 now", "3 kept", "4 kept", "4 now", "5 now",
+                "5 kept", "6 kept", "6 now",
+            ])
+        func settings(_ round: String) async throws {
+            let flag = "/tmp/hako-no-keep"
+            try? FileManager.default.removeItem(atPath: flag)
+            if round.hasSuffix("now") {
+                _ = FileManager.default.createFile(atPath: flag, contents: nil)
+            }
+            try await withHako(["--login"] + japanese) { hako in
+                hako.expectedErrors = ["did not draw within"]
+                try await Record.wait(
+                    for: "the launcher has drawn", in: hako, lines: "launcher's page has drawn")
+                try await pause(.seconds(1))
+                var hogs: [Process] = []
+                defer { for hog in hogs { hog.terminate() } }
+                try await MenuBar.choose("設定…", in: hako)
+                for _ in 0..<(3 * ProcessInfo.processInfo.activeProcessorCount) {
+                    let hog = Process()
+                    hog.executableURL = URL(fileURLWithPath: "/usr/bin/yes")
+                    hog.standardOutput = FileHandle.nullDevice
+                    try hog.run()
+                    hogs.append(hog)
+                }
+                let clock = ContinuousClock()
+                let began = clock.now
+                var seen: [String] = []
+                while began.duration(to: clock.now) < .seconds(13) {
+                    let ps = try run("/bin/ps", ["-axo", "pri=,command="])
+                    let pages = ps.split(separator: "\n")
+                        .filter { $0.contains("WebKit.WebContent") }
+                        .compactMap { $0.split(separator: " ").first.map(String.init) }
+                    let at = began.duration(to: clock.now).components
+                    seen.append("\(at.seconds)s \(pages.joined(separator: ","))")
+                    if try Record.count("the page of settings is ready") > 0,
+                        try Record.count("showed the window of settings") > 0
+                    {
+                        break
+                    }
+                    try await Task.sleep(for: .milliseconds(700))
+                }
+                let text = try Record.text() ?? ""
+                let lines = text.split(separator: "\n").filter {
+                    $0.contains(" settings ") || $0.contains("of settings")
+                }
+                .map { $0.replacing("[INFO][hako_lib::base::windows]", with: "") }
+                say("PROBE \(round): \(seen.joined(separator: " | "))")
+                say("PROBE \(round): \(lines.joined(separator: " // "))")
+            }
+        }
+    }
+}

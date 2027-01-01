@@ -97,6 +97,7 @@ pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload) {
     let (app, label) = (webview.app_handle(), webview.label());
     if matches!(payload.event(), PageLoadEvent::Started)
         && with_opening(app, label, |opening| opening.is_preparing())
+        && !std::path::Path::new("/tmp/hako-no-keep").exists()
         && let Err(error) = keep_running(webview)
     {
         log::error!("failed to keep the page of {label} running: {error}");
