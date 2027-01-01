@@ -68,9 +68,7 @@ jobs:
           NEW: ${{ inputs.new }}
       - id: app
         if: inputs.new == ''
-        run: |
-          echo name=hako-app-1c1727756e56a01237b3d0992f99c724a7f22088 >>"$GITHUB_OUTPUT"
-          echo run=53151961334 >>"$GITHUB_OUTPUT"
+        run: .github/scripts/find-app.sh
         env:
           GH_TOKEN: ${{ github.token }}
 
