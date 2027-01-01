@@ -35,6 +35,9 @@ struct Row {
     /// With each color of the skin, from light to dark.
     tones: Option<[String; 5]>,
     newer: Option<Newer>,
+    often: Option<usize>,
+    /// The words that it is to come first for.
+    first: Option<Vec<String>>,
 }
 
 /// What of it an older macOS may not draw.
@@ -58,6 +61,9 @@ pub struct Emoji {
     words: Box<str>,
     tones: Option<Box<str>>,
     pub newer: Option<Newer>,
+    /// Its place among those that people send most.
+    pub often: Option<usize>,
+    first: Option<Box<str>>,
 }
 
 const BETWEEN: char = '\n';
@@ -75,6 +81,11 @@ impl Emoji {
     /// The words it is found by besides, as [`key`] makes them.
     pub fn words(&self) -> impl Iterator<Item = &str> {
         self.words.split(BETWEEN).filter(|word| !word.is_empty())
+    }
+
+    /// The words that one thinks of it first with, as [`key`] makes them.
+    pub fn firsts(&self) -> impl Iterator<Item = &str> {
+        self.first.iter().flat_map(|first| first.split(BETWEEN))
     }
 
     fn tones(&self) -> impl Iterator<Item = &str> {
@@ -136,6 +147,8 @@ impl TryFrom<Row> for Emoji {
             kind: row.group,
             tones: row.tones.map(|tones| joined(tones.into_iter())),
             newer: row.newer,
+            often: row.often,
+            first: row.first.map(|first| keys(&first)),
         })
     }
 }

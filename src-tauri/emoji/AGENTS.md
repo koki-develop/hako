@@ -1,6 +1,6 @@
 # The emoji and the symbols
 
-`emoji.json` has what the emoji screen finds, with its names and words. It is made of the npm packages in `package.json`, and comes with their `LICENSE`. Never edit either by hand: a symbol or a word to add, or a reading that is wrong, goes in `words.ts`.
+`emoji.json` has what the emoji screen finds, with its names and words. It is made of the npm packages in `package.json`, and comes with their `LICENSE`. Never edit either by hand: a symbol or a word to add, a reading that is wrong, or what is to come first for a word, goes in `words.ts`.
 
 After a change to `package.json`, `words.ts` or `generate.ts`, run `bun run emoji` and commit what it changes. The `lint` job of CI fails until then.
 
