@@ -108,5 +108,13 @@ for name in casks.json LICENSE; do
 done
 echo "ok: the app comes with what the casks tell"
 
+# The emoji with their names, and the license of each of what they are made of.
+[[ -s "$app/Contents/Resources/emoji/emoji.json" ]] || fail "the app comes without emoji/emoji.json"
+for holder in "Unicode, Inc." "Miles Johnson" "Nara Institute of Science"; do
+  grep -qF "$holder" "$app/Contents/Resources/emoji/LICENSE" ||
+    fail "the app comes without the license of the emoji by $holder"
+done
+echo "ok: the app comes with the emoji"
+
 # The licenses of the libraries Hako is built with come with the app.
 "$repo/.github/scripts/check-licenses.sh" "$app/Contents/Resources/licenses"
