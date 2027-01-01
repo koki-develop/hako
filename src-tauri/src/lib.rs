@@ -361,7 +361,10 @@ pub fn run() {
             features::bots::screen::keep_filled,
         ])
         .on_menu_event(app::menu::on_event)
-        .on_page_load(base::launcher::on_page_load)
+        .on_page_load(|webview, payload| {
+            base::launcher::on_page_load(webview, payload);
+            base::windows::on_page_load(webview, payload);
+        })
         .on_window_event(|window, event| {
             base::hotkey::on_window_event(window, event);
             base::launcher::on_window_event(window, event);
@@ -458,11 +461,14 @@ pub fn run() {
         // Opening Hako while it is already running brings its windows forward,
         // which macOS does itself, or shows the launcher when none is open or about to.
         #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Reopen { .. } = event
-            && !base::windows::is_any_open(app)
-            && !is_coming(app)
-        {
-            base::launcher::show(app, base::launcher::Screen::Items);
+        if let tauri::RunEvent::Reopen { .. } = event {
+            let (is_open, is_coming) = (base::windows::is_any_open(app), is_coming(app));
+            log::info!(
+                "macOS has Hako open again, with a window open: {is_open}, or coming: {is_coming}"
+            );
+            if !is_open && !is_coming {
+                base::launcher::show(app, base::launcher::Screen::Items);
+            }
         }
     });
 }

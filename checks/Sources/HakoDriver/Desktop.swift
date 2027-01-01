@@ -42,6 +42,14 @@ public enum Desktop {
         return front == String(pid)
     }
 
+    /// The app in front as Launch Services has it, for what a check says when it fails: it
+    /// takes no time, so that what is looked at does not change meanwhile.
+    static func inFrontByNow() -> String {
+        let asked = try? run(
+            "/bin/sh", ["-c", "lsappinfo info -only bundleID \"$(lsappinfo front)\""])
+        return asked ?? "could not be read"
+    }
+
     /// Gives the Finder the keyboard without opening a window. A click on the
     /// desktop would do the same, but macOS then moves windows aside to show it.
     public static func activateFinder() throws {

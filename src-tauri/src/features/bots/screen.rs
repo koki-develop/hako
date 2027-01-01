@@ -405,9 +405,18 @@ pub fn end(app: &AppHandle) {
 /// Hako started. The conversations are to last while it does so once a year, and what broke
 /// off when it ended is to be known.
 pub fn start(app: &AppHandle) {
-    let took_over = lock(&app.state::<State>().taken).is_some();
+    let (took_over, may_ask) = {
+        let state = app.state::<State>();
+        let taken = lock(&state.taken);
+        // Without Hako Bots, nobody waits for an answer.
+        let may_ask = taken.as_ref().is_some_and(|taken| taken.pipes.is_some());
+        (taken.is_some(), may_ask)
+    };
     if has_notices() {
-        let _ = app.state::<State>().notices.set(Notices::start(took_over));
+        let _ = app
+            .state::<State>()
+            .notices
+            .set(Notices::start(took_over, may_ask));
     }
     let app = app.clone();
     thread::spawn(move || {
