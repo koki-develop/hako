@@ -102,9 +102,10 @@ impl Notices {
     /// Of this Mac.
     ///
     /// Those of the questions that the Hako before asked are removed, as no answer goes to
-    /// that, unless this one took over what it had.
-    pub fn start(took_over: bool) -> Notices {
-        let (notices, tasks) = Notices::new(took_over);
+    /// that, unless this one took over what it had. `may_ask` says whether that could have
+    /// one that waits for an answer.
+    pub fn start(took_over: bool, may_ask: bool) -> Notices {
+        let (notices, tasks) = Notices::new(may_ask);
         if !took_over {
             notices.have_done(Task::RemoveQuestions);
         }
