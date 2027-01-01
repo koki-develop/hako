@@ -66,7 +66,7 @@ mod imp {
 
     impl Window for Front {
         fn is_a_window(&self) -> Result<bool, Stays> {
-            let is_a_window = unless_refused(ask("what it is", || {
+            let is_a_window = unless_refused(ask("reading", "what it is", || {
                 accessibility::is_a_window(&self.window.0)
             }))?;
             Ok(is_a_window.unwrap_or(false))
@@ -132,7 +132,9 @@ mod imp {
     impl Element {
         /// What the attribute is, or nothing when the element has none.
         fn read(&self, attribute: &'static str) -> Result<Option<CFRetained<CFType>>, Stays> {
-            let value = ask(attribute, || accessibility::value(&self.0, attribute));
+            let value = ask("reading", attribute, || {
+                accessibility::value(&self.0, attribute)
+            });
             Ok(unless_refused(value)?.flatten())
         }
 
@@ -165,7 +167,7 @@ mod imp {
 
         fn can_write(&self, attribute: &'static str) -> Result<bool, Stays> {
             let mut can = 0;
-            let asked = ask(attribute, || {
+            let asked = ask("whether it takes", attribute, || {
                 // SAFETY: it writes the answer to where the pointer says.
                 succeeded(unsafe {
                     self.0.is_attribute_settable(
@@ -190,7 +192,7 @@ mod imp {
         }
 
         fn write(&self, attribute: &'static str, value: &CFType) -> Result<(), Stays> {
-            ask(attribute, || {
+            ask("changing", attribute, || {
                 accessibility::write(&self.0, attribute, value)
             })
         }
@@ -198,13 +200,17 @@ mod imp {
 
     /// Asks the app for something, or to change it. The record tells what an app gave no answer
     /// to, and whether it took its time or macOS gave up at once, as with one that just starts.
-    fn ask<T>(what: &str, ask: impl FnOnce() -> Result<T, AXError>) -> Result<T, Stays> {
+    fn ask<T>(
+        doing: &str,
+        what: &str,
+        ask: impl FnOnce() -> Result<T, AXError>,
+    ) -> Result<T, Stays> {
         let since = Instant::now();
         ask().map_err(|status| match status {
             AXError::APIDisabled => Stays::NotAllowed,
             AXError::CannotComplete => {
                 let waited = since.elapsed().as_millis();
-                log::info!("no answer from the app in front on {what}, after {waited} ms");
+                log::info!("no answer from the app in front on {doing} {what}, after {waited} ms");
                 Stays::NoAnswer
             }
             _ => Stays::Refused,
