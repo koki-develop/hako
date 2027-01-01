@@ -14,8 +14,8 @@ extension Checks {
                 "3 late now", "3 late keep", "3 early now", "3 early keep", "2 idle now",
             ])
         func hidden(_ round: String) async throws {
-            let path = { "/tmp/hako-probe-\($0)" }
-            let ask = { (command: String) in
+            func path(_ command: String) -> String { "/tmp/hako-probe-\(command)" }
+            func ask(_ command: String) {
                 _ = FileManager.default.createFile(atPath: path(command), contents: nil)
             }
             for command in ["launcher", "over", "hide", "toast", "steps", "keep"] {
@@ -24,7 +24,7 @@ extension Checks {
             if round.hasSuffix("keep") { ask("keep") }
             var hogs: [Process] = []
             defer { for hog in hogs { hog.terminate() } }
-            let fill = {
+            func fill() throws {
                 for _ in 0..<(3 * ProcessInfo.processInfo.activeProcessorCount) {
                     let hog = Process()
                     hog.executableURL = URL(fileURLWithPath: "/usr/bin/yes")
@@ -39,7 +39,7 @@ extension Checks {
                 let clock = ContinuousClock()
                 let began = clock.now
                 var seen: [String] = []
-                let look = {
+                func look() throws {
                     let ps = try run("/bin/ps", ["-axo", "pid=,pri=,command="])
                     let pages = ps.split(separator: "\n")
                         .filter { $0.contains("WebKit.WebContent") }
@@ -47,7 +47,7 @@ extension Checks {
                     let at = began.duration(to: clock.now).components.seconds
                     seen.append("\(at)s \(pages.joined(separator: ","))")
                 }
-                let until = { (pattern: String, limit: Duration) in
+                func until(_ pattern: String, _ limit: Duration) async throws {
                     let from = clock.now
                     while from.duration(to: clock.now) < limit, try Record.count(pattern) == 0 {
                         try await Task.sleep(for: .milliseconds(200))
