@@ -83,6 +83,7 @@ run_rounds() {
 use_app "$dmg"
 restart_finder
 icon_style_last run_rounds "${mine[@]}"
+pkill yes || true
 echo
 printf '%s\n' "${results[@]}"
 ((failed == 0)) || fail "$failed of ${#results[@]} rounds failed"

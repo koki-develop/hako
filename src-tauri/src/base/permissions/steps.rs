@@ -98,6 +98,19 @@ pub fn wait_for(app: &AppHandle, permission: Permission, asker: &str) {
     });
 }
 
+/// PROBE
+pub fn probe(app: &AppHandle) {
+    {
+        let mut now = now(app);
+        *now = Now {
+            steps: Some(Steps::Add),
+            beside: Some(None),
+            ..Now::default()
+        };
+    }
+    make(app);
+}
+
 /// Which wait there was last. It is another one once the user asks for a
 /// permission again, and once they leave the switches.
 pub fn turn(app: &AppHandle) -> u64 {
@@ -208,7 +221,10 @@ fn try_arrange(
     if let Some(place) = place {
         window.set_position(tauri::LogicalPosition::new(place.x, place.y))?;
     }
-    window.show()
+    let shown = window.show();
+    crate::probe::say("steps", "SHOWN");
+    crate::probe::let_go(app, WINDOW_LABEL);
+    shown
 }
 
 /// Makes the window out of sight: it shows once its page has drawn.

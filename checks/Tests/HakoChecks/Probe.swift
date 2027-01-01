@@ -1,0 +1,95 @@
+import Foundation
+import HakoDriver
+import Testing
+
+/// PROBE, not for merge: the windows made out of sight, on a Mac whose processors are all
+/// taken: "late" some time after Hako started, "early" before.
+extension Checks {
+    @Suite struct Probe {
+        @Test(
+            "windows made out of sight on a busy Mac",
+            arguments: [
+                "1 idle now", "1 late now", "1 late keep", "1 early now", "1 early keep",
+                "2 late keep", "2 late now", "2 early keep", "2 early now",
+                "3 late now", "3 late keep", "3 early now", "3 early keep", "2 idle now",
+            ])
+        func hidden(_ round: String) async throws {
+            let path = { "/tmp/hako-probe-\($0)" }
+            let ask = { (command: String) in
+                _ = FileManager.default.createFile(atPath: path(command), contents: nil)
+            }
+            for command in ["launcher", "over", "hide", "toast", "steps", "keep"] {
+                try? FileManager.default.removeItem(atPath: path(command))
+            }
+            if round.hasSuffix("keep") { ask("keep") }
+            var hogs: [Process] = []
+            defer { for hog in hogs { hog.terminate() } }
+            let fill = {
+                for _ in 0..<(3 * ProcessInfo.processInfo.activeProcessorCount) {
+                    let hog = Process()
+                    hog.executableURL = URL(fileURLWithPath: "/usr/bin/yes")
+                    hog.standardOutput = FileHandle.nullDevice
+                    try hog.run()
+                    hogs.append(hog)
+                }
+            }
+            let before = { if round.contains("early") { try fill() } }
+            try await withHako(["--login"] + japanese, before: before) { hako in
+                hako.expectedErrors = ["did not draw within", "PROBE", "of the notice"]
+                let clock = ContinuousClock()
+                let began = clock.now
+                var seen: [String] = []
+                let look = {
+                    let ps = try run("/bin/ps", ["-axo", "pid=,pri=,command="])
+                    let pages = ps.split(separator: "\n")
+                        .filter { $0.contains("WebKit.WebContent") }
+                        .map { $0.split(separator: " ").prefix(2).joined(separator: ":") }
+                    let at = began.duration(to: clock.now).components.seconds
+                    seen.append("\(at)s \(pages.joined(separator: ","))")
+                }
+                let until = { (pattern: String, limit: Duration) in
+                    let from = clock.now
+                    while from.duration(to: clock.now) < limit, try Record.count(pattern) == 0 {
+                        try await Task.sleep(for: .milliseconds(200))
+                    }
+                }
+                try await until("launcher's page has drawn", .seconds(40))
+                for _ in 1...(round.contains("early") ? 5 : 8) {
+                    try look()
+                    try await Task.sleep(for: .seconds(3))
+                }
+                if round.contains("late") {
+                    try fill()
+                    try await Task.sleep(for: .seconds(3))
+                }
+                try look()
+                ask("launcher")
+                try await Task.sleep(for: .seconds(2))
+                ask("over")
+                try await until("PROBE over SHOWN", .seconds(20))
+                try look()
+                try await Task.sleep(for: .seconds(1))
+                let over = Over.window(of: hako) != nil
+                ask("hide")
+                try await Task.sleep(for: .seconds(1))
+                ask("toast")
+                try await until("PROBE toast (SHOWN|GAVE-UP|NOT-READY)", .seconds(5))
+                let toast = Notice.onScreen(of: hako) != nil
+                ask("steps")
+                try await until("PROBE steps SHOWN", .seconds(20))
+                try look()
+                let steps = StepsWindow.isShown(hako)
+                say("PROBE \(round): on the screen over \(over), toast \(toast), steps \(steps)")
+                say("PROBE \(round): \(seen.joined(separator: " | "))")
+                let words = [
+                    "PROBE", "page has drawn", "the page of the notice is ready",
+                    "over the launcher is ready",
+                ]
+                for line in (try Record.text() ?? "").split(separator: "\n")
+                where words.contains(where: { line.contains($0) }) {
+                    say("PROBE \(round): \(line)")
+                }
+            }
+        }
+    }
+}

@@ -98,6 +98,9 @@ fn a_turn_later(app: &AppHandle, what: impl FnOnce(&AppHandle) + Send + 'static)
 pub fn over_ready(app: AppHandle) {
     let asked = showing(&app).page_ready();
     log::info!("the page of the history over the launcher is ready");
+    if !is_up(&app) {
+        crate::probe::let_go(&app, WINDOW_LABEL);
+    }
     if let Some(round) = asked {
         ask_the_page(&app, round);
     }
@@ -140,6 +143,7 @@ pub fn over_opened(app: AppHandle, round: u64) {
     if !showing(&app).is_opening(round) {
         return;
     }
+    crate::probe::say("over", "answered");
     let handle = app.clone();
     let asked = place().and_then(|()| PANEL.show_unseen()).and_then(|()| {
         windows::once_drawn(&window(&app), move || drawn(&handle, round))
@@ -168,6 +172,8 @@ fn drawn(app: &AppHandle, round: u64) {
         .show()
         .and_then(|()| PANEL.end_composition())
         .and_then(|()| PANEL.redraw_shadow());
+    crate::probe::say("over", "SHOWN");
+    crate::probe::let_go(app, WINDOW_LABEL);
     if let Err(error) = shown {
         log::error!("failed to show the history over the launcher: {error}");
     }

@@ -3,6 +3,7 @@ mod base;
 mod features;
 #[cfg(test)]
 mod layers;
+mod probe;
 mod support;
 #[cfg(test)]
 mod testing;
@@ -355,6 +356,7 @@ pub fn run() {
         .on_page_load(|webview, payload| {
             base::launcher::on_page_load(webview, payload);
             base::windows::on_page_load(webview, payload);
+            probe::on_page_load(webview, payload);
         })
         .on_window_event(|window, event| {
             base::hotkey::on_window_event(window, event);
@@ -373,6 +375,7 @@ pub fn run() {
             let app = app.handle();
             // First, so that what follows is recorded.
             support::logging::start(app);
+            probe::listen(app);
             base::launcher::record_a_slow_start(app);
             let at_login = app::autostart::launched_at_login(std::env::args());
             log::info!(

@@ -62,12 +62,14 @@ pub fn make(app: &AppHandle) {
 pub fn toast_ready(app: AppHandle) {
     showing(&app).page_ready();
     log::info!("the page of the notice is ready");
+    crate::probe::let_go(&app, WINDOW_LABEL);
 }
 
 /// Says that something was copied. Once the launcher has hidden, when it hides: macOS
 /// looks for another window of Hako to give the keyboard to as it does. On the main thread.
 pub fn copied(app: &AppHandle) {
     let Some(notice) = showing(app).begin() else {
+        crate::probe::say("toast", "NOT-READY");
         log::info!("the page of the notice is not ready, and nothing says that it was copied");
         return;
     };
@@ -103,6 +105,8 @@ fn ended(app: &AppHandle, what: Ended, notice: u64) {
     let done = match act {
         None => return,
         Some(Do::FadeIn) => {
+            crate::probe::say("toast", "SHOWN");
+            crate::probe::let_go(app, WINDOW_LABEL);
             after(app, SHOWS_FOR, Ended::Time, notice);
             PANEL
                 .redraw_shadow()
@@ -114,6 +118,8 @@ fn ended(app: &AppHandle, what: Ended, notice: u64) {
             PANEL.fade(0.0, goes_in)
         }
         Some(Do::GiveUp) => {
+            crate::probe::say("toast", "GAVE-UP");
+            crate::probe::let_go(app, WINDOW_LABEL);
             log::error!(
                 "the page of the notice did not draw within {} ms, so it does not show",
                 DRAW_WAIT.as_millis()
