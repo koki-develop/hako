@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import HakoDriver
 import Testing
@@ -9,6 +10,12 @@ extension Checks {
         /// The first start ever on this Mac, whose pages are the slowest to come.
         @Test("the first start ever, on a busy Mac")
         func aFresh() async throws { try await measure("0 early hard now") }
+
+        /// With pictures as large as the screen and texts in the history.
+        @Test(
+            "the history holds something, on a busy Mac",
+            arguments: ["1 late hard full now", "2 late hard full now", "3 late hard full now"])
+        func bFull(_ round: String) async throws { try await measure(round) }
 
         @Test(
             "windows made out of sight on a busy Mac",
@@ -77,6 +84,15 @@ extension Checks {
                     try look()
                     try await Task.sleep(for: .seconds(3))
                 }
+                if round.contains("full") {
+                    for turn in 1...4 {
+                        let shot = "/tmp/hako-shot-\(turn).png"
+                        _ = try run("/usr/sbin/screencapture", ["-x", shot])
+                        let data = try Data(contentsOf: URL(fileURLWithPath: shot))
+                        try await copy { [NSPasteboardItem.of(.png, data)] }
+                        try await copy("text-copied \(turn)")
+                    }
+                }
                 if round.contains("late") {
                     try fill()
                     try await Task.sleep(for: .seconds(3))
@@ -110,7 +126,7 @@ extension Checks {
                 say("PROBE \(round): \(seen.joined(separator: " | "))")
                 let words = [
                     "PROBE", "page has drawn", "the page of the notice is ready",
-                    "over the launcher is ready",
+                    "over the launcher is ready", "kept copy", "clips of the history",
                 ]
                 for line in (try Record.text() ?? "").split(separator: "\n")
                 where words.contains(where: { line.contains($0) }) {
