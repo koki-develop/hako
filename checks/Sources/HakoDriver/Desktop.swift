@@ -85,12 +85,23 @@ public enum Desktop {
 
     /// Chooses to quit the app with the name in the menu of its Dock icon. The menu also has
     /// what forces the app to quit, which shows while Option is held.
-    /// It takes more than a second to show the first time on a Mac.
+    /// It takes more than a second to show the first time on a Mac. One that ran from another
+    /// folder before can have an icon of its own there, which does not run.
     public static func quitInTheDock(_ name: String) throws {
         let items = try osascript(
             """
             tell application "System Events" to tell process "Dock"
-              set icon to UI element "\(name)" of list 1
+              set icons to UI elements of list 1 whose name is "\(name)"
+              set running to {}
+              repeat with one in icons
+                set end of running to value of attribute "AXIsApplicationRunning" of one
+              end repeat
+              set icon to missing value
+              repeat with place from 1 to count of icons
+                if item place of running is true then set icon to item place of icons
+              end repeat
+              set AppleScript's text item delimiters to ", "
+              if icon is missing value then error "none of its icons runs: " & (running as text)
               perform action "AXShowMenu" of icon
               repeat 100 times
                 if exists menu item "Quit" of menu 1 of icon then exit repeat
@@ -98,8 +109,8 @@ public enum Desktop {
               end repeat
               set found to name of menu items of menu 1 of icon
               if found does not contain "Quit" then
-                set AppleScript's text item delimiters to ", "
-                error "the menu had no Quit, only " & (found as text)
+                error "the menu had no Quit, only " & (found as text) & ¬
+                  ", and its icons run: " & (running as text)
               end if
               click menu item "Quit" of menu 1 of icon
               return found
