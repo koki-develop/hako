@@ -85,13 +85,17 @@ public enum Desktop {
 
     /// Chooses to quit the app with the name in the menu of its Dock icon. The menu also has
     /// what forces the app to quit, which shows while Option is held.
+    /// It takes more than a second to show the first time on a Mac.
     public static func quitInTheDock(_ name: String) throws {
         let items = try osascript(
             """
             tell application "System Events" to tell process "Dock"
               set icon to UI element "\(name)" of list 1
               perform action "AXShowMenu" of icon
-              delay 1
+              repeat 100 times
+                if exists menu item "Quit" of menu 1 of icon then exit repeat
+                delay 0.1
+              end repeat
               set found to name of menu items of menu 1 of icon
               click menu item "Quit" of menu 1 of icon
               return found
