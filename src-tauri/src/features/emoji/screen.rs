@@ -24,37 +24,17 @@ pub struct State {
     pub uses: Uses,
 }
 
-static PRE: std::sync::Mutex<Option<Vec<Emoji>>> = std::sync::Mutex::new(None);
-static ASKED: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
-
-pub fn said(what: &str) {
-    let asked = *ASKED.lock().unwrap();
-    log::info!("STEP {what} {:?}", asked.map(|at| at.elapsed().as_millis()));
-}
-
+/// Reads them in the background, as the hotkey would otherwise wait for it the first time,
+/// while what the user types goes to the app in front.
 pub fn start(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        match std::fs::read_to_string("/tmp/hako-preload")
-            .unwrap_or_default()
-            .trim()
-        {
-            "all" => drop(app.state::<State>().emoji().len()),
-            "read" => *PRE.lock().unwrap() = Some(parsed().unwrap()),
-            _ => {}
-        }
+        app.state::<State>().emoji();
     });
 }
 
-fn parsed() -> Result<Vec<Emoji>, String> {
-    let place = bundle::resource(data::FILE).ok_or("Hako has no folder for them")?;
-    let json = std::fs::read(place).map_err(|error| error.to_string())?;
-    data::read(&json)
-}
-
 impl State {
-    /// The first time it reads them, in some 50 ms. Not before the user asks for them: they
-    /// and the font to look with take 4 MB. Not on the main thread.
+    /// It takes a while the first time. Not on the main thread.
     fn emoji(&self) -> &[Emoji] {
         self.emoji.get_or_init(|| {
             let started = Instant::now();
@@ -73,12 +53,9 @@ impl State {
 }
 
 fn read() -> Result<Vec<Emoji>, String> {
-    let pre = PRE.lock().unwrap().take();
-    let mut emoji = match pre {
-        Some(emoji) => emoji,
-        None => parsed()?,
-    };
-    said("read");
+    let place = bundle::resource(data::FILE).ok_or("Hako has no folder for them")?;
+    let json = std::fs::read(place).map_err(|error| error.to_string())?;
+    let mut emoji = data::read(&json)?;
     let drawing = Drawing::new();
     // Only those that came later than the oldest macOS Hako runs on, as the user waits for it.
     emoji.retain(|emoji| emoji.newer != Some(Newer::Itself) || drawing.draws(&emoji.text));
@@ -94,7 +71,6 @@ fn read() -> Result<Vec<Emoji>, String> {
 /// them when they show. The window with the permissions closes first, as what is taken would
 /// go into it.
 pub fn toggle(app: &AppHandle) {
-    *ASKED.lock().unwrap() = Some(Instant::now());
     if launcher::shows(app, Screen::Emoji) {
         launcher::toggle(app, Screen::Emoji);
     } else if permissions::is_open(app) {
@@ -134,11 +110,8 @@ pub fn leave_emoji(app: AppHandle) {
 pub async fn search_emoji(app: AppHandle, query: String) -> Result<Vec<Section>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<State>();
-        said("search");
         let weights = state.uses.weights(usage::now());
-        let found = listed(state.emoji(), &query, &weights, tone::read());
-        said("listed");
-        found
+        listed(state.emoji(), &query, &weights, tone::read())
     })
     .await
     .map_err(|error| format!("the emoji could not be searched: {error}"))
