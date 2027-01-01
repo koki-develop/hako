@@ -32,6 +32,16 @@ public enum Record {
         return try (text() ?? "").split(separator: "\n").filter { $0.contains(regex) }.count
     }
 
+    /// The lines of the record after the last one that matches the pattern, which is there.
+    public static func lines(after pattern: String) throws -> [Substring] {
+        let regex = try Regex(pattern)
+        let lines = try (text() ?? "").split(separator: "\n")
+        guard let last = lines.lastIndex(where: { $0.contains(regex) }) else {
+            throw CheckFailure("the record has no line like \"\(pattern)\"")
+        }
+        return Array(lines[(last + 1)...])
+    }
+
     /// The lines of a record that say something failed.
     public static func errors(in text: String) -> [Substring] {
         text.split(separator: "\n").filter { $0.contains("][ERROR][") }
