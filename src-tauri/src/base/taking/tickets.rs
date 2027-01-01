@@ -3,7 +3,7 @@
 
 /// One thing is taken at a time.
 #[derive(Debug, Default)]
-pub struct Taking {
+pub struct Tickets {
     count: u64,
     going_on: bool,
 }
@@ -12,7 +12,7 @@ pub struct Taking {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ticket(u64);
 
-impl Taking {
+impl Tickets {
     /// The user takes something, unless they are taking something already.
     pub fn begin(&mut self) -> Option<Ticket> {
         if self.going_on {
@@ -49,30 +49,30 @@ mod tests {
 
     #[test]
     fn what_was_read_goes_through_once() {
-        let mut taking = Taking::default();
-        let ticket = taking.begin().unwrap();
-        assert!(taking.is_wanted(ticket));
-        assert!(taking.claim(ticket));
-        assert!(!taking.claim(ticket));
+        let mut tickets = Tickets::default();
+        let ticket = tickets.begin().unwrap();
+        assert!(tickets.is_wanted(ticket));
+        assert!(tickets.claim(ticket));
+        assert!(!tickets.claim(ticket));
     }
 
     #[test]
     fn a_second_press_changes_nothing_while_it_is_read() {
-        let mut taking = Taking::default();
-        let ticket = taking.begin().unwrap();
-        assert_eq!(taking.begin(), None);
-        assert!(taking.claim(ticket));
-        assert!(taking.begin().is_some());
+        let mut tickets = Tickets::default();
+        let ticket = tickets.begin().unwrap();
+        assert_eq!(tickets.begin(), None);
+        assert!(tickets.claim(ticket));
+        assert!(tickets.begin().is_some());
     }
 
     #[test]
     fn what_the_user_left_does_not_come_back_with_the_next() {
-        let mut taking = Taking::default();
-        let left = taking.begin().unwrap();
-        taking.stop();
-        assert!(!taking.is_wanted(left));
-        let next = taking.begin().unwrap();
-        assert!(!taking.claim(left));
-        assert!(taking.claim(next));
+        let mut tickets = Tickets::default();
+        let left = tickets.begin().unwrap();
+        tickets.stop();
+        assert!(!tickets.is_wanted(left));
+        let next = tickets.begin().unwrap();
+        assert!(!tickets.claim(left));
+        assert!(tickets.claim(next));
     }
 }

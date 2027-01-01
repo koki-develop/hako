@@ -125,7 +125,6 @@ pub fn run() {
         .manage(features::apps::uninstall::State::default())
         .manage(features::clipboard::over::State::default())
         .manage(features::clipboard::screen::State::default())
-        .manage(features::clipboard::take::State::default())
         .manage(features::extensions::State::default())
         // What the hotkeys do is registered here.
         .manage(base::hotkey::State::new(
@@ -157,6 +156,7 @@ pub fn run() {
         .manage(app::quit::State::default())
         .manage(app::welcome::State::default())
         .manage(features::switcher::State::new(Arc::clone(&icons)))
+        .manage(base::taking::State::default())
         .manage(base::toast::State::default())
         .manage(base::windows::State::default())
         .register_asynchronous_uri_scheme_protocol(
@@ -218,6 +218,8 @@ pub fn run() {
             features::switcher::switcher_drawn,
             features::switcher::switch_to,
             base::toast::toast_ready,
+            base::taking::take_answer,
+            base::taking::stop_taking,
             features::clipboard::over::over_ready,
             features::clipboard::over::over_opened,
             features::clipboard::over::close_over,
@@ -230,8 +232,6 @@ pub fn run() {
             features::clipboard::screen::delete_all_clips,
             features::clipboard::screen::keep_clips_for,
             features::clipboard::take::take_clip,
-            features::clipboard::take::take_answer,
-            features::clipboard::take::stop_taking,
             features::extensions::search_extension,
             features::extensions::run_extension_action,
             features::extensions::hide_after_extension,
