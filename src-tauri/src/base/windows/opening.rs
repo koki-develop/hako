@@ -15,8 +15,8 @@ impl Openings {
         self.0.entry(label.to_owned()).or_default()
     }
 
-    /// Whether a window with the label was ever to be made here. Of any other window that
-    /// closes there is an [`Opening`] too, as all of them tell of it.
+    /// Whether a window with the label was ever to be made here. There is an [`Opening`] of
+    /// any other window too, as all of them tell of their pages and of their end.
     pub fn has_made(&self, label: &str) -> bool {
         self.0.get(label).is_some_and(|opening| opening.made > 0)
     }
@@ -81,7 +81,12 @@ impl Opening {
     /// Where the window shows once its page has drawn, while it waits for that.
     #[cfg(any(feature = "bots", test))]
     pub fn about_to_show(&self) -> Option<Among> {
-        (self.stage == Stage::Preparing).then_some(self.among)
+        self.is_preparing().then_some(self.among)
+    }
+
+    /// Whether the window is made and waits out of sight for its page.
+    pub fn is_preparing(&self) -> bool {
+        self.stage == Stage::Preparing
     }
 
     fn make(&mut self) -> u64 {
@@ -122,7 +127,7 @@ impl Opening {
     }
 
     fn show(&mut self, window: u64) -> Option<Among> {
-        if window != self.made || self.stage != Stage::Preparing {
+        if window != self.made || !self.is_preparing() {
             return None;
         }
         self.stage = Stage::Open;
@@ -149,8 +154,11 @@ mod tests {
     #[test]
     fn shows_the_window_once_its_page_has_drawn_and_brings_it_forward_after() {
         let mut opening = Opening::default();
+        assert!(!opening.is_preparing());
         assert_eq!(opening.ask(), Ask::Make(1));
+        assert!(opening.is_preparing());
         assert_eq!(opening.page_drawn(1), IN_FRONT);
+        assert!(!opening.is_preparing());
         assert_eq!(opening.page_drawn(1), None);
         assert_eq!(opening.ask(), Ask::BringForward);
     }

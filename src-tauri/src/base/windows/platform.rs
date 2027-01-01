@@ -30,7 +30,7 @@ pub mod imp {
     use objc2_app_kit::{NSWindow, NSWindowButton};
     use objc2_foundation::{NSError, NSString};
     use objc2_web_kit::{WKContentWorld, WKWebView};
-    use tauri::{Webview, WebviewWindow};
+    use tauri::{Manager, Webview, WebviewWindow};
 
     use super::LET_GO;
 
@@ -94,12 +94,15 @@ pub mod imp {
     /// It has to be let go: until then macOS never stops the page, also when nobody
     /// sees it.
     pub fn keep_running(webview: &Webview) -> tauri::Result<()> {
+        let app = webview.app_handle().clone();
         let label = webview.label().to_owned();
         webview.with_webview(move |webview| {
             // SAFETY: Tauri hands out its WKWebView, on the main thread.
             let webview = unsafe { &*webview.inner().cast() };
             keep(webview, move |end| match end {
                 Ok(()) => log::info!("the page of {label} is no longer kept running"),
+                // It went with its window.
+                Err(_) if app.get_webview_window(&label).is_none() => {}
                 Err(error) => {
                     log::error!("WebKit stopped keeping the page of {label} running: {error}");
                 }

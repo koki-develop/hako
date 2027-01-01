@@ -352,7 +352,10 @@ pub fn run() {
             features::bots::screen::keep_filled,
         ])
         .on_menu_event(app::menu::on_event)
-        .on_page_load(base::launcher::on_page_load)
+        .on_page_load(|webview, payload| {
+            base::launcher::on_page_load(webview, payload);
+            base::windows::on_page_load(webview, payload);
+        })
         .on_window_event(|window, event| {
             base::hotkey::on_window_event(window, event);
             base::launcher::on_window_event(window, event);
