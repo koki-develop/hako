@@ -17,9 +17,9 @@ scripts="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=.github/scripts/swift-checks.sh
 source "$scripts/swift-checks.sh"
 # Where macOS puts it when a person opens it. A folder of $TMPDIR would not do:
-# /var is a symbolic link, and the updater refuses to run from behind one.
+# /var is a symbolic link, and the updater refuses to run from behind one. It stays
+# mounted, as use_app says (swift-checks.sh).
 mountpoint="$(diskutil image attach --readOnly --nobrowse "$old_dmg" | sed -nE 's|.*(/Volumes/.*)$|\1|p')"
-trap 'diskutil eject "$mountpoint" >/dev/null 2>&1 || true' EXIT
 
 # Signed as a release is, but with the key of the old Hako.
 endpoint="$(jq -r '.plugins.updater.endpoints[0]' "$checks/old-hako.json")"
