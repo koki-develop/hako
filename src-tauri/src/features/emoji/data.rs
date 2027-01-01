@@ -46,8 +46,10 @@ pub enum Newer {
 }
 
 /// An emoji or a symbol. All of them stay in memory, so the many short texts of one are in
-/// few long ones, with a [`BETWEEN`] between two.
-#[derive(Debug)]
+/// few long ones, with a [`BETWEEN`] between two. Each is made as soon as its [`Row`] is
+/// read: what all rows take at once would stay with Hako after they are gone.
+#[derive(Debug, Deserialize)]
+#[serde(try_from = "Row")]
 pub struct Emoji {
     pub text: Box<str>,
     pub kind: Kind,
@@ -118,21 +120,24 @@ pub fn key(text: &str) -> String {
 
 /// All of them, in the order they show.
 pub fn read(json: &[u8]) -> Result<Vec<Emoji>, String> {
-    let rows: Vec<Row> = serde_json::from_slice(json).map_err(|error| error.to_string())?;
-    rows.into_iter()
-        .map(|row| {
-            let keys = |names: &[String]| joined(names.iter().map(|name| key(name)));
-            Ok(Emoji {
-                name: row.names.first().ok_or("one has no name")?.as_str().into(),
-                names: keys(&row.names),
-                words: keys(&row.words),
-                text: row.text.into(),
-                kind: row.group,
-                tones: row.tones.map(|tones| joined(tones.into_iter())),
-                newer: row.newer,
-            })
+    serde_json::from_slice(json).map_err(|error| error.to_string())
+}
+
+impl TryFrom<Row> for Emoji {
+    type Error = &'static str;
+
+    fn try_from(row: Row) -> Result<Emoji, Self::Error> {
+        let keys = |names: &[String]| joined(names.iter().map(|name| key(name)));
+        Ok(Emoji {
+            name: row.names.first().ok_or("one has no name")?.as_str().into(),
+            names: keys(&row.names),
+            words: keys(&row.words),
+            text: row.text.into(),
+            kind: row.group,
+            tones: row.tones.map(|tones| joined(tones.into_iter())),
+            newer: row.newer,
         })
-        .collect()
+    }
 }
 
 fn joined(texts: impl Iterator<Item = String>) -> Box<str> {

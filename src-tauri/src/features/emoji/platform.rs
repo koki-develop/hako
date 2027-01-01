@@ -196,7 +196,18 @@ mod tests {
                 if ran == "nothing" {
                     return;
                 }
-                let all = all();
+                if ran == "file" {
+                    drop(
+                        std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/emoji/emoji.json"))
+                            .unwrap(),
+                    );
+                    return;
+                }
+                let json = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/emoji/emoji.json"))
+                    .unwrap();
+                let all = crate::features::emoji::data::read(&json).unwrap();
+                drop(json);
+                eprintln!("took {} us to read", started.elapsed().as_micros());
                 if ran.contains("old") {
                     let texts = |text: &str| text.to_owned();
                     let old: Vec<_> = all
@@ -226,7 +237,7 @@ mod tests {
                     return;
                 }
                 std::mem::forget(all);
-                eprintln!("took {} ms", started.elapsed().as_millis());
+                eprintln!("took {} us in all", started.elapsed().as_micros());
             })
             .join()
             .unwrap();
