@@ -15,8 +15,8 @@ impl Openings {
         self.0.entry(label.to_owned()).or_default()
     }
 
-    /// Whether a window with the label was ever to be made here. Of any other window that
-    /// closes there is an [`Opening`] too, as all of them tell of it.
+    /// Whether a window with the label was ever to be made here. There is an [`Opening`] of
+    /// any other window too, as all of them tell of their pages and of their end.
     pub fn has_made(&self, label: &str) -> bool {
         self.0.get(label).is_some_and(|opening| opening.made > 0)
     }
