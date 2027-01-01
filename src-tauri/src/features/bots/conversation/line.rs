@@ -29,7 +29,7 @@ pub struct Line {
     /// with what was said next.
     pub timestamp: Option<String>,
 
-    /// Of the work of another agent, that Claude started.
+    /// Of the work of another agent, that Claude or a skill of the user started.
     #[serde(rename = "isSidechain", default)]
     pub sidechain: bool,
     pub parent_tool_use_id: Option<String>,

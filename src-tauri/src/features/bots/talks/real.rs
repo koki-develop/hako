@@ -2217,11 +2217,13 @@ fn shows_what_a_skill_with_an_agent_of_its_own_answered_also_after_hako_quit() {
     let (folder, _, _, bot, claude_code) = ready();
     skills(&folder, &[("look", "Look."), ("bg", "Look.")]);
     let mut first = hako(&folder, &bot, &claude_code);
-    for text in ["/look", "/code-review", "/bg", "/context", "次"] {
+    for text in ["/look", "/Users を見て", "/code-review", "/bg", "/context"] {
         first.say(text);
     }
     let shown = [
         "/look",
+        "fine",
+        "/Users を見て",
         "fine",
         "/code-review",
         "fine",
@@ -2229,8 +2231,6 @@ fn shows_what_a_skill_with_an_agent_of_its_own_answered_also_after_hako_quit() {
         "fine",
         "/context",
         "printed",
-        "次",
-        "fine",
     ];
     assert_eq!(first.shown(), shown);
     let is_command = |item: &&Item| matches!(&item.what, Shown::Said { parts } if matches!(parts[..], [Part::Command(_)]));
