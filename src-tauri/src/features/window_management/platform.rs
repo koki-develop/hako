@@ -9,6 +9,7 @@
 mod imp {
     use std::ffi::c_void;
     use std::ptr::NonNull;
+    use std::time::Instant;
 
     use objc2_app_kit::{NSRunningApplication, NSWorkspace};
     use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
@@ -65,7 +66,9 @@ mod imp {
 
     impl Window for Front {
         fn is_a_window(&self) -> Result<bool, Stays> {
-            let is_a_window = unless_refused(accessibility::is_a_window(&self.window.0))?;
+            let is_a_window = unless_refused(ask("what it is", || {
+                accessibility::is_a_window(&self.window.0)
+            }))?;
             Ok(is_a_window.unwrap_or(false))
         }
 
@@ -129,7 +132,8 @@ mod imp {
     impl Element {
         /// What the attribute is, or nothing when the element has none.
         fn read(&self, attribute: &'static str) -> Result<Option<CFRetained<CFType>>, Stays> {
-            Ok(unless_refused(accessibility::value(&self.0, attribute))?.flatten())
+            let value = ask(attribute, || accessibility::value(&self.0, attribute));
+            Ok(unless_refused(value)?.flatten())
         }
 
         fn is_on(&self, attribute: &'static str) -> Result<bool, Stays> {
@@ -161,14 +165,16 @@ mod imp {
 
         fn can_write(&self, attribute: &'static str) -> Result<bool, Stays> {
             let mut can = 0;
-            // SAFETY: it writes the answer to where the pointer says.
-            let status = unsafe {
-                self.0.is_attribute_settable(
-                    &CFString::from_static_str(attribute),
-                    NonNull::from(&mut can),
-                )
-            };
-            Ok(unless_refused(succeeded(status))?.is_some_and(|()| can != 0))
+            let asked = ask(attribute, || {
+                // SAFETY: it writes the answer to where the pointer says.
+                succeeded(unsafe {
+                    self.0.is_attribute_settable(
+                        &CFString::from_static_str(attribute),
+                        NonNull::from(&mut can),
+                    )
+                })
+            });
+            Ok(unless_refused(asked)?.is_some_and(|()| can != 0))
         }
 
         /// Writes what is of that type and at the pointer.
@@ -184,21 +190,30 @@ mod imp {
         }
 
         fn write(&self, attribute: &'static str, value: &CFType) -> Result<(), Stays> {
-            accessibility::write(&self.0, attribute, value).map_err(why)
+            ask(attribute, || {
+                accessibility::write(&self.0, attribute, value)
+            })
         }
     }
 
-    fn why(status: AXError) -> Stays {
-        match status {
+    /// Asks the app for something, or to change it. The record tells what an app gave no answer
+    /// to, and whether it took its time or macOS gave up at once, as with one that just starts.
+    fn ask<T>(what: &str, ask: impl FnOnce() -> Result<T, AXError>) -> Result<T, Stays> {
+        let since = Instant::now();
+        ask().map_err(|status| match status {
             AXError::APIDisabled => Stays::NotAllowed,
-            AXError::CannotComplete => Stays::NoAnswer,
+            AXError::CannotComplete => {
+                let waited = since.elapsed().as_millis();
+                log::info!("no answer from the app in front on {what}, after {waited} ms");
+                Stays::NoAnswer
+            }
             _ => Stays::Refused,
-        }
+        })
     }
 
     /// Nothing when the app refused, as one does what it does not have.
-    fn unless_refused<T>(answer: Result<T, AXError>) -> Result<Option<T>, Stays> {
-        match answer.map_err(why) {
+    fn unless_refused<T>(answer: Result<T, Stays>) -> Result<Option<T>, Stays> {
+        match answer {
             Ok(answer) => Ok(Some(answer)),
             Err(Stays::Refused) => Ok(None),
             Err(error) => Err(error),
