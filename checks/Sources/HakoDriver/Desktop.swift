@@ -91,17 +91,17 @@ public enum Desktop {
         let items = try osascript(
             """
             tell application "System Events" to tell process "Dock"
-              set icons to UI elements of list 1 whose name is "\(name)"
-              set running to {}
-              repeat with one in icons
-                set end of running to value of attribute "AXIsApplicationRunning" of one
+              set allOfThem to UI elements of list 1 whose name is "\(name)"
+              set whichRun to {}
+              repeat with one in allOfThem
+                set end of whichRun to value of attribute "AXIsApplicationRunning" of one
               end repeat
               set icon to missing value
-              repeat with place from 1 to count of icons
-                if item place of running is true then set icon to item place of icons
+              repeat with nth from 1 to count of allOfThem
+                if item nth of whichRun is true then set icon to item nth of allOfThem
               end repeat
               set AppleScript's text item delimiters to ", "
-              if icon is missing value then error "none of its icons runs: " & (running as text)
+              if icon is missing value then error "none of its icons runs: " & (whichRun as text)
               perform action "AXShowMenu" of icon
               repeat 100 times
                 if exists menu item "Quit" of menu 1 of icon then exit repeat
@@ -110,7 +110,7 @@ public enum Desktop {
               set found to name of menu items of menu 1 of icon
               if found does not contain "Quit" then
                 error "the menu had no Quit, only " & (found as text) & ¬
-                  ", and its icons run: " & (running as text)
+                  ", and its icons run: " & (whichRun as text)
               end if
               click menu item "Quit" of menu 1 of icon
               return found
