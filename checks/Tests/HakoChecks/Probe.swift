@@ -71,5 +71,40 @@ extension Checks {
                 say("PROBE \(round): \(lines.joined(separator: " // "))")
             }
         }
+
+        @Test("where the icon is as the clock goes over midnight")
+        func clock() async throws {
+            try await withHako(["--login"] + japanese) { hako in
+                hako.expectedErrors = ["a"]
+                _ = try await MenuBar.settledIconFrame(of: hako)
+                let began = Date()
+                let ticks = ContinuousClock().now
+                for analog in [false, true] {
+                    try run(
+                        "/usr/bin/defaults",
+                        [
+                            "write", "com.apple.menuextra.clock", "IsAnalog", "-bool", "\(analog)",
+                        ])
+                    _ = try? run("/usr/bin/killall", ["ControlCenter"])
+                    try await pause(.seconds(5))
+                    for start in ["12252359.55", "12260959.55", "12261259.55"] {
+                        _ = try run("/usr/bin/sudo", ["/bin/date", start])
+                        var seen: [String] = []
+                        for _ in 0..<12 {
+                            let clock = (try? run("/bin/date", ["+%H:%M:%S"])) ?? "?"
+                            let at = MenuBar.iconFrame(of: hako).map { "\($0.minX)" } ?? "none"
+                            seen.append("\(clock.trimmingCharacters(in: .newlines)) \(at)")
+                            try await Task.sleep(for: .milliseconds(900))
+                        }
+                        say("PROBE clock analog \(analog): \(seen.joined(separator: " | "))")
+                    }
+                }
+                let now = began.addingTimeInterval(
+                    Double(ticks.duration(to: ContinuousClock().now).components.seconds))
+                let format = DateFormatter()
+                format.dateFormat = "MMddHHmm.ss"
+                _ = try run("/usr/bin/sudo", ["/bin/date", format.string(from: now)])
+            }
+        }
     }
 }
