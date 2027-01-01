@@ -24,6 +24,15 @@ pub struct State {
     pub uses: Uses,
 }
 
+/// Reads them in the background, as the hotkey would otherwise wait for it the first time,
+/// while what the user types goes to the app in front.
+pub fn start(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        app.state::<State>().emoji();
+    });
+}
+
 impl State {
     /// It takes a while the first time. Not on the main thread.
     fn emoji(&self) -> &[Emoji] {

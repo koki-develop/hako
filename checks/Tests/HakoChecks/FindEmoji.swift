@@ -117,6 +117,7 @@ extension Checks {
             try await withHistory(allowed: false) { hako in
                 try await TextEdit.typeInEmptyDocument("1")
                 try await pressEmoji()
+                try await Emoji.wait(hako, "the emoji show")
                 try await Keyboard.type("party popper")
                 try await Emoji.wait(hako, "one is found") { $0.selected == "クラッカー" }
                 try await Keyboard.chord(.enter, .maskCommand)
@@ -155,6 +156,7 @@ extension Checks {
             try await withHistory { hako in
                 try await TextEdit.typeInEmptyDocument("1")
                 try await pressEmoji()
+                try await Emoji.wait(hako, "the emoji show")
                 try await Keyboard.type("party popper")
                 try await Emoji.wait(hako, "one is found") { $0.selected == "クラッカー" }
                 // The press comes sooner after it than Hako looks by itself.
@@ -204,6 +206,7 @@ extension Checks {
                 try await SettingsWindow.pressTone("中間の肌色", in: hako)
                 try await SettingsWindow.show(.apps, in: hako)
                 try await pressEmoji()
+                try await Emoji.wait(hako, "the emoji show")
                 try await Keyboard.type("thumbs up")
                 try await Emoji.wait(hako, "one with a skin is found") {
                     $0.selected == "サムズアップ"
