@@ -34,8 +34,8 @@ const SETTLED: Duration = Duration::from_millis(100);
 
 /// How long what was copied is looked at again when it is nothing Hako keeps. Its
 /// forms can come one by one, even when the app puts them there at once: on a busy
-/// Mac, the text came up to a second after its style. A paste from the history waits no longer than this for a copy
-/// (`COPY_WAIT` in `take.rs`).
+/// Mac, the text came up to a second after its style. A paste from the history
+/// waits no longer than this for a copy (`COPY_WAIT` in `take.rs`).
 const LATE: Duration = Duration::from_secs(1);
 
 /// How often a form that is listed is asked for before it is given up. Some
