@@ -463,6 +463,7 @@ impl Hako {
                 "shorter".into()
             }
             Shown::Cleared => "---".into(),
+            Shown::Printed { .. } => "printed".into(),
             Shown::Worker { worker, did, .. } => format!("w{worker} {did:?}"),
             Shown::Bot {
                 name,
@@ -2206,6 +2207,39 @@ fn offers_the_commands_and_skills_there_are_also_new_ones() {
     hako.say(&format!("/{new} 0.6.0"));
     let question = questions.lock().unwrap().last().unwrap().clone();
     assert!(question.contains(&format!("This is {new}.")), "{question}");
+}
+
+/// A skill with an agent of its own, `/code-review`, which comes with Claude Code as one,
+/// and one with the name of a command that Claude Code has too.
+#[test]
+#[ignore = "needs Claude Code"]
+fn shows_what_a_skill_with_an_agent_of_its_own_answered_also_after_hako_quit() {
+    let (folder, _, _, bot, claude_code) = ready();
+    for name in ["look", "bg"] {
+        let skill = folder.join(format!("home/.claude/skills/{name}/SKILL.md"));
+        fs::create_dir_all(skill.parent().unwrap()).unwrap();
+        fs::write(skill, "---\ndescription: 見る\ncontext: fork\n---\nLook.").unwrap();
+    }
+    let mut first = hako(&folder, &bot, &claude_code);
+    for text in ["/look", "/code-review", "/bg", "/context", "次"] {
+        first.say(text);
+    }
+    let shown = [
+        "/look",
+        "fine",
+        "/code-review",
+        "fine",
+        "/bg",
+        "fine",
+        "/context",
+        "printed",
+        "次",
+        "fine",
+    ];
+    assert_eq!(first.shown(), shown);
+    let items = first.quit();
+    let next = hako(&folder, &bot, &claude_code);
+    assert_eq!(next.items, items);
 }
 
 /// An image of 30x20 and one of 40x20.
