@@ -105,16 +105,11 @@ jobs:
           path: new
           run-id: ${{ needs.find.outputs.run || github.run_id }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: hako-app-16697c1f8ff7af43605addb4e8529e90fe352b12
-          path: old
-          run-id: 53143599484
-          github-token: ${{ github.token }}
       - run: |
           download() {
             gh release download "v$1" --pattern "Hako_$1_*.dmg" --dir "$2"
           }
+          download "$OLD" old
           if [[ -n "$NEW" ]]; then download "$NEW" new; fi
         env:
           GH_TOKEN: ${{ github.token }}
