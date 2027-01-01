@@ -99,12 +99,18 @@ pub fn wait_for(app: &AppHandle, permission: Permission, asker: &str) {
 }
 
 /// PROBE
-pub fn probe(app: &AppHandle) {
+pub fn probe_beside(app: &AppHandle) {
+    now(app).beside = Some(None);
+    arrange(app);
+}
+
+/// PROBE
+pub fn probe(app: &AppHandle, shows: bool) {
     {
         let mut now = now(app);
         *now = Now {
             steps: Some(Steps::Add),
-            beside: Some(None),
+            beside: shows.then_some(None),
             ..Now::default()
         };
     }

@@ -10,7 +10,9 @@ use tauri::{AppHandle, Manager, Webview};
 use crate::base::{launcher, permissions, toast, windows};
 use crate::features::clipboard::over;
 
-const COMMANDS: [&str; 5] = ["launcher", "over", "hide", "toast", "steps"];
+const COMMANDS: [&str; 8] = [
+    "launcher", "over", "hide", "toast", "steps", "close", "made", "beside",
+];
 
 fn path(command: &str) -> String {
     format!("/tmp/hako-probe-{command}")
@@ -87,7 +89,10 @@ pub fn listen(app: &AppHandle) {
                             keep(&here, "toast");
                             toast::copied(&here);
                         }
-                        _ => permissions::steps::probe(&here),
+                        "close" => permissions::steps::stop_waiting(&here),
+                        "made" => permissions::steps::probe(&here, false),
+                        "beside" => permissions::steps::probe_beside(&here),
+                        _ => permissions::steps::probe(&here, true),
                     }
                 });
             }
