@@ -86,22 +86,24 @@ public enum Desktop {
     /// Chooses to quit the app with the name in the menu of its Dock icon. The menu also has
     /// what forces the app to quit, which shows while Option is held.
     /// It takes more than a second to show the first time on a Mac. One that ran from another
-    /// folder before can have an icon of its own there, which does not run.
-    public static func quitInTheDock(_ name: String) throws {
+    /// folder before can have left an icon of the same name there.
+    public static func quitInTheDock(_ name: String, at path: String) throws {
         let items = try osascript(
             """
             tell application "System Events" to tell process "Dock"
               set allOfThem to UI elements of list 1 whose name is "\(name)"
-              set whichRun to {}
+              set addresses to {}
               repeat with one in allOfThem
-                set end of whichRun to value of attribute "AXIsApplicationRunning" of one
+                set end of addresses to value of attribute "AXURL" of one
               end repeat
               set icon to missing value
               repeat with nth from 1 to count of allOfThem
-                if item nth of whichRun is true then set icon to item nth of allOfThem
+                if item nth of addresses starts with "file://\(path)" then
+                  set icon to item nth of allOfThem
+                end if
               end repeat
               set AppleScript's text item delimiters to ", "
-              if icon is missing value then error "none of its icons runs: " & (whichRun as text)
+              if icon is missing value then error "no icon of it, only of " & (addresses as text)
               perform action "AXShowMenu" of icon
               repeat 100 times
                 if exists menu item "Quit" of menu 1 of icon then exit repeat
@@ -109,8 +111,7 @@ public enum Desktop {
               end repeat
               set found to name of menu items of menu 1 of icon
               if found does not contain "Quit" then
-                error "the menu had no Quit, only " & (found as text) & ¬
-                  ", and its icons run: " & (whichRun as text)
+                error "the menu had no Quit, only " & (found as text)
               end if
               click menu item "Quit" of menu 1 of icon
               return found
