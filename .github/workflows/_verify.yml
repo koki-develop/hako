@@ -289,7 +289,8 @@ jobs:
           path: built
       - name: Check the app by starting it and pressing its keys
         run: .github/scripts/check-app.sh dmg/*.dmg "$SHARD" "$SHARDS"
-        timeout-minutes: 20
+        # It takes 18 minutes or so, and 22 on the slowest Macs.
+        timeout-minutes: 25
         env:
           HAKO_CHECKS_BUILT: built/hako-checks.tar.gz
           SHARD: ${{ matrix.shard }}
