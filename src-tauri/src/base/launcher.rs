@@ -75,10 +75,6 @@ const LEAVE_WAIT: Duration = Duration::from_secs(1);
 
 /// A feature with something to show in the launcher. All of it is on the main thread.
 pub trait Part: Send + Sync {
-    /// The launcher was hidden, or its page is about to turn: what the user began there is
-    /// over.
-    fn left(&self, _app: &AppHandle) {}
-
     /// The page is about to turn to a screen, as the turn `round`: the feature gets ready what
     /// it shows there, or lets go of what it showed before.
     fn turns(&self, app: &AppHandle, to: Screen, round: u64);
@@ -785,9 +781,6 @@ impl Steps for AppHandle {
 
     fn leave_the_screen(&self) {
         taking::stop(self);
-        for part in &self.state::<State>().parts {
-            part.left(self);
-        }
     }
 
     fn turn_back(&self) -> Option<Turn> {

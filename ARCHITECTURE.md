@@ -27,8 +27,7 @@ It does not call it. The one above registers, in `lib.rs`, and the one below cal
 
 - `items::Source`: what the launcher lists, and what running it does
 - `ai::Feature`: what works in Claude Code
-- `copying::Follower`: what hears of what Hako puts on the clipboard itself
-- `taking::Taken`: what the user takes from the launcher, and where it goes
+- `copying::Follower`: what hears of what Hako puts on the clipboard itself, and knows when a copy was read
 - `icons::serve`: where the icon of an item comes from
 - `permissions::Told`: what goes by the permissions, each time that they were read
 - `hotkey::Action`: what a hotkey does. All but the one of the launcher are in `app/hotkeys.rs`
