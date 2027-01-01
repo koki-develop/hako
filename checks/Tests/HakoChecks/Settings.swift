@@ -532,6 +532,11 @@ private func firstSetting(
             try SettingsWindow.textFrame("履歴を開く", in: hako),
             try SettingsWindow.hotkeyFrame(.clipboardHistory, in: hako).insetBy(dx: 8, dy: 5)
         )
+    case .emoji:
+        return (
+            try SettingsWindow.textFrame("絵文字と記号を開く", in: hako),
+            try SettingsWindow.hotkeyFrame(.emoji, in: hako).insetBy(dx: 8, dy: 5)
+        )
     case .windows:
         return (
             try SettingsWindow.textFrame("左半分", in: hako),
