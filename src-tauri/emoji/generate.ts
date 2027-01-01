@@ -7,7 +7,7 @@
 // AGENTS.md says when to run it.
 import { join } from "node:path";
 
-import { PARTS, READINGS, SYMBOLS } from "./words";
+import { PARTS, READINGS, SYMBOLS, WORDS } from "./words";
 
 type Row = {
   text: string;
@@ -50,6 +50,8 @@ const PARTS_BY_LENGTH = Object.entries(PARTS).toSorted((one, two) => two[0].leng
 
 const KANJI = /[\p{Script=Han}々]/u;
 const PLAIN = /\uFE0F/g;
+// An emoji, also one that is newer than this.
+const PICTURE = /\p{Emoji_Presentation}|[\u{1F000}-\u{1FAFF}]/u;
 
 const here = import.meta.dir;
 const modules = join(here, "node_modules");
@@ -118,7 +120,10 @@ function rowsOfSymbols(): Row[] {
   const others = Object.keys(japanese)
     .filter((text) => !known.has(text) && !known.has(text.replace(PLAIN, "")))
     .filter((text) => !ofWords.has(text))
-    .map((text) => row(text, "symbols"));
+    .map((text) => {
+      if (PICTURE.test(text)) throw new Error(`emojibase does not have the emoji ${text}`);
+      return row(text, "symbols");
+    });
   return [...own, ...others];
 }
 
@@ -128,7 +133,11 @@ function row(text: string, group: string): Row {
   const [inEnglish] = of(english)?.tts ?? [];
   if (!name || !inEnglish) throw new Error(`CLDR has no name for ${text}`);
   const names = [name, ...read(name), inEnglish];
-  const words = [...(of(japanese)?.default ?? []), ...(of(english)?.default ?? [])];
+  const words = [
+    ...(of(japanese)?.default ?? []),
+    ...(WORDS[text] ?? []),
+    ...(of(english)?.default ?? []),
+  ];
   const all = new Set(words.flatMap((word) => [word, ...read(word)]));
   for (const one of names) all.delete(one);
   return { text, group, names, words: [...all] };
@@ -165,6 +174,7 @@ function check(): void {
   const unused = [...Object.keys(READINGS), ...Object.keys(PARTS)].filter(
     (word) => !used.has(word),
   );
+  unused.push(...Object.keys(WORDS).filter((text) => rows.every((one) => one.text !== text)));
   if (unused.length > 0) throw new Error(`no word needs these any more: ${unused.join(" ")}`);
 }
 

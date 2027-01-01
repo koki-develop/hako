@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager};
 use super::data::{self, Emoji};
 use super::listed::{Section, listed};
 use super::platform::Drawing;
-use super::tone;
+use super::tone::{self, Tone};
 use super::uses::Uses;
 use crate::base::launcher::{self, Screen};
 use crate::base::permissions::{self, Permission};
@@ -50,6 +50,12 @@ fn read() -> Result<Vec<Emoji>, String> {
     let drawing = Drawing::new();
     // Every letter of a symbol is in some font of macOS.
     emoji.retain(|emoji| emoji.is_symbol() || drawing.draws(&emoji.text));
+    for emoji in &mut emoji {
+        // Some had no colors of the skin for years after they came.
+        if !drawing.draws(emoji.with(Tone::Medium)) && !emoji.is_symbol() {
+            emoji.lose_tones();
+        }
+    }
     Ok(emoji)
 }
 
@@ -68,10 +74,17 @@ pub fn toggle(app: &AppHandle) {
     }
 }
 
-/// The user chose the emoji in the launcher, which turns to them. Nothing shows when they
-/// have left the launcher since.
+/// The user chose the emoji in the launcher, which turns to them, and the window with the
+/// permissions closes as in [`toggle`]. Nothing shows when they have left the launcher since.
 pub fn open_from_launcher(app: &AppHandle) {
-    if launcher::shows(app, Screen::Items) {
+    if !launcher::shows(app, Screen::Items) {
+        return;
+    }
+    if permissions::is_open(app) {
+        permissions::close_and(app, |app| {
+            launcher::show_from_items_after_a_window(app, Screen::Emoji);
+        });
+    } else {
         launcher::show_from_items(app, Screen::Emoji);
     }
 }

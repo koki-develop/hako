@@ -55,16 +55,20 @@ impl Uses {
     /// The one with `text`, without the color of a skin, was taken at `now`. A failure to
     /// keep that is returned, and it is remembered for this run all the same.
     pub fn record(&self, text: &str, now: i64) -> Result<(), String> {
-        let mut weights = self.lock();
-        let weight = weights
-            .get(text)
-            .copied()
-            .unwrap_or(Weight {
-                value: 0.0,
-                at: now,
-            })
-            .opened(now);
-        weights.insert(text.to_owned(), weight);
+        let weight = {
+            let mut weights = self.lock();
+            let weight = weights
+                .get(text)
+                .copied()
+                .unwrap_or(Weight {
+                    value: 0.0,
+                    at: now,
+                })
+                .opened(now);
+            weights.insert(text.to_owned(), weight);
+            weight
+        };
+        // Finding them does not wait for the disk.
         let Some(store) = self.store.get() else {
             return Ok(());
         };
@@ -145,6 +149,21 @@ mod tests {
         assert!(close(weights["🎉"], 1.5));
         assert!(close(weights["★"], 1.0));
         assert_eq!(weights.len(), 2);
+    }
+
+    #[test]
+    fn are_kept_in_the_database_of_a_hako_that_had_none() {
+        let folder = Folder::new();
+        std::fs::copy(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/hako.db"),
+            folder.join(FILE_NAME),
+        )
+        .unwrap();
+        let uses = open(&folder);
+        assert!(uses.weights(NOW).is_empty());
+        uses.record("🎉", NOW).unwrap();
+        drop(uses);
+        assert!(close(open(&folder).weights(NOW)["🎉"], 1.0));
     }
 
     /// However often it was, the database has one time of it: the last.

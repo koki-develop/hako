@@ -17,7 +17,7 @@ Read the `AGENTS.md` of a folder before changing anything in it: not every agent
 - The launcher takes the keyboard without bringing Hako to the front, and hiding it gives the keyboard back to the app that had it.
 - A window shows once its page has drawn what it has to show, and the launcher never shows the text it was hidden with. When a page never draws, each window has its own way: one shows after some seconds, another never. The launcher waits for its page to be ready, and for each source of items that does not say otherwise (`is_waited_for`), however long that takes: one that never gets ready keeps it from ever showing.
 - How the pages, the menu and the dialogs look and ask is in `src/DESIGN.md`, and their words in `src/AGENTS.md`. Read both before you change any.
-- Neither the record nor `hako.db` holds what the user typed or the content they work with, but for how often they took which emoji (`hako.db`). The clipboard history holds what was copied, passwords too, so it is encrypted.
+- Neither the record nor `hako.db` holds what the user typed or the content they work with, but for the emoji they took, how often and when last. The clipboard history holds what was copied, passwords too, so it is encrypted.
 - What a new feature can do is found in the launcher too. Quitting Hako and starting it at login are not.
 - No fallback, setting or option that nobody asked for.
 - The `README.md` says how to use Hako, not how it works inside.

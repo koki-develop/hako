@@ -369,11 +369,11 @@ select:focus-visible,
   appearance: none;
 }
 
-.tone:hover {
+.tone:has(:enabled):hover {
   background: var(--lit);
 }
 
-.tone:active {
+.tone:has(:enabled):active {
   background: var(--fill-lit);
 }
 

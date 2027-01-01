@@ -99,8 +99,14 @@ extension Checks {
                 try await openHistory(hako, listing: ["text-copied"])
                 try await pressEmoji()
                 try await Emoji.wait(hako, "they take the place of the history")
+                try await Keyboard.optionSpace()
+                try await Launcher.waitShown(hako, "Option+Space turns to the launcher")
+                try await pressEmoji()
+                try await Emoji.wait(hako, "they show again")
                 try await Keyboard.press(.escape)
-                try await Launcher.waitHidden(hako, "Escape hides them")
+                try await Launcher.waitShown(hako, "Escape goes back to the launcher")
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides it")
                 try await Keyboard.type("2")
                 try await TextEdit.wait(toHold: "12", in: hako, "TextEdit has the keyboard back")
             }
@@ -129,10 +135,13 @@ extension Checks {
                 try await Keyboard.press(.enter)
                 try await PermissionsWindow.waitInFront(hako, "Enter shows the permissions again")
                 try await PermissionsWindow.giveControl(hako)
-                try PermissionsWindow.close(hako)
-                try await PermissionsWindow.waitClosed(hako, "the permissions are closed")
-                try await TextEdit.waitInFront(in: hako)
-                try await pressEmoji()
+                try await showLauncher(hako)
+                try await Keyboard.type("emoji")
+                try await waitView(hako, "the launcher finds the emoji") {
+                    $0.selected.hasPrefix(row)
+                }
+                try await Keyboard.press(.enter)
+                try await PermissionsWindow.waitClosed(hako, "they close the permissions too")
                 try await Emoji.wait(hako, "they show over TextEdit") {
                     $0.selected == "クラッカー"
                 }
@@ -210,6 +219,6 @@ extension Checks {
 }
 
 /// Control+Command+Space, which shows the emoji and hides them.
-private func pressEmoji() async throws {
+func pressEmoji() async throws {
     try await Keyboard.chord(.space, [.maskControl, .maskCommand])
 }

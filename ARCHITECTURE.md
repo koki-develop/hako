@@ -53,7 +53,7 @@ A folder for each window, and `shared/` for what more than one of them uses:
 
 1. Its code in `features/<name>`.
 2. Registered in `lib.rs`. A thing Hako does from the launcher is an entry in `app/commands.rs`, and one with a global hotkey in `app/hotkeys.rs` too. A setting or a permission of its own goes where the others are.
-3. Its page in a folder of its own in `src/` of the root, or in `src/launcher/<name>/` when it is a screen of the launcher. Such a screen is named in `Screen` (`base/launcher/turns.rs`) too, and gets ready and lets go as a `launcher::Part`.
+3. Its page in a folder of its own in `src/` of the root, or in `src/launcher/<name>/` when it is a screen of the launcher. Such a screen is named in `Screen` (`base/launcher/turns.rs`) too, and is a `launcher::Part` when it has something to get ready or to let go of.
 4. When it needs something that is inside another feature, move that to `base/` first, in a pull request of its own.
 
 ## Decided against

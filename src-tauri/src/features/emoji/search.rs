@@ -132,6 +132,7 @@ mod tests {
         assert_eq!(found("おいわ"), one("🎉", Closeness::Start));
         assert_eq!(found("いわ"), one("🎉", Closeness::Within));
         assert_eq!(found("cat f"), one("🐱", Closeness::Start));
+        assert_eq!(found("祝"), one("🎉", Closeness::Within));
     }
 
     #[test]

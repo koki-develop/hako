@@ -90,7 +90,7 @@ pub use imp::Drawing;
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
-    use crate::features::emoji::data::tests::all;
+    use crate::features::emoji::data::{Emoji, tests::all};
     use crate::features::emoji::tone::Tone;
 
     #[test]
@@ -134,13 +134,29 @@ mod tests {
             .map(|emoji| &emoji.name)
             .collect();
         assert!(missing.len() * 20 < emoji.len(), "{missing:?}");
-        for emoji in emoji {
-            assert_eq!(
-                drawing.draws(emoji.with(Tone::Medium)),
-                drawing.draws(&emoji.text),
-                "{}",
-                emoji.name
-            );
+        let toned = |emoji: &&&Emoji| !drawing.draws(emoji.with(Tone::Medium));
+        let untoned: Vec<_> = emoji.iter().filter(toned).map(|one| &one.name).collect();
+        assert!(untoned.len() * 20 < emoji.len(), "{untoned:?}");
+    }
+
+    /// As it says in `screen.rs`, which asks of none whether it is.
+    #[test]
+    fn each_symbol_is_in_some_font() {
+        use objc2_core_foundation::{CFRange, CFString};
+        use objc2_core_text::CTFont;
+
+        let name = CFString::from_str("Helvetica");
+        // SAFETY: no matrix is the one that changes nothing.
+        let font = unsafe { CTFont::with_name(&name, 32.0, std::ptr::null()) };
+        for symbol in all().iter().filter(|emoji| emoji.is_symbol()) {
+            let text = CFString::from_str(&symbol.text);
+            // SAFETY: the range is that of the text, and the font a valid one.
+            let drawn_with = unsafe {
+                font.for_string(&text, CFRange::new(0, text.length()))
+                    .post_script_name()
+            };
+            let drawn_with = drawn_with.to_string();
+            assert!(!drawn_with.contains("LastResort"), "{}", symbol.name);
         }
     }
 }

@@ -57,7 +57,7 @@ Others go by the same: Raycast has the name of the main action white and the nex
 ## Shade
 
 - Dark is what can be opened or is decided by, and quiet what only goes with it, such as a line under one of several options. In the list of the Bots a worker, which opens, is dark, and the last words of a Bot are quiet. The note under a question is dark: it says what is lost.
-- Under the list of the launcher only what Return does is dark and bold, as it happens next.
+- Under the list of the launcher only what Return does is dark and bold, as it happens next. The name of the selected emoji there is dark too: it is what Return pastes.
 - A link in a sentence has an underline, as bold there would look like a heading.
 
 ## Black, white and blue

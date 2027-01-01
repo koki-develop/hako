@@ -58,6 +58,13 @@ extension Checks {
                 try await waitWritten(hako, "1text-copied")
                 try await Keyboard.type("2")
                 try await waitWritten(hako, "1text-copied2")
+                // Held down, Enter does not send it.
+                try await pressEmoji()
+                try await Keyboard.type("party popper")
+                try await Emoji.wait(hako, "an emoji is found") { $0.selected == "クラッカー" }
+                try await Keyboard.chord(.enter, [], repeats: 30)
+                try await waitWritten(hako, "1text-copied2🎉")
+                try await holdsWritten(hako, "1text-copied2🎉")
 
                 try await openHistory(hako, count: 3)
                 try await Keyboard.press(.down)

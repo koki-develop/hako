@@ -62,6 +62,11 @@ impl Emoji {
         }
     }
 
+    /// Without them it is the same with every color of the skin.
+    pub fn lose_tones(&mut self) {
+        self.tones = None;
+    }
+
     /// Whether `text` is what goes into an app for it, with some color of the skin.
     pub fn goes_as(&self, text: &str) -> bool {
         self.text == text || self.tones.iter().flatten().any(|toned| toned == text)
@@ -169,6 +174,14 @@ pub mod tests {
         assert_eq!(of("👍").with(Tone::None), "👍");
         assert_eq!(of("👍").with(Tone::Dark), "👍🏿");
         assert_eq!(of("🎉").with(Tone::Dark), "🎉");
+    }
+
+    #[test]
+    fn one_that_lost_its_colors_has_the_same_text_with_each() {
+        let mut all = all();
+        let thumb = all.iter_mut().find(|emoji| emoji.text == "👍").unwrap();
+        thumb.lose_tones();
+        assert_eq!(thumb.with(Tone::Dark), "👍");
     }
 
     #[test]
