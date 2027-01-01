@@ -10,8 +10,7 @@ extension Checks {
         @Test(
             "windows made out of sight on a busy Mac",
             arguments: [
-                "0 first", "1 late", "1 early", "1 soon", "1 killed", "2 late", "2 early", "2 soon",
-                "3 late", "3 early",
+                "1 idle", "1 late", "2 idle", "2 late", "3 idle", "3 late", "4 idle", "4 late",
             ])
         func onScreen(_ round: String) async throws {
             func path(_ command: String) -> String { "/tmp/hako-probe-\(command)" }
@@ -68,12 +67,21 @@ extension Checks {
                 func time(_ command: String, _ shows: () -> Bool) async throws {
                     let from = clock.now
                     ask(command)
-                    while !shows(), from.duration(to: clock.now) < .seconds(20) {
-                        try await Task.sleep(for: .milliseconds(15))
+                    var looks = 0
+                    var longest = Duration.zero
+                    var seen = false
+                    while !seen, from.duration(to: clock.now) < .seconds(20) {
+                        let look = clock.now
+                        seen = shows()
+                        longest = max(longest, look.duration(to: clock.now))
+                        looks += 1
+                        if !seen { try await Task.sleep(for: .milliseconds(15)) }
                     }
                     let took = from.duration(to: clock.now).components
                     let ms = took.seconds * 1000 + took.attoseconds / 1_000_000_000_000_000
-                    say("PROBE \(round): TIME \(command) \(shows() ? "\(ms)" : "NEVER")")
+                    say(
+                        "PROBE \(round): TIME \(command) \(seen ? "\(ms)" : "NEVER") looks \(looks) longest \(longest)"
+                    )
                 }
                 let drawn = clock.now
                 while drawn.duration(to: clock.now) < .seconds(40),
