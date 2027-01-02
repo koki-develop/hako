@@ -608,6 +608,19 @@ func picture(_ name: String) {
 }
 
 func code(_ app: App) {
+  // The file that VS Code is started with does not open there.
+  app.front()
+  key(kVK_ANSI_N, .maskCommand)
+  rest(3000)
+  let board = NSPasteboard.general
+  board.clearContents()
+  board.setString(
+    (1...40).map { "Line \($0). Most people open a new tool." }.joined(separator: "\n"),
+    forType: .string)
+  key(kVK_ANSI_V, .maskCommand)
+  rest(1000)
+  key(kVK_UpArrow, .maskCommand)
+  rest(500)
   func look(_ when: String) {
     app.tell(when)
     var found: [AXUIElement] = []
