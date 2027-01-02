@@ -1,0 +1,84 @@
+# A probe, not for merge: whether what a person has in the last release of Hako
+# stays once the next one has taken its place, and the clipboard history from one
+# Hako to the next.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-792wan]
+
+concurrency:
+  group: probe-release-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    permissions:
+      actions: read # for the apps of other runs
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      LAST: 0.37.1
+      PROBE_NEW: 0.38.0
+      PROBE_LAST_CLAUDE: 2.1.358
+      PROBE_NEW_CLAUDE: 2.1.358
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_ANALYTICS: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      RUNS: ""
+      PROBES: byItself botsByItself
+    steps:
+      - name: Get the checks
+        run: git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
+      - name: Get each Hako
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sw_vers
+          # Copies the app in the disk image to a folder.
+          take() {
+            local mounted
+            mounted="$(mktemp -d)"
+            diskutil image attach --readOnly --nobrowse --mountPoint "$mounted" "$1" >/dev/null
+            mkdir -p "$2"
+            cp -R "$mounted/Hako.app" "$2/"
+            diskutil eject "$mounted" >/dev/null
+          }
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/last.dmg" "https://github.com/$GITHUB_REPOSITORY/releases/download/v$LAST/Hako_${LAST}_aarch64.dmg"
+          take "$RUNNER_TEMP/last.dmg" "$RUNNER_TEMP/apps/last"
+          echo "PROBE_LAST=$RUNNER_TEMP/apps/last/Hako.app" >>"$GITHUB_ENV"
+          builds=()
+          for run in $RUNS; do
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -n hako-macos-arm64 -D "$RUNNER_TEMP/dmg/$run"
+            take "$RUNNER_TEMP/dmg/$run/"*.dmg "$RUNNER_TEMP/apps/$run"
+            builds+=("$RUNNER_TEMP/apps/$run/Hako.app")
+          done
+          (IFS=:; echo "PROBE_BUILDS=${builds[*]}") >>"$GITHUB_ENV"
+      - name: Go from one to the next
+        run: read -r -a names <<<"$PROBES" && .github/scripts/probe-settings.sh "${names[@]}"
+      - name: Show what was missed
+        if: always()
+        run: |
+          for file in /tmp/menu-evidence/*.png; do
+            [[ -e "$file" ]] || continue
+            sips -Z 1000 -s format jpeg -s formatOptions 50 "$file" --out screen.jpg >/dev/null
+            echo "--- jpg $file"; base64 -i screen.jpg | fold -w 200; echo "--- jpg end"
+          done
+          for file in /tmp/menu-evidence/*.txt; do
+            [[ -e "$file" ]] || continue
+            echo "--- sample $file"; head -150 "$file"
+          done
+      - name: Show what it said and the screen
+        if: failure()
+        run: |
+          cat "$RUNNER_TEMP/check-evidence/progress.txt" || true
+          ls -R "$RUNNER_TEMP/check-evidence"
+          screencapture -x screen.png
+          sips -Z 1000 -s format jpeg -s formatOptions 50 screen.png --out screen.jpg >/dev/null
+          echo "--- jpg"; base64 -i screen.jpg | fold -w 200; echo "--- jpg end"
