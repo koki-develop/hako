@@ -69,7 +69,7 @@ pub struct Action {
     pub pressed: Pressed,
 }
 
-/// Keys that are held for something while it shows ([`hold`]), and what they do.
+/// Keys that something has while it shows ([`lend`]), and what they do. On the main thread.
 pub struct Extra {
     pub hotkey: Hotkey,
     pub pressed: fn(&AppHandle),
@@ -185,8 +185,8 @@ pub struct State {
     actions: Vec<Action>,
     of_items: Box<dyn OfItems>,
     also: AlsoForTheLauncher,
-    /// What there was last.
-    extra: Mutex<Option<Extra>>,
+    /// What is lent, each with who has it.
+    extras: Mutex<Vec<(&'static str, Extra)>>,
 }
 
 impl State {
@@ -214,7 +214,7 @@ impl State {
             actions: iter::once(launcher).chain(actions).collect(),
             of_items: Box::new(of_items),
             also,
-            extra: Mutex::default(),
+            extras: Mutex::default(),
         }
     }
 
@@ -291,15 +291,25 @@ fn listen_for(app: &AppHandle, wanted: impl Fn(&Name) -> bool) {
 
 /// Leaves the keys to what the action with the `name` shows, which has some that can be the
 /// hotkey of something else, until [`give_back`]. The hotkey of the launcher works on, and
-/// that of the action. `extra` are keys for it alone.
-pub fn hold(app: &AppHandle, name: &str, extra: Option<Extra>) {
+/// that of the action, and so do the keys lent to it, which [`lend`] does next. Those lent
+/// to anything else wait.
+pub fn hold(app: &AppHandle, name: &'static str) {
     let stay = |action: &Name| action.is_launcher() || action.0 == name;
-    listener(app).pause(stay, extra.as_ref().map(|extra| extra.hotkey));
-    *self::extra(app) = extra;
+    listener(app).pause(name, stay);
 }
 
+/// Once the keys lent to it are given back, which can be those of a hotkey.
 pub fn give_back(app: &AppHandle) {
     listener(app).resume();
+}
+
+/// Has the keys do something for what `to` shows, whichever app has the keyboard, in the
+/// place of those it had before. Without any, it has none any more. On the main thread.
+pub fn lend(app: &AppHandle, to: &'static str, lent: Vec<Extra>) {
+    listener(app).lend(to, lent.iter().map(|extra| extra.hotkey));
+    let mut extras = extras(app);
+    extras.retain(|(of, _)| *of != to);
+    extras.extend(lent.into_iter().map(|extra| (to, extra)));
 }
 
 /// On the main thread.
@@ -469,9 +479,14 @@ fn hear(app: &AppHandle, told: Told) -> bool {
     let heard = {
         let mut listener = listener(app);
         match told {
-            Told::HotkeyPressed(id) if listener.is_extra(id) => {
+            Told::HotkeyPressed(id) if let Some((to, hotkey)) = listener.lent(id) => {
                 drop(listener);
-                let pressed = extra(app).as_ref().map(|extra| extra.pressed);
+                let extras = extras(app);
+                let found = extras
+                    .iter()
+                    .find(|(of, extra)| *of == to && extra.hotkey == hotkey);
+                let pressed = found.map(|(_, extra)| extra.pressed);
+                drop(extras);
                 if let Some(pressed) = pressed {
                     pressed(app);
                 }
@@ -586,10 +601,10 @@ fn name_of(app: &AppHandle, id: &Name) -> Option<String> {
     Some(item.name().to_owned())
 }
 
-fn extra(app: &AppHandle) -> MutexGuard<'_, Option<Extra>> {
+fn extras(app: &AppHandle) -> MutexGuard<'_, Vec<(&'static str, Extra)>> {
     app.state::<State>()
         .inner()
-        .extra
+        .extras
         .lock()
         .expect("the hotkeys never get poisoned")
 }

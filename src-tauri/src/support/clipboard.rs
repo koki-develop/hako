@@ -8,12 +8,34 @@ pub mod image;
 pub mod message;
 mod platform;
 
-pub use platform::put;
+pub use platform::{General, count, put};
+
+use std::path::PathBuf;
 
 use message::Content;
 
 /// The name macOS has for text without styles.
 pub const TEXT: &str = "public.utf8-plain-text";
+
+/// What a password is marked with (nspasteboard.org). Some password managers mark one as
+/// going soon as well.
+pub const CONCEALED: &str = "org.nspasteboard.ConcealedType";
+
+/// The clipboard, as macOS has it now.
+pub trait Board {
+    /// Goes up with each copy, before what was copied is there, and not when it
+    /// comes.
+    fn count(&self) -> i64;
+    /// The forms of each item.
+    fn forms(&self) -> Vec<Vec<String>>;
+    /// The forms of the clipboard as a whole. macOS adds some there that no item
+    /// has.
+    fn all_forms(&self) -> Vec<String>;
+    /// Waits for as long as the app takes to make it.
+    fn data(&self, item: usize, form: &str) -> Option<Vec<u8>>;
+    /// Where the file of a URL is.
+    fn path(&self, url: &str) -> Option<PathBuf>;
+}
 
 /// What goes on the clipboard.
 #[derive(Debug, PartialEq)]

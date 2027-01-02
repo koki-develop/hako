@@ -1,5 +1,5 @@
-//! What only macOS can do for the keyboard: tell what a key types, press keys
-//! and tell whether one is down.
+//! What only macOS can do for the keyboard: tell what a key types, press keys, and tell
+//! whether one is down or an app keeps them for itself.
 
 #[cfg(target_os = "macos")]
 mod imp {
@@ -13,7 +13,7 @@ mod imp {
     };
 
     // What Hako uses of Carbon, as its headers have it (`TextInputSources.h`,
-    // `UnicodeUtilities.h`). objc2 has no bindings for it.
+    // `UnicodeUtilities.h`, `CarbonEventsCore.h`). objc2 has no bindings for it.
     #[link(name = "Carbon", kind = "framework")]
     unsafe extern "C" {
         static kTISPropertyUnicodeKeyLayoutData: &'static CFString;
@@ -22,6 +22,7 @@ mod imp {
         fn TISCopyCurrentKeyboardLayoutInputSource() -> *const CFType;
         fn TISGetInputSourceProperty(source: &CFType, property: &CFString) -> *const c_void;
         fn LMGetKbdType() -> u8;
+        safe fn IsSecureEventInputEnabled() -> u8;
         fn UCKeyTranslate(
             layout: *const u8,
             key: u16,
@@ -148,6 +149,11 @@ mod imp {
             CGEvent::post(CGEventTapLocation::SessionEventTap, Some(&event));
         }
         Ok(())
+    }
+
+    /// Whether an app has macOS keep the keys from all others, as for a password.
+    pub fn is_secured() -> bool {
+        IsSecureEventInputEnabled() != 0
     }
 
     /// Whether Enter is down, on the letters or on the number pad.

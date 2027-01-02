@@ -6,13 +6,11 @@
 #[cfg(target_os = "macos")]
 mod imp {
     use std::cell::{Cell, RefCell};
-    use std::ptr::NonNull;
     use std::rc::Rc;
 
-    use block2::RcBlock;
     use objc2::MainThreadMarker;
     use objc2::rc::Retained;
-    use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
+    use objc2::runtime::AnyObject;
     use objc2_app_kit::{
         NSAccessibilityAnnouncementKey, NSAccessibilityAnnouncementRequestedNotification,
         NSAccessibilityPostNotificationWithUserInfo, NSAccessibilityPriorityKey,
@@ -21,45 +19,11 @@ mod imp {
         NSWorkspace, NSWorkspaceDidActivateApplicationNotification,
     };
     use objc2_foundation::{
-        NSDictionary, NSNotification, NSNotificationCenter, NSNotificationName, NSNumber, NSString,
+        NSDictionary, NSNotificationCenter, NSNotificationName, NSNumber, NSString,
     };
 
     use crate::base::launcher::PANEL;
-
-    /// What adding an observer returns.
-    type Observer = Retained<ProtocolObject<dyn NSObjectProtocol>>;
-
-    /// Hears one notification of macOS, for as long as this is kept.
-    struct Hearing {
-        center: Retained<NSNotificationCenter>,
-        observer: Observer,
-    }
-
-    impl Hearing {
-        /// Calls `then` each time `center` tells of it, on the main thread, where
-        /// AppKit posts all that Hako asks for here.
-        fn start(
-            center: Retained<NSNotificationCenter>,
-            name: &NSNotificationName,
-            of: Option<&AnyObject>,
-            then: impl Fn() + 'static,
-        ) -> Hearing {
-            let block = RcBlock::new(move |_: NonNull<NSNotification>| then());
-            // SAFETY: the block runs on the main thread, as no queue is given,
-            // and the object is of the type the notification is about.
-            let observer = unsafe {
-                center.addObserverForName_object_queue_usingBlock(Some(name), of, None, &block)
-            };
-            Hearing { center, observer }
-        }
-    }
-
-    impl Drop for Hearing {
-        fn drop(&mut self) {
-            // SAFETY: it is what adding the observer returned.
-            unsafe { self.center.removeObserver((*self.observer).as_ref()) };
-        }
-    }
+    use crate::support::system::Hearing;
 
     /// Waiting for what the user came from to have the keyboard.
     struct Leaving {
@@ -120,7 +84,7 @@ mod imp {
         let hearing: Rc<RefCell<Vec<Hearing>>> = Rc::default();
         let started = changes.into_iter().map(|(center, name)| {
             let (heard, then) = (Rc::clone(&hearing), Rc::clone(&then));
-            Hearing::start(center, name, None, move || {
+            Hearing::start(center, name, None, move |_| {
                 if !is_so() {
                     return;
                 }
@@ -157,9 +121,9 @@ mod imp {
         LEAVING.replace(Some(Leaving {
             number,
             _hears: vec![
-                Hearing::start(own.clone(), lost, Some(&panel), go_on_once_left),
-                Hearing::start(own, given, None, go_on_once_left),
-                Hearing::start(of_apps, came, None, go_on_once_left),
+                Hearing::start(own.clone(), lost, Some(&panel), |_| go_on_once_left()),
+                Hearing::start(own, given, None, |_| go_on_once_left()),
+                Hearing::start(of_apps, came, None, |_| go_on_once_left()),
             ],
             then: Box::new(then),
         }));

@@ -20,12 +20,7 @@ use objc2_core_graphics::{
 use super::thread::Waiting;
 use crate::base::hotkey::key::Hotkey;
 use crate::features::switcher::keys::{Heard, Key, are_held};
-
-#[link(name = "Carbon", kind = "framework")]
-unsafe extern "C" {
-    /// Whether an app has macOS keep the keys from all others, as for a password.
-    safe fn IsSecureEventInputEnabled() -> u8;
-}
+use crate::support::keyboard;
 
 /// Tells of the keys until it is dropped.
 pub struct Tap {
@@ -127,7 +122,7 @@ impl Listening {
     fn modifiers(&self, now: CGEventFlags) {
         if !are_held(self.hotkey, held(0, now)) {
             (self.heard)(Heard::LetGo {
-                keys_unheard: IsSecureEventInputEnabled() != 0,
+                keys_unheard: keyboard::is_secured(),
             });
         }
     }
