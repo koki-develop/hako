@@ -469,6 +469,48 @@ func trace(_ app: App) {
   }
 }
 
+func frame(_ e: AXUIElement) -> String {
+  var at = CGPoint.zero
+  var size = CGSize.zero
+  if let v = get(e, "AXPosition") { AXValueGetValue(v as! AXValue, .cgPoint, &at) }
+  if let v = get(e, "AXSize") { AXValueGetValue(v as! AXValue, .cgSize, &size) }
+  return "\(f(at.x)),\(f(at.y)) \(f(size.width))x\(f(size.height))"
+}
+
+/// What the part with the selection is in, and what it says while another tab shows.
+func tabs(_ app: App, tabbed: Bool) {
+  ask("text")
+  guard let part = app.focused else {
+    print("  tabs: no focused part")
+    return
+  }
+  var chain: [String] = []
+  var next: AXUIElement? = part
+  while let e = next, chain.count < 40 {
+    let role = get(e, "AXRole") as? String ?? "?"
+    chain.append("\(role) \(frame(e))")
+    next = asElement(get(e, "AXParent"))
+  }
+  print("  inside: \(chain.joined(separator: " < "))")
+  func look(_ when: String) {
+    let (window, error) = read(part, "AXWindow")
+    let front = get(app.element, "AXFocusedWindow")
+    let same = window.flatMap { w in front.map { CFEqual(w, $0) } }
+    let focus = app.focused
+    print(
+      "  [\(when)] the part: selected \((get(part, "AXSelectedText") as? String).map { "\"\($0.prefix(30))\"" } ?? "nil \(read(part, "AXSelectedText").1)"), places \(bounds(part).values.map { "\($0)" }), frame \(frame(part)), window \(error) the focused one: \(same.map { "\($0)" } ?? "-"), parent \(read(part, "AXParent").1); focused now \(focus.map { get($0, "AXRole") as? String ?? "?" } ?? "-") the same part: \(focus.map { CFEqual($0, part) } ?? false)"
+    )
+  }
+  look("before")
+  guard tabbed else { return }
+  key(kVK_ANSI_T, .maskCommand)
+  rest(2500)
+  look("another tab")
+  key(kVK_ANSI_W, .maskCommand)
+  rest(1500)
+  look("back")
+}
+
 func owner(_ app: App) {
   print("== who has the keyboard")
   let whole = AXUIElementCreateSystemWide()
@@ -586,6 +628,7 @@ case "page":
   ask("none")
   app.tell("nothing selected")
   app.copy("nothing selected")
+  tabs(app, tabbed: name != "Electron")
   trace(app)
   changes(app)
 case "native":
@@ -602,6 +645,13 @@ case "textedit":
   key(kVK_DownArrow, .maskShift)
   rest(300)
   app.tell("a line selected")
+  var inside: [String] = []
+  var next = app.focused
+  while let e = next {
+    inside.append("\(get(e, "AXRole") as? String ?? "?") \(frame(e))")
+    next = asElement(get(e, "AXParent"))
+  }
+  print("  inside: \(inside.joined(separator: " < "))")
   app.copy("a line")
   let board = NSPasteboard.general
   for round in 1...3 {
