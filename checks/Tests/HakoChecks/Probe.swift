@@ -56,13 +56,17 @@ extension Checks {
         /// a Mac that Hako is new to.
         @Test("the welcome", arguments: 1...40)
         func first(_ round: Int) async throws {
-            let name = "welcome \(round)"
+            let way = round % 2
+            let name = "welcome \(round) way\(way)"
             var from = 0.0
+            let hog = try squeeze()
+            defer { hog.terminate() }
             do {
                 let looks = try await ShowLook.film { film in
                     var frame = CGRect.zero
                     try await withHako(
-                        japanese, first: true, look: Self.look, start: .opened,
+                        japanese + ["-HakoProbe", "\(way)"], first: true, look: Self.look,
+                        start: .opened,
                         before: {
                             _ = try? run(
                                 "/usr/bin/sudo",
@@ -70,6 +74,7 @@ extension Checks {
                             _ = try? run(
                                 "/usr/bin/sudo",
                                 ["/usr/bin/killall", "iconservicesd", "iconservicesagent"])
+                            say("MEMORY " + output("/usr/bin/memory_pressure", ["-Q"]))
                             from = Frame.now()
                         }
                     ) { hako in
@@ -206,6 +211,17 @@ extension Checks {
             }
         }
     }
+}
+
+/// Takes memory until macOS is short of it.
+private func squeeze() throws -> Process {
+    let hog = Process()
+    hog.executableURL = URL(fileURLWithPath: "/usr/bin/memory_pressure")
+    hog.arguments = ["-l", "warn"]
+    hog.standardOutput = FileHandle.nullDevice
+    hog.standardError = FileHandle.nullDevice
+    try hog.run()
+    return hog
 }
 
 /// Takes all processors, twice over.

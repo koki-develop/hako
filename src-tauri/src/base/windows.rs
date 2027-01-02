@@ -223,6 +223,16 @@ fn show_first(app: &AppHandle, label: &str, among: Among) {
     #[cfg(target_os = "macos")]
     platform::probe::watch(app, label);
     show_among(app, label, among);
+    #[cfg(target_os = "macos")]
+    if platform::probe::way() == 1 {
+        if let Some(window) = app.get_webview_window(label) {
+            let go = platform::let_go_script();
+            let _ = window.eval(format!(
+                "if (document.visibilityState === 'visible') {{ {go} }} else {{ document.addEventListener('visibilitychange', () => {{ {go} }}, {{ once: true }}) }}"
+            ));
+        }
+        return;
+    }
     if let Some(window) = app.get_webview_window(label)
         && let Err(error) = let_go(&window)
     {

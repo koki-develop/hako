@@ -210,8 +210,16 @@ pub mod probe {
         seen.0 += 1;
         if !contents.is_null() {
             seen.1 += 1;
+            let what: &AnyObject = unsafe { &*contents };
+            let class = what.class().name().to_string_lossy().into_owned();
+            let mut old = 9_u32;
+            if class.contains("IOSurface") {
+                let _: i32 =
+                    unsafe { msg_send![what, setPurgeable: 3_u32, oldState: &raw mut old] };
+            }
+            let _ = write!(out, " [{class} purgeable {old}]");
         }
-        if name.contains("Host") || name.contains("WK") || name.contains("Web") {
+        if name.contains("Host") {
             let _ = write!(
                 out,
                 " {name}{}{}",
@@ -268,9 +276,6 @@ pub mod probe {
       const at = () => ((performance.timeOrigin + performance.now()) / 1000).toFixed(3);
       out.push(at() + " " + document.visibilityState);
       document.addEventListener("visibilitychange", () => out.push(at() + " " + document.visibilityState));
-      let last = performance.now(); let n = 0;
-      const tick = () => { const t = performance.now(); n++; if (t - last > 60) out.push(at() + " frame " + n + " after " + Math.round(t - last)); last = t; requestAnimationFrame(tick); };
-      requestAnimationFrame(tick);
     })()"#;
 
     pub fn install(window: &WebviewWindow) {
@@ -283,7 +288,7 @@ pub mod probe {
         let told = Arc::new(Mutex::new(Vec::<String>::new()));
         log::info!("PROBE way {} show {:.3}", way(), now());
         std::thread::spawn(move || {
-            let last = Arc::new(Mutex::new((String::new(), now())));
+            let last = Arc::new(Mutex::new((String::new(), 0.0_f64)));
             for _ in 0..260 {
                 let (told, last, app2, label) =
                     (told.clone(), last.clone(), app.clone(), label.clone());
@@ -293,7 +298,8 @@ pub mod probe {
                         return;
                     };
                     let lag = now() - asked;
-                    if lag > 0.05 {
+                    if lag > 0.05 && asked > last.lock().unwrap().1 {
+                        last.lock().unwrap().1 = now();
                         told.lock().unwrap().push(format!(
                             "{:.3} the main thread came after {:.0} ms",
                             now(),
