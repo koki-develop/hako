@@ -90,6 +90,13 @@ impl copying::Follower for Follower {
         }
     }
 
+    #[cfg(feature = "claude-code")]
+    fn rest(&self, app: &AppHandle, rests: bool) {
+        if let Some(clipboard) = app.state::<State>().clipboard.get() {
+            clipboard.rest(rests);
+        }
+    }
+
     fn look(&self, app: &AppHandle) -> Option<copying::Wait> {
         let unread = app.state::<State>().clipboard.get()?.look();
         Some(Box::new(move |limit| unread.wait(limit)))

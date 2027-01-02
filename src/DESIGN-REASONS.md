@@ -23,7 +23,7 @@ The parts there are, and what each is for. Take one of these before you make ano
 | turn on or off                                       | a switch, strong when on, which acts at once                                                                                                          |
 | choose one or some of a few that are all shown       | the marks of `bots/asking/Choices.tsx`                                                                                                                |
 | choose one of many in what is asked                  | the menu of macOS, with the edge of a field (`bots/asking/Form.tsx`)                                                                                  |
-| choose what the text below is in                     | its name and a ∨ as the heading of that text (`translation/Target.tsx`), with a surface only under the pointer: an edge would be seen before the text |
+| choose what a text is in                             | its name and a ∨ above that text or below it (`translation/Target.tsx`), with a surface only under the pointer: an edge would be seen before the text |
 | choose one of many by how it looks                   | the grid of `launcher/emoji/`, with the name of the one that is selected in words below                                                               |
 | show which row or thing is chosen                    | `--chosen` in a list, a ✓ in a menu, a dark line around a picture                                                                                     |
 | show what is decided on: a command, a plan, a URL    | a grey surface with a faint line, below the question (`bots/asking/Asking.tsx`)                                                                       |

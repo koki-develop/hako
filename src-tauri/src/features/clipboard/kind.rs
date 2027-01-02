@@ -2,14 +2,9 @@
 //! in several forms at once, such as an image with the place of its file, so
 //! what is there says it only in the order it is asked for here. No Tauri types.
 
-use super::read::{FILE, FROM_ANOTHER_DEVICE};
-use crate::support::clipboard::TEXT;
+use super::read::FROM_ANOTHER_DEVICE;
 use crate::support::clipboard::image;
-
-/// The Finder marks the files it copies with this. It is listed for the
-/// clipboard as a whole, and for none of its items. On some Macs, the Finder
-/// gives the icon of the file as an image as well.
-pub const OF_THE_FINDER: &str = "com.apple.finder.noderef";
+use crate::support::clipboard::{FILE, OF_THE_FINDER, TEXT};
 
 /// What the forms of a copy say it is.
 #[derive(Debug, PartialEq)]

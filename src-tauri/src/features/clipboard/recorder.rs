@@ -15,9 +15,9 @@ use super::lock;
 use super::on_the_way::{Counted, OnTheWay};
 use super::read;
 use super::watch::Found;
-use crate::support::clipboard::TEXT;
 use crate::support::clipboard::image::Image;
 use crate::support::clipboard::message::{self, Content, End, Received};
+use crate::support::clipboard::{FILE, TEXT};
 use crate::support::usage;
 
 /// Something the user copied.
@@ -268,11 +268,7 @@ fn copied(received: Received, found: Found, at: i64) -> Option<Copied> {
     let says_something = |content: &Content| content.form == TEXT && !content.data.is_empty();
     let what = if !received.images.is_empty() {
         whole.then_some(What::Images(received.images))?
-    } else if received
-        .contents
-        .iter()
-        .any(|content| content.form == read::FILE)
-    {
+    } else if received.contents.iter().any(|content| content.form == FILE) {
         whole.then_some(What::Files(received.contents))?
     } else if received.contents.iter().any(says_something) {
         What::Text {
@@ -487,7 +483,7 @@ mod tests {
         [REPORT, PHOTO]
             .iter()
             .enumerate()
-            .flat_map(|(item, place)| [read::FILE, BOOKMARK].map(|form| content(item, form, place)))
+            .flat_map(|(item, place)| [FILE, BOOKMARK].map(|form| content(item, form, place)))
             .collect()
     }
 

@@ -23,7 +23,7 @@ mod macos {
 
     use objc2_core_foundation::{CFArray, CFDictionary, CFRetained, CFString, CFType};
 
-    use crate::support::keyboard::{key_of_paste, modifiers, platform::typed};
+    use crate::support::keyboard::{V, key_of, modifiers, platform::typed};
 
     #[link(name = "Carbon", kind = "framework")]
     unsafe extern "C" {
@@ -59,7 +59,7 @@ mod macos {
             CFRetained::from_raw(NonNull::new(layouts.cast_mut()).expect(name))
         };
         let layout = layouts.get(0).expect(name);
-        key_of_paste(|key| {
+        key_of(V, |key| {
             let layout = CFRetained::into_raw(layout.clone());
             // SAFETY: the layout was given up right before.
             unsafe { typed(layout.as_ptr(), key, modifiers::COMMAND) }

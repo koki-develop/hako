@@ -1,16 +1,30 @@
 //! What only macOS can do for the keyboard: tell what a key types, press keys, and tell
 //! whether one is down or an app keeps them for itself.
 
+/// The modifiers of Carbon, as `Events.h` has them.
+pub mod modifiers {
+    pub const COMMAND: u32 = 1 << 8;
+    pub const SHIFT: u32 = 1 << 9;
+    pub const OPTION: u32 = 1 << 11;
+    pub const CONTROL: u32 = 1 << 12;
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     use std::ffi::c_void;
     use std::ptr::NonNull;
+    #[cfg(feature = "claude-code")]
+    use std::time::Duration;
 
     use objc2::MainThreadMarker;
     use objc2_core_foundation::{CFData, CFRetained, CFString, CFType};
+    #[cfg(feature = "claude-code")]
+    use objc2_core_graphics::CGEventType;
     use objc2_core_graphics::{
         CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
     };
+
+    use super::modifiers;
 
     // What Hako uses of Carbon, as its headers have it (`TextInputSources.h`,
     // `UnicodeUtilities.h`, `CarbonEventsCore.h`). objc2 has no bindings for it.
@@ -35,14 +49,6 @@ mod imp {
             length: *mut usize,
             text: *mut u16,
         ) -> i32;
-    }
-
-    /// The modifiers of Carbon, as `Events.h` has them.
-    pub mod modifiers {
-        pub const COMMAND: u32 = 1 << 8;
-        pub const SHIFT: u32 = 1 << 9;
-        pub const OPTION: u32 = 1 << 11;
-        pub const CONTROL: u32 = 1 << 12;
     }
 
     /// `kUCKeyActionDisplay` and `kUCKeyTranslateNoDeadKeysMask`.
@@ -131,13 +137,28 @@ mod imp {
         shown.then_some(text)
     }
 
-    /// Presses the key with ⌘ and lets it go. The events go in where those of the
-    /// session do: ones put in as from the hardware can leave ⌘ held.
+    /// Presses the key with ⌘ and lets it go.
     pub fn press_with_command(key: u16) -> Result<(), String> {
+        press(key, modifiers::COMMAND)
+    }
+
+    /// Presses the key with the modifiers and lets it go. The events go in where those of
+    /// the session do: ones put in as from the hardware can leave ⌘ held.
+    pub fn press(key: u16, held: u32) -> Result<(), String> {
+        let flags = [
+            (
+                modifiers::COMMAND,
+                CGEventFlags::MaskCommand.0 | LEFT_COMMAND,
+            ),
+            (modifiers::SHIFT, CGEventFlags::MaskShift.0),
+            (modifiers::OPTION, CGEventFlags::MaskAlternate.0),
+            (modifiers::CONTROL, CGEventFlags::MaskControl.0),
+        ];
+        let flags = flags.into_iter().filter(|(one, _)| held & one != 0);
+        let flags = CGEventFlags(flags.fold(0, |all, (_, flag)| all | flag));
         let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState);
         let events = [true, false].map(|down| {
             let event = CGEvent::new_keyboard_event(source.as_deref(), key, down)?;
-            let flags = CGEventFlags::MaskCommand | CGEventFlags(LEFT_COMMAND);
             CGEvent::set_flags(Some(&event), flags);
             Some(event)
         });
@@ -149,6 +170,22 @@ mod imp {
             CGEvent::post(CGEventTapLocation::SessionEventTap, Some(&event));
         }
         Ok(())
+    }
+
+    /// How long ago the user pressed a key or the mouse.
+    #[cfg(feature = "claude-code")]
+    pub fn since_a_press() -> Duration {
+        let since = [
+            CGEventType::KeyDown,
+            CGEventType::LeftMouseDown,
+            CGEventType::RightMouseDown,
+        ]
+        .map(|what| {
+            let of_the_user = CGEventSourceStateID::HIDSystemState;
+            CGEventSource::seconds_since_last_event_type(of_the_user, what)
+        });
+        let since = since.into_iter().fold(f64::INFINITY, f64::min);
+        Duration::try_from_secs_f64(since).unwrap_or(Duration::MAX)
     }
 
     /// Whether an app has macOS keep the keys from all others, as for a password.
@@ -177,6 +214,16 @@ mod imp {
 
     pub fn press_with_command(_key: u16) -> Result<(), String> {
         Ok(())
+    }
+
+    #[cfg(feature = "claude-code")]
+    pub fn press(_key: u16, _held: u32) -> Result<(), String> {
+        Ok(())
+    }
+
+    #[cfg(feature = "claude-code")]
+    pub fn since_a_press() -> std::time::Duration {
+        std::time::Duration::MAX
     }
 
     pub fn is_enter_down() -> bool {

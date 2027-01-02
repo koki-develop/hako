@@ -12,6 +12,7 @@ public enum Key: CGKeyCode, Sendable {
     case w = 13
     case p = 35
     case enter = 36
+    case j = 38
     case k = 40
     case comma = 43
     case n = 45

@@ -11,10 +11,9 @@ use super::convert;
 use super::files;
 use super::history::{Clip, Digest, History, Kind};
 use super::on_the_way::{Counted, OnTheWay};
-use super::read;
 use super::recorder::{Copied, What, record_not_kept};
-use crate::support::clipboard::TEXT;
 use crate::support::clipboard::message::Content;
+use crate::support::clipboard::{FILE, TEXT};
 use crate::support::store::Failure;
 use crate::support::usage;
 
@@ -116,7 +115,7 @@ fn write(history: &History, copied: Copied) -> Result<i64, Failure> {
         // Nothing in an image can be searched for.
         What::Images(images) => history.keep_images(&clip(Kind::Image, String::new()), images),
         What::Files(contents) => {
-            let places = texts_of(&contents, read::FILE);
+            let places = texts_of(&contents, FILE);
             let names: Vec<_> = places.iter().map(|place| files::name(place)).collect();
             let clip = clip(Kind::Files, names.join("\n"));
             let digest = Digest::of_files(&files::identity(places.iter().map(AsRef::as_ref)));
@@ -147,6 +146,7 @@ mod tests {
     use crate::features::clipboard::recorder::Recorder;
     use crate::features::clipboard::recorder::testing::{READS, plays};
     use crate::features::clipboard::watch::Watch;
+    use crate::support::clipboard::OF_WEB_APPS;
     use crate::support::clipboard::image::TIFF;
     use crate::support::clipboard::image::testing::image;
     use crate::support::clipboard::message::testing::content;
@@ -353,7 +353,7 @@ mod tests {
     fn two_copies_that_differ_only_in_what_is_not_seen_are_one() {
         let folder = Folder::new();
         let history = open(&folder);
-        for own in read::OF_WEB_APPS {
+        for own in OF_WEB_APPS {
             for data in ["1", "2"] {
                 let contents = vec![Content::text("page"), content(0, own, data)];
                 write(&history, copied(contents)).unwrap();
@@ -392,7 +392,7 @@ mod tests {
         let places = places.iter().enumerate();
         let contents = places.flat_map(|(item, place)| {
             [
-                content(item, read::FILE, place),
+                content(item, FILE, place),
                 content(item, BOOKMARK, at.to_string()),
             ]
         });

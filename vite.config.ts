@@ -25,6 +25,7 @@ export default defineConfig({
         "quit.html",
         "bots.html",
         "translation.html",
+        "translation-card.html",
       ],
     },
   },

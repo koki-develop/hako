@@ -292,6 +292,9 @@ test("how long something moves, and its curve, are those that values.css names",
     // What goes on for as long as it is there.
     "./shared/ui/spinner.css animation-duration: 3s",
     "./shared/ui/spinner.css animation: spins 0.9s linear infinite",
+    // The lines of a translation that is still to come.
+    "./translation/card/style.css animation-delay: 0.2s",
+    "./translation/card/style.css animation: waits 1.2s ease-in-out infinite alternate",
     "./welcome/style.css animation: appear var(--comes) 0.08s var(--curve) both",
     "./welcome/style.css animation: blink 1.06s step-end infinite",
     // The keys go down and up.

@@ -114,10 +114,10 @@ mod tests {
     use crate::features::clipboard::files::testing::{DELETED, MOVED, MOVED_TO, PHOTO};
     use crate::features::clipboard::history::key::testing::Memory;
     use crate::features::clipboard::history::{Clip, Digest, Kind};
-    use crate::features::clipboard::read::{FILE, OF_WEB_APPS};
     use crate::support::clipboard::image::TIFF;
     use crate::support::clipboard::image::testing::image;
     use crate::support::clipboard::message::testing::content;
+    use crate::support::clipboard::{FILE, OF_WEB_APPS};
     use crate::testing::Folder;
 
     const RTF: &str = "public.rtf";

@@ -3,9 +3,9 @@
 use ring::digest;
 
 use super::Kind;
-use crate::features::clipboard::read;
 use crate::support::clipboard::image::Image;
 use crate::support::clipboard::message::Content;
+use crate::support::clipboard::{FILE, OF_WEB_APPS};
 
 /// Tells whether two clips are the same: it is, when all that counts for that
 /// is. What counts is for each kind to say, but what is not seen never does.
@@ -41,7 +41,7 @@ impl Digest {
             identity
                 .iter()
                 .enumerate()
-                .map(|(item, place)| (item, read::FILE, place.as_bytes())),
+                .map(|(item, place)| (item, FILE, place.as_bytes())),
         )
     }
 
@@ -73,5 +73,5 @@ impl Digest {
 /// What a web app copies for itself is not: two copies that differ in nothing
 /// else would look like the same one twice.
 pub(super) fn is_seen(content: &&Content) -> bool {
-    !read::OF_WEB_APPS.contains(&content.form.as_str())
+    !OF_WEB_APPS.contains(&content.form.as_str())
 }

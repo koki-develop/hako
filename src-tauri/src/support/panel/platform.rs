@@ -2,7 +2,7 @@
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
     use std::ptr::NonNull;
     use std::rc::Rc;
@@ -25,8 +25,8 @@ mod imp {
         CGEvent, CGEventField, CGRectContainsPoint, CGWindowID, CGWindowListOption, kCGNullWindowID,
     };
     use objc2_foundation::{
-        NSNotification, NSNotificationCenter, NSObjectNSDelayedPerforming, NSPoint, NSRect, NSSize,
-        NSString, ns_string,
+        NSNotificationCenter, NSObjectNSDelayedPerforming, NSPoint, NSRect, NSSize, NSString,
+        ns_string,
     };
     use tauri::WebviewWindow;
 
@@ -34,7 +34,7 @@ mod imp {
         Left, Owner, Panel, can_have_keyboard, keeps_from_the_menu, left_by_click,
     };
     use crate::support::placement::Frame;
-    use crate::support::system::listed;
+    use crate::support::system::{Hearing, listed};
 
     /// `kCGMainMenuWindowLevel` and `kCGStatusWindowLevel`.
     const MENU_BAR_LAYER: i64 = 24;
@@ -53,7 +53,7 @@ mod imp {
             /// A window without a title bar takes no keyboard by itself.
             #[unsafe(method(canBecomeKeyWindow))]
             fn can_become_key_window(&self) -> bool {
-                can_have_keyboard(self.ivars().takes_keyboard, self.alphaValue())
+                can_have_keyboard(self.ivars().takes_keyboard.get(), self.alphaValue())
             }
 
             /// The main window is the one the user works in, which a panel
@@ -76,7 +76,7 @@ mod imp {
     );
 
     struct Ivars {
-        takes_keyboard: bool,
+        takes_keyboard: Cell<bool>,
     }
 
     fn is_kept(event: &NSEvent) -> bool {
@@ -94,6 +94,11 @@ mod imp {
     struct Made {
         panel: Retained<KeyPanel>,
         left: Rc<dyn Fn(Left)>,
+        /// Tells when the panel loses the keyboard.
+        _hearing: Hearing,
+        /// The page, when the panel shows a part of it alone.
+        #[cfg(feature = "claude-code")]
+        cropped: RefCell<Option<Retained<NSView>>>,
         /// What holds the material behind the page.
         body: RefCell<Option<Retained<NSView>>>,
         /// What hears the clicks on other apps, while the panel shows.
@@ -120,8 +125,7 @@ mod imp {
     }
 
     thread_local! {
-        /// The panels by their label. Used on the main thread alone, and each is
-        /// kept until Hako quits.
+        /// The panels by their label. Used on the main thread alone.
         static MADE: RefCell<HashMap<&'static str, Rc<Made>>> = RefCell::default();
     }
 
@@ -137,7 +141,7 @@ mod imp {
                 return Err(format!("the {} has its panel already", self.label));
             }
             let panel = KeyPanel::alloc(mtm).set_ivars(Ivars {
-                takes_keyboard: self.takes_keyboard,
+                takes_keyboard: Cell::new(self.takes_keyboard),
             });
             // SAFETY: this is the initializer NSPanel inherits from NSWindow, with
             // arguments of the types it takes.
@@ -150,8 +154,7 @@ mod imp {
                     defer: false,
                 ]
             };
-            // SAFETY: the panel is kept until Hako quits, so closing it must not
-            // release it.
+            // SAFETY: the panel is kept here, so closing it must not release it.
             unsafe { panel.setReleasedWhenClosed(false) };
             panel.setLevel(NSFloatingWindowLevel + self.above_floating);
             // On whichever space the user is on, over an app in full screen too.
@@ -170,24 +173,20 @@ mod imp {
 
             let left: Rc<dyn Fn(Left)> = Rc::new(left);
             let lost = Rc::clone(&left);
-            let lost = RcBlock::new(move |_: NonNull<NSNotification>| lost(Left::ForAnApp));
-            // SAFETY: AppKit posts this notification on the main thread, which
-            // the block runs on, as no queue is given; the object is the window
-            // it is about; and the name is a constant of AppKit.
-            unsafe {
-                // The centre keeps the block for as long as Hako runs, which is as
-                // long as the panel is there.
-                let _ = NSNotificationCenter::defaultCenter()
-                    .addObserverForName_object_queue_usingBlock(
-                        Some(NSWindowDidResignKeyNotification),
-                        Some(&panel),
-                        None,
-                        &lost,
-                    );
-            }
+            // SAFETY: the name is a constant of AppKit.
+            let lost_keyboard = unsafe { NSWindowDidResignKeyNotification };
+            let hearing = Hearing::start(
+                NSNotificationCenter::defaultCenter(),
+                lost_keyboard,
+                Some(&panel),
+                move |_| lost(Left::ForAnApp),
+            );
             let made = Made {
                 panel,
                 left,
+                _hearing: hearing,
+                #[cfg(feature = "claude-code")]
+                cropped: RefCell::new(None),
                 body: RefCell::new(None),
                 clicks: RefCell::new(None),
             };
@@ -204,8 +203,8 @@ mod imp {
         ) -> Result<(), String> {
             let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
             let pointer = window.ns_window().map_err(|error| error.to_string())?;
-            // SAFETY: Tauri hands out the NSWindow it made, which stays
-            // until Hako quits; retaining it keeps it for as long as it is used here.
+            // SAFETY: Tauri hands out the NSWindow it made, which is there
+            // as long as the window; retaining it keeps it for as long as it is used here.
             let tauris = unsafe { Retained::retain(pointer.cast::<NSWindow>()) }
                 .ok_or_else(|| format!("the {} has no NSWindow", self.label))?;
             let content = tauris
@@ -222,6 +221,71 @@ mod imp {
                 panel.setContentView(Some(&content));
                 panel.makeFirstResponder(responder.as_deref());
             })
+        }
+
+        /// The same, for a panel that shows a part of its page alone, which [`Panel::crop`]
+        /// says. The page is as large as the window from then on.
+        #[cfg(feature = "claude-code")]
+        pub fn move_in_cropped(
+            self,
+            window: &WebviewWindow,
+            left: impl Fn(Left) + 'static,
+        ) -> Result<(), String> {
+            self.move_in(window, left)?;
+            self.with(|made| {
+                let panel = &made.panel;
+                let page = panel.contentView()?;
+                let responder = panel.firstResponder();
+                panel.setContentView(Some(&NSView::new(panel.mtm())));
+                page.setAutoresizingMask(objc2_app_kit::NSAutoresizingMaskOptions::ViewNotSizable);
+                panel.contentView()?.addSubview(&page);
+                panel.makeFirstResponder(responder.as_deref());
+                *made.cropped.borrow_mut() = Some(page);
+                Some(())
+            })?
+            .ok_or_else(|| format!("the panel of the {} has no content view", self.label))
+        }
+
+        /// Puts the panel at `frame`, in points from the top left corner of the primary
+        /// display, where it shows its page from `from` points below the top of the page on.
+        #[cfg(feature = "claude-code")]
+        pub fn crop(self, frame: Frame, from: f64) -> Result<(), String> {
+            let primary = primary_height()?;
+            self.with(|made| {
+                let size = NSSize::new(frame.width, frame.height);
+                let origin = NSPoint::new(frame.x, primary - frame.y - frame.height);
+                if let Some(page) = &*made.cropped.borrow() {
+                    // It is counted from the bottom.
+                    let under = page.frame().size.height - from - frame.height;
+                    page.setFrameOrigin(NSPoint::new(0.0, -under));
+                }
+                made.panel.setFrame_display(NSRect::new(origin, size), true);
+            })
+        }
+
+        /// Moves the panel to where the frame is, which is as large as it.
+        #[cfg(feature = "claude-code")]
+        pub fn move_to(self, frame: Frame) -> Result<(), String> {
+            let origin = NSPoint::new(frame.x, primary_height()? - frame.y - frame.height);
+            self.with(|made| made.panel.setFrameOrigin(origin))
+        }
+
+        /// Gives the page back to its window, and ends the panel, which hides.
+        #[cfg(feature = "claude-code")]
+        pub fn move_out(self, window: &WebviewWindow) -> Result<(), String> {
+            let pointer = window.ns_window().map_err(|error| error.to_string())?;
+            // SAFETY: Tauri hands out the NSWindow it made, which is there as long as the
+            // window.
+            let tauris = unsafe { Retained::retain(pointer.cast::<NSWindow>()) }
+                .ok_or_else(|| format!("the {} has no NSWindow", self.label))?;
+            self.hide()?;
+            let made = MADE.with_borrow_mut(|all| all.remove(self.label));
+            let made = made.ok_or_else(|| format!("the {} has no panel", self.label))?;
+            let page = made.cropped.take().or_else(|| made.panel.contentView());
+            made.panel
+                .setContentView(Some(&NSView::new(made.panel.mtm())));
+            tauris.setContentView(page.as_deref());
+            Ok(())
         }
 
         /// What `f` calls may come back here, as hiding the panel does.
@@ -252,6 +316,12 @@ mod imp {
 
         pub fn has_keyboard(self) -> Result<bool, String> {
             self.with(|made| made.panel.isKeyWindow())
+        }
+
+        /// Whether the panel can have the keyboard from here on.
+        #[cfg(feature = "claude-code")]
+        pub fn set_takes_keyboard(self, takes: bool) -> Result<(), String> {
+            self.with(|made| made.panel.ivars().takes_keyboard.set(takes))
         }
 
         /// Gives the keyboard to the panel, which shows already.
@@ -333,6 +403,25 @@ mod imp {
                 made.panel.setIgnoresMouseEvents(true);
                 made.panel.orderFrontRegardless();
             })
+        }
+
+        /// Has the panel appear within that time, which hears clicks from then on, and leaves
+        /// the keyboard where it is.
+        #[cfg(feature = "claude-code")]
+        pub fn show_beside(self, within: Duration) -> Result<(), String> {
+            self.with(|made| {
+                made.panel.setIgnoresMouseEvents(false);
+                made.panel.orderFrontRegardless();
+            })?;
+            self.fade(1.0, within)
+        }
+
+        /// Has the panel fade away within that time, which hears no clicks from then on. It is
+        /// still to be hidden after that.
+        #[cfg(feature = "claude-code")]
+        pub fn fade_away(self, within: Duration) -> Result<(), String> {
+            self.with(|made| made.panel.setIgnoresMouseEvents(true))?;
+            self.fade(0.0, within)
         }
 
         /// Has the panel get as clear as `alpha` says within that time, from how clear
@@ -538,6 +627,45 @@ mod imp {
             _window: &WebviewWindow,
             _left: impl Fn(Left) + 'static,
         ) -> Result<(), String> {
+            Ok(())
+        }
+
+        #[cfg(feature = "claude-code")]
+        pub fn move_in_cropped(
+            self,
+            _window: &WebviewWindow,
+            _left: impl Fn(Left) + 'static,
+        ) -> Result<(), String> {
+            Ok(())
+        }
+
+        #[cfg(feature = "claude-code")]
+        pub fn crop(self, _frame: Frame, _from: f64) -> Result<(), String> {
+            Ok(())
+        }
+
+        #[cfg(feature = "claude-code")]
+        pub fn move_to(self, _frame: Frame) -> Result<(), String> {
+            Ok(())
+        }
+
+        #[cfg(feature = "claude-code")]
+        pub fn move_out(self, _window: &WebviewWindow) -> Result<(), String> {
+            Ok(())
+        }
+
+        #[cfg(feature = "claude-code")]
+        pub fn show_beside(self, _within: Duration) -> Result<(), String> {
+            Ok(())
+        }
+
+        #[cfg(feature = "claude-code")]
+        pub fn fade_away(self, _within: Duration) -> Result<(), String> {
+            Ok(())
+        }
+
+        #[cfg(feature = "claude-code")]
+        pub fn set_takes_keyboard(self, _takes: bool) -> Result<(), String> {
             Ok(())
         }
 

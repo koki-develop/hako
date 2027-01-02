@@ -7,6 +7,7 @@ export const firstHotkeys: Hotkeys = {
   launcher: "⌥ Space",
   clipboardHistory: "⇧ ⌘ V",
   emoji: "⌃ ⌘ Space",
+  translateSelection: "⌘ J",
   leftHalf: "⌃ ⌥ ←",
   rightHalf: "⌃ ⌥ →",
   topHalf: "⌃ ⌥ ↑",

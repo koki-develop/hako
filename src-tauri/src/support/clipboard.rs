@@ -17,6 +17,22 @@ use message::Content;
 /// The name macOS has for text without styles.
 pub const TEXT: &str = "public.utf8-plain-text";
 
+/// The URL of a file. The Finder copies the name of a file as text too.
+pub const FILE: &str = "public.file-url";
+
+/// The Finder marks the files it copies with this. It is listed for the
+/// clipboard as a whole, and for none of its items. On some Macs, the Finder
+/// gives the icon of the file as an image as well.
+pub const OF_THE_FINDER: &str = "com.apple.finder.noderef";
+
+/// What web apps copy for themselves, under the name each browser engine has
+/// for it.
+pub const OF_WEB_APPS: [&str; 3] = [
+    "org.chromium.web-custom-data",
+    "com.apple.WebKit.custom-pasteboard-data",
+    "org.mozilla.custom-clipdata",
+];
+
 /// What a password is marked with (nspasteboard.org). Some password managers mark one as
 /// going soon as well.
 pub const CONCEALED: &str = "org.nspasteboard.ConcealedType";

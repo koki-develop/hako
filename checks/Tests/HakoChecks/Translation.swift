@@ -91,7 +91,7 @@ private func waitShows(
 }
 
 /// The files of Hako and of Claude Code that have one of the texts, but for Claude Code itself.
-private func filesWith(_ texts: [String]) throws -> [String] {
+func filesWith(_ texts: [String]) throws -> [String] {
     let home = FileManager.default.homeDirectoryForCurrentUser
     let folders = [
         try Remembered.folder(), home.appending(path: ".claude"),

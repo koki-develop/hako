@@ -206,9 +206,11 @@ fn put_and_leave(
 /// what is on the clipboard there, or says that it is copied.
 pub fn leave_for_the_app(app: &AppHandle, name: &'static str, pastes: bool) {
     if pastes {
-        launcher::leave(app, move || match keyboard::press_paste() {
-            Ok(()) => log::info!("pasted {name}"),
-            Err(error) => log::error!("failed to paste {name}: {error}"),
+        launcher::leave(app, move || {
+            match keyboard::press_with_command(keyboard::V) {
+                Ok(()) => log::info!("pasted {name}"),
+                Err(error) => log::error!("failed to paste {name}: {error}"),
+            }
         });
     } else {
         // As the page of the notice says it, and before the launcher hides: VoiceOver

@@ -1,4 +1,4 @@
-// What the page of the window to translate in asks of Rust, and hears from it. The names of
+// What the pages of the window to translate in and of the card ask of Rust, and hears from it. The names of
 // these commands are written here and nowhere else in the page.
 
 import { Channel, invoke } from "@tauri-apps/api/core";

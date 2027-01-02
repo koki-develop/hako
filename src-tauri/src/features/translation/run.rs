@@ -43,6 +43,9 @@ pub struct Trouble {
     /// The words of a button that has it go on, where translating again is not all that the
     /// user can do.
     pub goes_on: Option<&'static str>,
+    /// Whether translating the same text again can help.
+    #[serde(skip)]
+    pub helps_again: bool,
 }
 
 impl Trouble {
@@ -56,7 +59,20 @@ impl Trouble {
             Why::NotStarted(_) => (words::NOT_STARTED, Some(words::TRY_AGAIN)),
             Why::Failed(_) => ("翻訳に失敗しました。", None),
         };
-        Some(Trouble { says, goes_on })
+        Some(Trouble {
+            says,
+            goes_on,
+            helps_again: !matches!(why, Why::TooLong),
+        })
+    }
+
+    /// The same where there is nothing else to translate it again with.
+    pub fn with_a_button(self) -> Trouble {
+        let again = self.helps_again.then_some(words::TRY_AGAIN);
+        Trouble {
+            goes_on: self.goes_on.or(again),
+            ..self
+        }
     }
 
     pub fn is_signed_out(&self) -> bool {
@@ -85,6 +101,7 @@ pub fn translate(
             return Err(Some(Trouble {
                 says: words::NOT_DOWNLOADED,
                 goes_on: Some(words::TRY_AGAIN),
+                helps_again: true,
             }));
         }
     };
@@ -192,8 +209,22 @@ mod tests {
         let trouble = Trouble {
             says: words::NOT_DOWNLOADED,
             goes_on: Some(words::TRY_AGAIN),
+            helps_again: true,
         };
         assert_eq!(ended, Err(Some(trouble)));
+    }
+
+    #[test]
+    fn has_a_button_where_translating_again_can_help() {
+        let button = |why: Why| Trouble::of(&why).unwrap().with_a_button().goes_on;
+        let again = Some(words::TRY_AGAIN);
+        assert_eq!(button(Why::Refused(Refusal::UsedUp)), again);
+        assert_eq!(button(Why::Failed("no".into())), again);
+        assert_eq!(
+            button(Why::Refused(Refusal::SignedOut)),
+            Some(words::SIGN_IN)
+        );
+        assert_eq!(button(Why::TooLong), None);
     }
 
     #[test]

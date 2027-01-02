@@ -13,10 +13,12 @@ type CopyButtonProps = {
   label: string;
   // Answers with whether it is copied.
   copy: () => Promise<boolean>;
+  // There is nothing to copy yet.
+  isDisabled?: boolean;
   onMouseDown?: (event: MouseEvent) => void;
 };
 
-export function CopyButton({ ref, label, copy, onMouseDown }: CopyButtonProps) {
+export function CopyButton({ ref, label, copy, isDisabled, onMouseDown }: CopyButtonProps) {
   // Counts up with each time, so that another press says it for as long again.
   const [copied, setCopied] = useState(0);
   useEffect(() => {
@@ -32,9 +34,10 @@ export function CopyButton({ ref, label, copy, onMouseDown }: CopyButtonProps) {
         className="copy"
         data-copied={copied > 0}
         aria-label={label}
+        aria-disabled={isDisabled || undefined}
         onMouseDown={onMouseDown}
         onClick={async () => {
-          if (await copy()) setCopied((copied) => copied + 1);
+          if (!isDisabled && (await copy())) setCopied((copied) => copied + 1);
         }}
       >
         {copied > 0 ? <DoneMark /> : <CopyMark />}

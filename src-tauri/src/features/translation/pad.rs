@@ -1,5 +1,5 @@
-//! What the window to translate in has: the text that the user wrote, and its translation.
-//! Both stay when the window closes, until Hako ends. No Tauri types.
+//! What the window to translate in has, or the card: the text, and its translation. In the
+//! window both stay when it closes, until Hako ends. No Tauri types.
 
 use serde::Serialize;
 
@@ -101,6 +101,14 @@ impl Pad {
 
     pub fn targets(&self) -> Targets {
         self.targets
+    }
+
+    /// Has another text, and nothing of the one before.
+    pub fn take(&mut self, text: String) {
+        self.close();
+        self.shown = None;
+        self.chosen = None;
+        self.text = text;
     }
 
     /// What the text is translated into.
@@ -234,6 +242,11 @@ impl Pad {
         matches!(self.doing, Doing::Translates { .. })
     }
 
+    /// Whether it waits for a download.
+    pub fn is_held_up(&self) -> bool {
+        self.is_translating() && self.downloads.is_some()
+    }
+
     /// Whether the user has to sign in before it can be translated.
     pub fn is_signed_out(&self) -> bool {
         matches!(&self.doing, Doing::Failed(trouble) if trouble.is_signed_out())
@@ -358,6 +371,7 @@ mod tests {
         let trouble = Trouble {
             says: "no",
             goes_on: Some(words::SIGN_IN),
+            helps_again: true,
         };
         let begun = pad.begin().unwrap();
         pad.hear(&begun, &more("It i"));

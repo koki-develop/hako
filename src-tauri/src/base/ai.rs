@@ -29,7 +29,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
-use crate::base::{items, windows};
+use crate::base::{hotkey, items, windows};
 use crate::support::{handover::Features, preferences};
 use switch::Switch;
 #[cfg(feature = "claude-code")]
@@ -91,7 +91,8 @@ pub type Handed = Result<(), String>;
 /// Gives the next Hako what a feature knows, and the pipes.
 pub type Give<'a> = &'a mut dyn FnMut(Value, Pipes) -> Handed;
 
-/// What the user was about to do as they were asked. Not on the main thread.
+/// What is done later, such as what the user was about to do as they were asked, which is not
+/// on the main thread.
 type Next = Box<dyn FnOnce(&AppHandle) + Send>;
 
 pub struct State {
@@ -100,6 +101,8 @@ pub struct State {
     /// Held while they are turned on or off, and until all of them stopped.
     turning: Mutex<()>,
     next: Mutex<Option<Next>>,
+    /// What waits for the window to close.
+    after: Mutex<Option<Next>>,
 }
 
 impl State {
@@ -112,6 +115,7 @@ impl State {
             })),
             turning: Mutex::default(),
             next: Mutex::default(),
+            after: Mutex::default(),
         }
     }
 }
@@ -174,10 +178,26 @@ pub fn ask(app: &AppHandle, next: impl FnOnce(&AppHandle) + Send + 'static) {
     }
 }
 
+/// Does `then` once the window that asks is gone, which is now when there is none: for what
+/// is about the app that the user came from. On the main thread.
+#[cfg(feature = "claude-code")]
+pub fn once_closed(app: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static) {
+    if app.get_webview_window(LABEL).is_some() {
+        *lock(&app.state::<State>().after) = Some(Box::new(then));
+    } else {
+        then(app);
+    }
+}
+
 /// The window closed, and with it what the user was about to do.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() == LABEL && matches!(event, WindowEvent::Destroyed) {
-        *lock(&window.state::<State>().next) = None;
+        let state = window.state::<State>();
+        *lock(&state.next) = None;
+        let after = lock(&state.after).take();
+        if let Some(after) = after {
+            after(window.app_handle());
+        }
     }
 }
 
@@ -259,6 +279,7 @@ fn turn(app: &AppHandle, state: &State, on: bool) -> Result<(), String> {
         .inspect_err(|error| log::error!("failed to turn the AI features on or off: {error}"))?;
     log::info!("turned the AI features on: {on}");
     items::changed(app);
+    hotkey::ai_turned(app);
     Ok(())
 }
 
