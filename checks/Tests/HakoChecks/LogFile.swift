@@ -60,20 +60,6 @@ extension Checks {
                     try await chooseLog(hako)
                     try await waitAlert(
                         hako, "ログファイルの作成に失敗しました", "~/Library/Logs/me.koki.hako")
-                    let png = FileManager.default.temporaryDirectory.appending(path: "dialog.png")
-                    let jpg = FileManager.default.temporaryDirectory.appending(path: "dialog.jpg")
-                    try Screen.shootAll(to: png)
-                    try run(
-                        "/usr/bin/sips",
-                        [
-                            "-s", "format", "jpeg", "-s", "formatOptions", "60", png.path, "--out",
-                            jpg.path,
-                        ])
-                    var rest = Substring(try Data(contentsOf: jpg).base64EncodedString())
-                    while !rest.isEmpty {
-                        print("SHOT dialog \(rest.prefix(3000))")
-                        rest = rest.dropFirst(3000)
-                    }
                     try await Launcher.waitHidden(hako, "the dialog takes the launcher's place")
                     try await press("OK", hako)
                     try await typeInTextEdit("2", hako)
