@@ -84,6 +84,19 @@ public enum TextEdit {
             .flatMap { Accessibility.attribute($0, "AXValue") as? String }
     }
 
+    /// Selects the text in the document.
+    public static func select(_ part: String) throws {
+        guard let area = app().flatMap({ Accessibility.find("AXTextArea", in: $0) }),
+            let whole = text()
+        else { throw CheckFailure("TextEdit has no text") }
+        let found = (whole as NSString).range(of: part)
+        var range = CFRange(location: found.location, length: found.length)
+        guard let value = AXValueCreate(.cfRange, &range) else {
+            throw CheckFailure("no range")
+        }
+        try set("AXSelectedTextRange", of: area, to: value)
+    }
+
     /// Where the window of the document is, in points from the top left of the
     /// screens.
     public static func frame() throws -> CGRect {
