@@ -173,6 +173,32 @@ extension Checks {
             }
         }
 
+        @Test func inFieldsOfSafari() async throws {
+            try await with(.light, short) { hako in
+                let plain = """
+                    <title>page-ready</title><textarea id=t style="width:600px;height:80px">\(paragraphs[0])</textarea>
+                    <script>t.focus()</script>
+                    """
+                defer { try? Browser.quit() }
+                for (name, html) in [("plain", plain), ("chat", chat), ("page", page)] {
+                    try await Browser.open(html: html, ready: "page-ready")
+                    try await pause(.seconds(2), while: "the field has the keyboard")
+                    for round in 1...3 {
+                        try await Keyboard.press(.a, .maskCommand)
+                        try await Keyboard.press(.j, .maskCommand)
+                        try await wait(for: "the card", in: hako, timeout: .seconds(60)) {
+                            TranslationCard.frame(of: hako) != nil
+                        }
+                        print("CARET \(name) \(round)", TranslationCard.frame(of: hako) ?? .zero)
+                        try await pause(.seconds(1), while: "Safari says more")
+                        try await Keyboard.press(.escape)
+                        try await TranslationCard.waitClosed(hako, "closed")
+                    }
+                }
+                throw CheckFailure("only for the record")
+            }
+        }
+
         @Test(arguments: [MacLook.Mode.light, .dark])
         func ofReplacing(mode: MacLook.Mode) async throws {
             try await with(mode, short) { hako in

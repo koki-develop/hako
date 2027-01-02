@@ -163,9 +163,17 @@ mod imp {
                 Err(_) => return None,
             };
             let Some(element) = element.map(|one| accessibility::in_time(one, WAIT)) else {
+                log::info!("SAYS no element has the keyboard");
                 return self.have_copied(true);
             };
             // Firefox has its window have the keyboard.
+            log::info!(
+                "SAYS role {:?} selected {:?} marker {:?} range {:?}",
+                text_of(&element, ROLE),
+                selected_in(&element).map(|text| text.map(|text| text.len())),
+                bounds(&element, RANGES[0]),
+                bounds(&element, RANGES[1])
+            );
             if accessibility::is_a_window(&element) == Ok(true) {
                 return self.have_copied(false);
             }
