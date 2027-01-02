@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>probe</title>
+    <style>
+      body {
+        margin: 0 60px;
+        font: 17px/1.6 sans-serif;
+        width: 600px;
+      }
+      textarea {
+        width: 600px;
+        height: 120px;
+        font: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      const area = location.search.includes("area");
+      const app = new URLSearchParams(location.search).get("app");
+      for (let i = 0; i < 300; i++) {
+        const p = document.createElement("p");
+        p.textContent = `Paragraph ${i}. Most people open a new tool expecting it to work the way the last one did.`;
+        if (i === 40) p.id = "target";
+        document.body.append(p);
+      }
+      const target = document.getElementById("target");
+      let box = target;
+      if (area) {
+        box = document.createElement("textarea");
+        box.value = "Before. The sentence that is selected here. After.";
+        target.replaceWith(box);
+      }
+      const select = () => {
+        box.scrollIntoView({ block: "center" });
+        if (area) {
+          box.focus();
+          box.setSelectionRange(8, 44);
+        } else {
+          const range = document.createRange();
+          range.selectNodeContents(box);
+          getSelection().removeAllRanges();
+          getSelection().addRange(range);
+        }
+      };
+      let log = [];
+      let timer;
+      const note = () => {
+        log.push([performance.timeOrigin + performance.now(), box.getBoundingClientRect().top]);
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          fetch("/log", { method: "POST", body: JSON.stringify({ app, area, log }) });
+          log = [];
+        }, 400);
+      };
+      addEventListener("load", () => {
+        select();
+        setTimeout(select, 1500);
+        addEventListener("scroll", note, { passive: true });
+      });
+    </script>
+  </body>
+</html>
