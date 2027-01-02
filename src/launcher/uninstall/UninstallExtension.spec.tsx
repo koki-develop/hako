@@ -6,7 +6,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { heard, seen } from "../../shared/page/testing";
 import type { ExtensionToGo } from "../backend";
 import { Screens } from "../Screens";
-import { alone, drawn, itemOf } from "../testing";
+import { alone, drawn, itemOf, menuRows, screenInput } from "../testing";
 
 const NPM: ExtensionToGo = {
   title: "npm パッケージを検索",
@@ -101,7 +101,7 @@ function callsOf(command: string) {
   return calls.filter((call) => call.command === command).map((call) => call.args);
 }
 
-const input = () => screen.getByRole<HTMLInputElement>("combobox");
+const input = () => screenInput();
 const title = () => screen.queryByRole("heading")?.textContent;
 const buttons = () => screen.queryAllByRole("button").map(seen);
 const danger = () =>
@@ -113,7 +113,7 @@ const danger = () =>
 test("is asked for in the actions of an extension", async () => {
   await start();
   await press({ key: "k", metaKey: true });
-  expect(screen.getAllByRole("menuitem").map(seen)).toEqual(["開く ↵", "アンインストール…"]);
+  expect(menuRows().map(seen)).toEqual(["開く ↵", "アンインストール…"]);
   expect(drawn("danger")).toEqual(["アンインストール…"]);
 
   await press({ key: "ArrowDown" });

@@ -6,7 +6,7 @@ export function usePressElsewhere(over: RefObject<HTMLElement | null>, onClose: 
   useEffect(() => {
     function closeFromElsewhere({ target, button, ctrlKey }: MouseEvent) {
       if (!(target instanceof Element) || over.current?.contains(target)) return;
-      if (target.closest('[aria-haspopup="menu"][aria-expanded="true"]')) return;
+      if (target.closest('button[aria-haspopup][aria-expanded="true"]')) return;
       // One that opens a context menu ends in no click.
       if (button === 0 && !ctrlKey) dropClick();
       onClose();

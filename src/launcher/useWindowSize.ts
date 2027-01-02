@@ -13,7 +13,7 @@ const SIZED = Promise.resolve();
 type Shows = { count: number; open: unknown; nothing: boolean };
 
 // Sizes the window to what the screen shows: it grows with the list, until the list is as tall as
-// it gets and scrolls. `fit` does so again, once the actions are drawn at another height. While
+// it gets and scrolls. `fit` does so again, once the actions are drawn otherwise (`anew`). While
 // the page shows another screen nothing is sized: the window takes the size of this one with the
 // turn to it (Screens.tsx).
 export function useWindowSize(
@@ -32,10 +32,13 @@ export function useWindowSize(
     last,
     useCallback(() => shown.current, []),
   );
-  const fit = useCallback(() => {
-    if (root.current && showing) sized.current = fits();
-  }, [root, showing, fits]);
-  useLayoutEffect(fit, [fit, count, open, nothing]);
+  const fit = useCallback(
+    (anew?: boolean) => {
+      if (root.current && showing) sized.current = fits(anew);
+    },
+    [root, showing, fits],
+  );
+  useLayoutEffect(() => fit(), [fit, count, open, nothing]);
 
   useLayoutEffect(() => {
     shown.current = showing;

@@ -14,6 +14,7 @@ import {
   log,
   menu,
   menuItems,
+  menuRows,
   notes,
   numbers,
   press,
@@ -37,7 +38,7 @@ test("says the keys in words, at the bottom and in the actions", async () => {
   const buttons = screen.queryAllByRole("button", { hidden: false });
   expect(buttons.map(heard)).toEqual(["開く リターン", "アクション コマンド K"]);
   await pressCommandK();
-  expect(screen.queryAllByRole("menuitem").map(heard)[0]).toBe("開く リターン");
+  expect(menuRows().map(heard)[0]).toBe("開く リターン");
 });
 
 test.each<[string, Hit, string[]]>([

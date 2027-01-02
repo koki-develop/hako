@@ -12,6 +12,7 @@ import {
   Hit,
   itemsChanged,
   listed,
+  menu,
   notes,
   nova,
   numbers,
@@ -227,6 +228,6 @@ test("keeps the hotkey of the row while its actions are open", async () => {
   await show();
   press({ key: "k", metaKey: true });
   await act(async () => {});
-  expect(screen.getByRole("menu")).not.toBeNull();
-  expect(keysInRows()).toEqual([["⌥", "N"]]);
+  expect(menu()).not.toBeNull();
+  expect(keysInRows()[0]).toEqual(["⌥", "N"]);
 });

@@ -4,7 +4,9 @@ import { isComposing, selectionStep } from "../../shared/keys/keys";
 import { ENTER, ESCAPE } from "../../shared/keys/shortcuts";
 import { usePointAt } from "../../shared/page/usePointAt";
 import { Spinner } from "../../shared/ui/Spinner";
-import { type Action, Actions } from "../Actions";
+import type { Action } from "../ActionRow";
+import { Actions } from "../Actions";
+import { ActionsPlace } from "../ActionsPlace";
 import { Back } from "../Back";
 import type { Came, ExtensionAction, OpenedExtension } from "../backend";
 import { Footer } from "../Footer";
@@ -85,9 +87,9 @@ export function ExtensionList({ id, extension, level, showing, visible, ...props
   const said = saidOf(listed);
   // Whether assistive technology is told of what it shows.
   const read = uncovered && showing;
-  useSized(rootRef, size, showing, { count, open, said });
+  const fit = useSized(rootRef, size, showing, { count, open, said });
 
-  useKeepFocus(inputRef, showing);
+  useKeepFocus(showing);
   const hasKeyboard = read && !open;
   useLayoutEffect(() => {
     if (hasKeyboard) inputRef.current?.focus();
@@ -122,7 +124,7 @@ export function ExtensionList({ id, extension, level, showing, visible, ...props
   }
 
   // As the actions list one: the first is what Enter does.
-  const menuItem = (action: ExtensionAction, index: number): Action => ({
+  const listedAs = (action: ExtensionAction, index: number): Action => ({
     name: action.name,
     shortcut: index === 0 ? ENTER : undefined,
     run: () => act(action),
@@ -185,7 +187,11 @@ export function ExtensionList({ id, extension, level, showing, visible, ...props
         onEnter={enter}
         onToggle={toggle}
       />
-      {open && <Actions actions={open.actions.map(menuItem)} onBack={close} onClose={close} />}
+      {open && (
+        <ActionsPlace>
+          <Actions actions={open.actions.map(listedAs)} onClose={close} onResize={fit} />
+        </ActionsPlace>
+      )}
     </div>
   );
 }
