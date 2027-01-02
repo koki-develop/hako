@@ -417,7 +417,7 @@ fn open_next(app: &AppHandle) -> Result<(), String> {
         log::info!("Hako is in use again, and the newer one has to wait");
         return Ok(());
     }
-    ai::hand_on(app, &mut |ai, pipes| next.give(ai, pipes))?;
+    ai::hand_on(app, &mut |features, pipes| next.give(features, pipes))?;
     log::info!("quitting for the next Hako");
     next.leave_open();
     // Hako can be about to quit already, and wait for the features, which are of the next one.

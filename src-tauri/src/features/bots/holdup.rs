@@ -5,6 +5,8 @@ use std::borrow::Cow;
 
 use serde::{Deserialize, Serialize};
 
+use crate::base::ai::words;
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Holdup {
@@ -31,11 +33,10 @@ struct Retry {
 impl Holdup {
     /// `got` and `whole` are in bytes.
     pub fn download(got: u64, whole: u64) -> Holdup {
-        let of = |bytes: u64| bytes / 1_000_000;
         Holdup {
-            says: "Claude Code をダウンロードしています".into(),
+            says: words::DOWNLOADS.into(),
             short: "ダウンロードしています".into(),
-            so_far: Some(format!("{} / {} MB", of(got), of(whole))),
+            so_far: Some(words::so_far(got, whole)),
         }
     }
 
@@ -93,11 +94,5 @@ mod tests {
         assert_eq!(read(9, "429"), None);
         let other = r#"{"type":"system","subtype":"init","attempt":3}"#;
         assert_eq!(Holdup::read(other), None);
-    }
-
-    #[test]
-    fn counts_as_the_finder_does() {
-        let holdup = Holdup::download(126_999_999, 332_000_000);
-        assert_eq!(holdup.so_far.as_deref(), Some("126 / 332 MB"));
     }
 }

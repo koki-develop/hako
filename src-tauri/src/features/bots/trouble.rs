@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use hako_runner::messages::Unread;
 use serde::{Deserialize, Serialize};
 
+use crate::base::ai::words::{self, Refusal};
+
 /// It can quote what the user has, and is not for the record. The next Hako reads what this
 /// one had (`talks/handover.rs`).
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
@@ -43,13 +45,13 @@ const HALTED: &str = "Claude Code の hook が処理を停止しました。";
 
 const AGAIN: Option<Cow<'static, str>> = Some(Cow::Borrowed("再試行"));
 const GO_ON: Option<Cow<'static, str>> = Some(Cow::Borrowed("再開"));
-const SIGN_IN: Option<Cow<'static, str>> = Some(Cow::Borrowed("サインイン"));
+const SIGN_IN: Option<Cow<'static, str>> = Some(Cow::Borrowed(words::SIGN_IN));
 
 impl Trouble {
     /// There is no Claude Code to run.
     pub fn no_claude_code() -> Trouble {
         Trouble {
-            says: "Claude Code のダウンロードに失敗しました。".into(),
+            says: words::NOT_DOWNLOADED.into(),
             short: "ダウンロードに失敗しました。".into(),
             goes_on: AGAIN,
             ..Trouble::default()
@@ -58,7 +60,7 @@ impl Trouble {
 
     pub fn not_started(why: String) -> Trouble {
         Trouble {
-            says: "Claude Code の起動に失敗しました。".into(),
+            says: words::NOT_STARTED.into(),
             short: "起動に失敗しました。".into(),
             why: said(why),
             goes_on: AGAIN,
@@ -164,7 +166,7 @@ impl Trouble {
     /// The plan is used up, and the user has Claude go on for more.
     pub fn pays() -> Trouble {
         Trouble {
-            says: "プランの上限に達しました。追加料金で続けています。".into(),
+            says: words::PAYS.into(),
             ..Trouble::default()
         }
     }
@@ -193,7 +195,7 @@ impl Trouble {
 
     fn used_up() -> Trouble {
         Trouble {
-            says: "Claude のプランの上限に達しました。".into(),
+            says: Refusal::UsedUp.says().into(),
             short: "プランの上限に達しました。".into(),
             ..Trouble::default()
         }
@@ -216,15 +218,15 @@ impl Trouble {
 
     /// What Claude Code says in the place of an answer, with the name that it has for it.
     pub fn answer(error: &str, text: String) -> Trouble {
-        match error {
-            "authentication_failed" | "no_credential" => Trouble {
-                says: "Claude へのサインインが必要です。".into(),
+        match Refusal::of(error) {
+            Some(Refusal::SignedOut) => Trouble {
+                says: Refusal::SignedOut.says().into(),
                 short: "サインインが必要です。".into(),
                 goes_on: SIGN_IN,
                 ..Trouble::default()
             },
-            "usage_limit_reached" => Trouble::used_up(),
-            _ => Trouble {
+            Some(Refusal::UsedUp) => Trouble::used_up(),
+            None => Trouble {
                 says: "Claude からエラーが返りました。".into(),
                 short: "エラーが返りました。".into(),
                 why: said(text),

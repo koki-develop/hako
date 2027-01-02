@@ -5,6 +5,7 @@ mod platform;
 
 use std::collections::HashMap;
 use std::io;
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
@@ -38,6 +39,9 @@ use crate::support::{bundle, handover, preferences, system};
 /// The label `tauri.conf.json` gives the window.
 const LABEL: &str = "bots";
 
+/// What they are called in what the next Hako is given ([`ai::Feature::name`]).
+const NAME: &str = "bots";
+
 /// The Bot whose conversation was open last, or the one of a worker of it.
 const LAST_OPEN: &str = "lastBot";
 
@@ -45,7 +49,7 @@ const LAST_OPEN: &str = "lastBot";
 pub struct State {
     talks: OnceLock<Talks>,
     /// What the Hako before gave, until `talks` has it.
-    taken: Mutex<Option<handover::Taken>>,
+    taken: Mutex<Option<Before>>,
     /// Whether the next Hako has all of it.
     handed_on: AtomicBool,
     /// Not where macOS has none for Hako, as `tauri dev` runs it.
@@ -69,6 +73,12 @@ pub struct State {
     begins_in_setup: Mutex<Option<String>>,
 }
 
+/// What the Hako before gave, with the input and the output of Hako Bots, if that ran.
+struct Before {
+    given: serde_json::Value,
+    pipes: Option<[OwnedFd; 2]>,
+}
+
 /// What there is of the Bots besides [`Talks`], for the next Hako. Every later one has to
 /// read it, so it is only added to, with a default for each new field.
 #[derive(Deserialize, Serialize)]
@@ -88,8 +98,16 @@ struct Open {
 }
 
 impl State {
-    /// With what the Hako before gave.
-    pub fn new(taken: Option<handover::Taken>) -> State {
+    /// With what the Hako before gave, of which this takes what is of the Bots. Nothing else
+    /// has pipes.
+    pub fn new(taken: Option<&mut handover::Taken>) -> State {
+        let taken = taken.and_then(|taken| {
+            let given = taken.features.remove(NAME)?;
+            Some(Before {
+                given,
+                pipes: taken.pipes.take(),
+            })
+        });
         State {
             taken: Mutex::new(taken),
             ..State::default()
@@ -98,10 +116,10 @@ impl State {
 
     /// Has `talks` go on with what the Hako before gave, if there was one.
     fn take_over(&self, talks: &Talks, data: &Path) {
-        let Some(handover::Taken { ai, pipes }) = lock(&self.taken).take() else {
+        let Some(Before { given, pipes }) = lock(&self.taken).take() else {
             return;
         };
-        match serde_json::from_value(ai) {
+        match serde_json::from_value(given) {
             Ok(Given {
                 talks: what,
                 choosings,
@@ -158,6 +176,10 @@ pub struct Begin {
 pub struct Feature;
 
 impl ai::Feature for Feature {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
     fn at_work(&self, app: &AppHandle) -> Option<&'static str> {
         let state = app.state::<State>();
         let is_at_work = state.talks.get().is_some_and(Talks::is_any_at_work);

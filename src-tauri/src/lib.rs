@@ -76,10 +76,9 @@ pub fn run() {
         std::process::exit(code);
     }
     // The Hako before goes on when this one does not take over.
-    let taken = support::handover::asked(std::env::args())
+    #[cfg_attr(not(feature = "claude-code"), allow(unused_mut))]
+    let mut taken = support::handover::asked(std::env::args())
         .map(|before| support::handover::take(&before).unwrap_or_else(|_| std::process::exit(1)));
-    #[cfg(not(feature = "claude-code"))]
-    drop(taken);
     // Every source of the launcher's items is registered here.
     let icons = Arc::new(base::icons::of_the_mac());
     let apps = features::apps::Apps::new(Arc::clone(&icons));
@@ -103,8 +102,10 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(feature = "claude-code")]
     let builder = builder
-        .manage(features::bots::screen::State::new(taken))
+        .manage(features::bots::screen::State::new(taken.as_mut()))
         .manage(schedules.clone());
+    // What nothing took ends with this.
+    drop(taken);
     let builder = builder
         .plugin(app::updates::plugin())
         .menu(app::menu::build)

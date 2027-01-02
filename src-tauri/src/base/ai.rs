@@ -11,9 +11,12 @@
 
 #[cfg(feature = "claude-code")]
 mod claude_code;
+mod handing_on;
 #[cfg(feature = "claude-code")]
 mod sign_in;
 mod switch;
+#[cfg(feature = "claude-code")]
+pub mod words;
 
 use std::fs::File;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
@@ -24,7 +27,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
 use crate::base::{items, windows};
-use crate::support::preferences;
+use crate::support::{handover::Features, preferences};
 use switch::Switch;
 #[cfg(feature = "claude-code")]
 pub use switch::{Got, No};
@@ -37,6 +40,9 @@ const ON: &str = "aiFeatures";
 
 /// A feature that works in Claude Code.
 pub trait Feature: Send + Sync {
+    /// What it is called in what the next Hako is given, which stays so for good.
+    fn name(&self) -> &'static str;
+
     /// What the user is told before they turn it off while it is at work, in a sentence.
     /// Nothing while it is not.
     fn at_work(&self, app: &AppHandle) -> Option<&'static str>;
@@ -49,7 +55,8 @@ pub trait Feature: Send + Sync {
     fn is_busy(&self, app: &AppHandle) -> bool;
 
     /// Has `give` give all that it has running to the next Hako, which takes the place of
-    /// this one. After that nothing of it is touched here. When it fails, all goes on here.
+    /// this one, and holds it until `give` is done. After that nothing of it is touched here.
+    /// When it fails, all goes on here.
     fn hand_on(&self, app: &AppHandle, give: Give) -> Handed;
 
     /// They are off: ends all that it has running, and comes back once nothing of it
@@ -119,16 +126,17 @@ pub fn who_is_at_work(app: &AppHandle) -> Vec<AtWork> {
         .collect()
 }
 
-/// Hands on what works in them ([`Feature::hand_on`]). There is only one so far. With
-/// another one, what is given has to say whose it is, with pipes for each (`handover.rs`).
-pub fn hand_on(app: &AppHandle, give: Give) -> Handed {
+/// Hands on what works in them ([`Feature::hand_on`]), all at once: has `give` give the next
+/// Hako what each of them has, by its name.
+pub fn hand_on(app: &AppHandle, give: &mut dyn FnMut(Features, Pipes) -> Handed) -> Handed {
     let state = app.state::<State>();
     // They are not turned off while they change hands.
     let _turning = lock(&state.turning);
-    match state.features.first() {
-        Some(feature) => feature.hand_on(app, give),
-        None => give(Value::Null, None),
-    }
+    let each = state.features.iter().map(|feature| -> handing_on::Each {
+        let hand_on = |give: Give| feature.hand_on(app, give);
+        (feature.name(), Box::new(hand_on))
+    });
+    handing_on::all(&each.collect::<Vec<_>>(), give)
 }
 
 /// Whether one of them is at something that the next Hako could not go on with.
