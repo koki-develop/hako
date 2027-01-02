@@ -2,28 +2,33 @@ import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
-import { seen } from "../shared/page/testing";
 import {
+  actionsInput,
   calendar,
   callsOf,
+  chosenAction,
   click,
   COMMAND_K,
+  cover,
   displays,
   hide,
+  itemsChanged,
   log,
   menu,
   menuItems,
-  notes,
   nova,
   numbers,
   press,
   pressCommandK,
   pressInMenu,
   rust,
+  screenRows,
   searchInput,
+  show,
   standInForRust,
   start,
   type,
+  typeInActions,
 } from "./testing";
 
 beforeEach(standInForRust);
@@ -36,7 +41,7 @@ test("lists what can be done with the selected app on ⌘K, with the first selec
 
   expect(callsOf("item_actions").map((call) => call.args)).toEqual([{ id: calendar.id }]);
   expect(menuItems()).toEqual(["開く ↵", "終了", "強制終了"]);
-  expect(seen(document.activeElement)).toBe("開く ↵");
+  expect(chosenAction()).toBe("開く ↵");
 });
 
 test.each([
@@ -81,7 +86,7 @@ test("keeps to the app the actions were opened for when the list changes under t
   await pressCommandK();
   rust.answer = () => [nova, numbers];
   await act(async () => void emit("items-changed"));
-  expect(screen.getByRole("option", { selected: true }).textContent).toBe(numbers.name);
+  expect(screenRows().find((row) => row.ariaSelected === "true")!.textContent).toBe(numbers.name);
 
   await pressInMenu({ key: "Enter" });
 
@@ -119,7 +124,7 @@ test.each([
 });
 
 test.each([
-  ["another app", () => screen.getAllByRole("option")[1]],
+  ["another app", () => screenRows()[1]],
   ["the input", searchInput],
 ])("only closes the actions on a press on %s", async (_, target) => {
   await start();
@@ -129,7 +134,7 @@ test.each([
   expect(document.activeElement).toBe(searchInput());
   expect(callsOf("run_item")).toEqual([]);
 
-  await click(screen.getAllByRole("option")[1]);
+  await click(screenRows()[1]);
   expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: calendar.id }]);
 });
 
@@ -139,7 +144,7 @@ test("closes the actions on a right click, after which a click opens an app", as
   await click(searchInput(), 2);
   expect(menu()).toBeNull();
 
-  await click(screen.getAllByRole("option")[1]);
+  await click(screenRows()[1]);
   expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: calendar.id }]);
 });
 
@@ -157,25 +162,75 @@ test("opens no app and moves nothing by the keys pressed before the actions are 
   rust.actions = () => new Promise((resolve) => (list = resolve));
   await start();
   await pressCommandK();
-  press({ key: "ArrowDown" });
-  press({ key: "Enter" });
-  await pressCommandK();
+  await pressInMenu({ key: "ArrowDown" });
+  await pressInMenu({ key: "Enter" });
+  // Still held down.
+  await pressInMenu({ ...COMMAND_K, repeat: true });
   expect(callsOf("run_item")).toEqual([]);
 
   await act(async () => list(["quit"]));
   expect(callsOf("item_actions").map((call) => call.args)).toEqual([{ id: numbers.id }]);
   expect(menuItems()).toEqual(["開く ↵", "終了"]);
+  expect(chosenAction()).toBe("開く ↵");
 });
 
-test("keeps the keys pressed before the actions are there from the input", async () => {
-  rust.actions = () => new Promise(() => {});
+// Whether nothing of the actions is there, and the keyboard is where the text is.
+function isBack() {
+  return actionsInput() === undefined && document.activeElement === searchInput();
+}
+
+test.each<[string, () => Promise<unknown>]>([
+  ["Escape", () => pressInMenu({ key: "Escape" })],
+  ["⌘K", () => pressInMenu(COMMAND_K)],
+  ["a press on a row", () => click(screenRows()[1])],
+  [
+    "the app being gone",
+    () => {
+      rust.answer = () => [calendar];
+      return itemsChanged();
+    },
+  ],
+  ["the clipboard history over it", cover],
+  ["the launcher hiding", hide],
+])("nothing opens after %s before the actions are there", async (_, leave) => {
+  let list: (found: string[]) => void = () => {};
+  rust.actions = () => new Promise((resolve) => (list = resolve));
+  await start();
+  await show();
+  await pressCommandK();
+  await typeInActions("q");
+  expect(menu()).toBeNull();
+  expect(isBack()).toBe(false);
+
+  await leave();
+  expect(isBack()).toBe(true);
+  await act(async () => list(["quit"]));
+  expect(isBack()).toBe(true);
+  expect(menu()).toBeNull();
+  expect(callsOf("run_item")).toEqual([]);
+});
+
+test("nothing opens once the row is there again that was gone as its actions were asked for", async () => {
+  let list: (found: string[]) => void = () => {};
+  rust.actions = () => new Promise((resolve) => (list = resolve));
+  await start();
+  const before = rust.answer;
+  await pressCommandK();
+  rust.answer = () => [calendar];
+  await itemsChanged();
+  rust.answer = before;
+  await itemsChanged();
+  await act(async () => list(["quit"]));
+  expect(isBack()).toBe(true);
+  expect(menu()).toBeNull();
+});
+
+test("nothing opens when Rust cannot say what can be done", async () => {
+  rust.actions = () => Promise.reject(new Error("no"));
   await start();
   await pressCommandK();
-
-  for (const key of [{ key: "ArrowDown" }, { key: "Enter" }, COMMAND_K]) {
-    expect(press(key)).toBe(false);
-  }
-  expect(press({ key: "a" })).toBe(true);
+  expect(isBack()).toBe(true);
+  expect(menu()).toBeNull();
 });
 
 test("does an action by the keys that come with them", async () => {
@@ -198,16 +253,27 @@ test("does an action by the keys that come with them", async () => {
   ]);
 });
 
-test("opens no actions when text was typed before they are there", async () => {
+test("text typed before the actions are there is for them", async () => {
   let list: (found: string[]) => void = () => {};
   rust.actions = () => new Promise((resolve) => (list = resolve));
   await start();
-  await pressCommandK();
   await type("n");
-  await act(async () => list(["quit"]));
-  expect(menu()).toBeNull();
-  press({ key: "Enter" });
-  expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: notes.id }]);
+  await pressCommandK();
+  const input = actionsInput();
+  expect(document.activeElement).toBe(input);
+  fireEvent.compositionStart(input!);
+  await typeInActions("しゅう");
+  await act(async () => list(["forceQuit", "quit"]));
+  // The same one, or what is composed in it would be cut off.
+  expect(actionsInput()).toBe(input);
+  expect(document.activeElement).toBe(input);
+  expect(menuItems()).toEqual(["終了 ↵", "強制終了"]);
+  expect(searchInput().value).toBe("n");
+  fireEvent.compositionEnd(input!);
+
+  await pressInMenu({ key: "Enter" });
+  expect(callsOf("run_item")).toEqual([]);
+  expect(callsOf("act_on_item").map(({ args }) => args.action)).toEqual(["quit"]);
 });
 
 test("opens no actions with no app selected, and none while an input method composes", async () => {

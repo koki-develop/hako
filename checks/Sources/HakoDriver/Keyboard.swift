@@ -109,9 +109,10 @@ public enum Keyboard {
     }
 
     /// Types text a character at a time, each with its own key down and up, as
-    /// System Events' keystroke does: the page searches for every one.
-    public static func type(_ text: String) async throws {
-        try await pause(beforePress)
+    /// System Events' keystroke does: the page searches for every one. With `atOnce` the
+    /// first comes right after the key before it, as that of a hurried person.
+    public static func type(_ text: String, atOnce: Bool = false) async throws {
+        if !atOnce { try await pause(beforePress) }
         let source = CGEventSource(stateID: .hidSystemState)
         for unit in text.utf16 {
             var character = unit
@@ -127,8 +128,8 @@ public enum Keyboard {
 
     /// Presses the keys with those codes one after another, for what an input method
     /// composes: it takes the keys, and not the characters `type` sends.
-    public static func type(codes: [CGKeyCode]) async throws {
-        try await pause(beforePress)
+    public static func type(codes: [CGKeyCode], atOnce: Bool = false) async throws {
+        if !atOnce { try await pause(beforePress) }
         for code in codes {
             for down in [true, false] {
                 post(code, [], down: down)

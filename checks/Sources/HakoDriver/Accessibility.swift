@@ -99,16 +99,48 @@ public enum Accessibility {
         return window(of: hako).map(texts) ?? []
     }
 
-    /// What the list of actions says, one action to an element, or nil while it is
-    /// not open.
+    /// What the list of actions says, one action to an element, or the question in its
+    /// place. Nil while neither is open, and while nothing typed there is found.
     public static func actions(in hako: Hako, panel: String = Launcher.panel) -> [String]? {
-        window(of: hako, panel).flatMap { find("AXMenu", in: $0) }.map { children($0).map(name) }
+        window(of: hako, panel).flatMap(listOfActions).map { $0.map(name) }
     }
+
+    /// The input over the list of actions: its name, what it holds and where it is.
+    public static func actionsInput(
+        in hako: Hako, panel: String = Launcher.panel
+    ) -> (name: String, text: String, frame: CGRect)? {
+        window(of: hako, panel).flatMap(actionsDialog)
+            .flatMap { find("AXComboBox", in: $0) }
+            .map { input in
+                let names = ["AXTitle", "AXDescription"].lazy
+                    .compactMap { attribute(input, $0) as? String }
+                return (
+                    names.first { !$0.isEmpty } ?? "",
+                    attribute(input, "AXValue") as? String ?? "", frame(input)
+                )
+            }
+    }
+
+    private static func listOfActions(_ window: AXUIElement) -> [AXUIElement]? {
+        let list = actionsDialog(window).flatMap { find("AXList", in: $0) }
+        guard let rows = (list ?? find("AXMenu", in: window)).map(children), !rows.isEmpty
+        else { return nil }
+        return rows
+    }
+
+    /// The actions are a dialog with an input, and the choice of a hotkey is one without.
+    private static func actionsDialog(_ window: AXUIElement) -> AXUIElement? {
+        find(dialog, as: "AXSubrole", in: window)
+            .flatMap { find("AXComboBox", in: $0) == nil ? nil : $0 }
+    }
+
+    private static let dialog = "AXApplicationDialog"
 
     /// What the launcher says while the hotkey of an app is chosen, or nil while
     /// none is. Its texts are put together without the spaces in them.
     public static func hotkeyChoice(in hako: Hako) -> String? {
-        window(of: hako).flatMap { find("AXApplicationDialog", as: "AXSubrole", in: $0) }
+        window(of: hako).flatMap { find(dialog, as: "AXSubrole", in: $0) }
+            .flatMap { find("AXComboBox", in: $0) == nil ? $0 : nil }
             .map { words($0).joined().filter { $0 != " " } }
     }
 
@@ -133,17 +165,19 @@ public enum Accessibility {
         return body
     }
 
-    /// Where the list of actions is.
+    /// Where the actions are, with the input over them, or what has their place.
     public static func actionsFrame(in hako: Hako) -> CGRect? {
-        window(of: hako).flatMap { find("AXMenu", in: $0) }.map { frame($0) }
+        window(of: hako)
+            .flatMap { find(dialog, as: "AXSubrole", in: $0) ?? find("AXMenu", in: $0) }
+            .map { frame($0) }
     }
 
     /// Where an action is.
     public static func frame(
         ofAction named: String, in hako: Hako, panel: String = Launcher.panel
     ) -> CGRect? {
-        window(of: hako, panel).flatMap { find("AXMenu", in: $0) }
-            .flatMap { children($0).first { name($0).hasPrefix(named) } }.map { frame($0) }
+        window(of: hako, panel).flatMap(listOfActions)
+            .flatMap { $0.first { name($0).hasPrefix(named) } }.map { frame($0) }
     }
 
     /// Where the buttons are, by what they say: the one that goes back, where there is
@@ -162,7 +196,7 @@ public enum Accessibility {
         // What is open has buttons of its own.
         case "AXMenu": []
         default:
-            attribute(element, "AXSubrole") as? String == "AXApplicationDialog"
+            attribute(element, "AXSubrole") as? String == dialog
                 ? [] : children(element).flatMap(keys)
         }
     }
@@ -205,10 +239,17 @@ public enum Accessibility {
         else { return nil }
         return Read(
             input: input,
-            rows: find("AXList", in: window).map(children) ?? [],
+            rows: rows(in: window),
             bounds: frame(window),
             top: frame(input).maxY,
             bottom: footer(in: window)?.minY ?? frame(window).maxY)
+    }
+
+    /// The rows of the list, which the actions over it are none of.
+    private static func rows(in window: AXUIElement) -> [AXUIElement] {
+        guard let list = find("AXList", in: window) else { return [] }
+        let ofActions = actionsDialog(window).flatMap { find("AXList", in: $0) }
+        return list == ofActions ? [] : children(list)
     }
 
     static func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {

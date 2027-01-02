@@ -6,7 +6,7 @@ import { HotkeyText } from "../shared/keys/HotkeyText";
 import { ShortcutKey } from "../shared/keys/ShortcutKey";
 import { ENTER } from "../shared/keys/shortcuts";
 import { UsedBy } from "../shared/keys/UsedBy";
-import { actions as opens, fold } from "../shared/motion/motion";
+import { fold, takesPlace } from "../shared/motion/motion";
 import { useComing } from "../shared/motion/useComing";
 import type { InUse } from "../shared/page/backend";
 import { usePressElsewhere } from "../shared/page/usePressElsewhere";
@@ -49,10 +49,10 @@ export function ChooseHotkey(props: Props) {
   // The name comes first, as VoiceOver may cut the start.
   useAnnounce(chosen ? `${app}${rest} ${now}` : inUse ? usedByInWords(inUse) : undefined);
 
-  // Without a scroll, as for the actions (Actions.tsx).
+  // Without a scroll, as for the input of the actions (Actions.tsx).
   useLayoutEffect(() => {
     ref.current!.focus({ preventScroll: true });
-    return opens(ref.current!);
+    return takesPlace(ref.current!);
   }, []);
 
   useEffect(() => {
@@ -81,7 +81,7 @@ export function ChooseHotkey(props: Props) {
     // react-doctor-disable-next-line react-doctor/prefer-html-dialog
     <div
       ref={ref}
-      className="actions"
+      className="actions hotkey-choice"
       role="dialog"
       aria-labelledby={titleId}
       aria-describedby={saysId}

@@ -51,7 +51,7 @@ export function Question({
 
   const { see, isSeen } = useSeen(about);
 
-  useKeepFocus(rootRef, true);
+  useKeepFocus(true);
   useEffect(() => {
     rootRef.current?.focus();
     const listening = onLauncherShown(() => {

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { seen } from "../../shared/page/testing";
 import type { Emoji, EmojiHeading, EmojiSection } from "../backend";
 import { Screens } from "../Screens";
+import { menu, menuRows, typeInActions } from "../testing";
 
 const one = (text: string, name: string, symbol = false): Emoji => ({ text, name, symbol });
 const many = (count: number) =>
@@ -177,13 +178,22 @@ test("Return that is still held down from the row of the items takes nothing", a
 test("the actions are both, and the one that opened them stays the one that is taken", async () => {
   await open();
   await press("k", { metaKey: true });
-  const actions = screen.getAllByRole("menuitem");
+  const actions = menuRows();
   expect(actions.map(seen)).toEqual(["貼り付け ↵", "コピー ⌘↵"]);
   await press("ArrowDown");
   await press("Enter");
   expect(callsOf("take_emoji")).toEqual([{ text: "🙏", how: "copy" }]);
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(menu()).toBeNull();
   expect(document.activeElement).toBe(input());
+
+  await press("k", { metaKey: true });
+  await typeInActions("コピー");
+  await press("Enter");
+  expect(callsOf("take_emoji")).toEqual([
+    { text: "🙏", how: "copy" },
+    { text: "🙏", how: "copy" },
+  ]);
+  expect(input().value).toBe("");
 });
 
 test("lists what the text finds from its start, without a heading when it is all of one sort", async () => {
@@ -210,7 +220,7 @@ test("says that nothing is found, with nothing to take", async () => {
   await press("k", { metaKey: true });
   await press("ArrowDown");
   expect(callsOf("take_emoji")).toEqual([]);
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(menu()).toBeNull();
 });
 
 test("what was found stays while Japanese is composed that finds nothing yet", async () => {

@@ -4,10 +4,10 @@ import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
-import { seen } from "../shared/page/testing";
 import {
   calculate,
   callsOf,
+  chosenAction,
   everyApp,
   everyName,
   hide,
@@ -25,6 +25,7 @@ import {
   start,
   told,
   type,
+  typeInActions,
 } from "./testing";
 
 beforeEach(standInForRust);
@@ -210,15 +211,17 @@ test.each([
   { name: "copies on Enter", keys: [{ key: "Enter" }], how: "copy" },
   { name: "pastes on Enter", keys: [{ key: "ArrowDown" }, { key: "Enter" }], how: "paste" },
   { name: "pastes on ⌘Enter", keys: [{ key: "Enter", metaKey: true }], how: "paste" },
-])("lists what can be done with an answer on ⌘K, and $name", async ({ keys, how }) => {
+  { name: "pastes once it is found", typed: "paste", keys: [{ key: "Enter" }], how: "paste" },
+])("lists what can be done with an answer on ⌘K, and $name", async ({ typed, keys, how }) => {
   calculate("128*30");
   await start();
   await type("128*30");
   await pressCommandK();
   expect(menuItems()).toEqual(["コピー ↵", "貼り付け ⌘↵"]);
-  expect(seen(document.activeElement)).toBe("コピー ↵");
+  expect(chosenAction()).toBe("コピー ↵");
   expect(callsOf("item_actions")).toEqual([]);
 
+  if (typed) await typeInActions(typed);
   for (const key of keys) await pressInMenu(key);
 
   expect(taken()).toEqual([{ answer: "3840", how }]);

@@ -7,7 +7,15 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { How, InUse } from "../shared/page/backend";
 import { heard, seen } from "../shared/page/testing";
 import Launcher from "./Launcher";
-import { alone, itemOf } from "./testing";
+import {
+  alone,
+  chosenAction,
+  itemOf,
+  menuItems,
+  menuRows,
+  screenRows,
+  searchInput,
+} from "./testing";
 
 // The hotkey of an app, chosen from its actions. What else the actions do is in
 // EntryActions.spec.tsx.
@@ -88,10 +96,10 @@ async function choose() {
   await press({ key: "Enter" });
 }
 
-const input = () => screen.getByRole("combobox");
-const menu = () => screen.queryByRole("menu");
-const items = () => screen.queryAllByRole("menuitem").map(seen);
-const dialog = () => screen.queryByRole("dialog");
+const input = searchInput;
+const isListed = () => menuRows().length > 0;
+const items = menuItems;
+const dialog = () => document.querySelector<HTMLElement>(".hotkey-choice");
 const used = () => dialog()?.querySelector(".hotkey-used");
 const announced = () => callsOf("announce").map(({ text }) => text);
 
@@ -106,8 +114,7 @@ const usedBySafari: InUse = {
   replaceable: true,
 };
 
-const isApart = () =>
-  screen.getAllByRole("menuitem").map(({ dataset }) => dataset.apart !== undefined);
+const isApart = () => menuRows().map(({ dataset }) => dataset.apart !== undefined);
 
 test("the hotkey of an app comes between quitting it and uninstalling it, by what there is to do", async () => {
   await start();
@@ -138,14 +145,14 @@ test("no hotkey is chosen while the files of the app are looked for to uninstall
   await press({ key: "Enter" });
   expect(callsOf("act_on_item")).toEqual([{ id: slack, action: "uninstall" }]);
   expect(callsOf("choose_hotkey")).toEqual([]);
-  expect(menu()).not.toBeNull();
+  expect(isListed()).toBe(true);
 });
 
 test("chosen, it is shown for a moment, and then the search goes on", async () => {
   await start();
   await openActions();
   await choose();
-  expect(menu()).toBeNull();
+  expect(isListed()).toBe(false);
   expect(document.activeElement).toBe(dialog());
   expect(screen.getByRole("dialog", { name: "Slack のホットキー" }).textContent).toBe(
     "Slack のホットキーキーを入力",
@@ -188,7 +195,7 @@ test("Command alone leaves it shown, and Command+K then only closes it", async (
   expect(dialog()).not.toBeNull();
   await press(COMMAND_K);
   expect(dialog()).toBeNull();
-  expect(menu()).toBeNull();
+  expect(isListed()).toBe(false);
 });
 
 test.each(["Enter", "Escape"])("%s while it is shown only closes it", async (key) => {
@@ -264,7 +271,7 @@ test.each<How>(["stopped", "refused"])("%s, it goes back to the actions", async 
   await end(how);
   expect(dialog()).toBeNull();
   expect(items()).toHaveLength(5);
-  expect(document.activeElement?.textContent).toBe("ホットキーを設定…");
+  expect(chosenAction()).toBe("ホットキーを設定… ↵");
 });
 
 test("left with Command+K, it closes", async () => {
@@ -273,7 +280,7 @@ test("left with Command+K, it closes", async () => {
   await choose();
   await end("left");
   expect(dialog()).toBeNull();
-  expect(menu()).toBeNull();
+  expect(isListed()).toBe(false);
   expect(document.activeElement).toBe(input());
 });
 
@@ -281,7 +288,7 @@ test("a press elsewhere closes it and does nothing to what it lands on", async (
   await start();
   await openActions();
   await choose();
-  const row = screen.getAllByRole("option")[1];
+  const row = screenRows()[1];
   fireEvent.mouseDown(row);
   fireEvent.click(row);
   expect(dialog()).toBeNull();
@@ -321,12 +328,16 @@ test("hidden while the hotkey is shown, the next actions stay open", async () =>
 
 test("at each step the launcher stays as it is, with room below for what is shown", async () => {
   await start();
-  const heights = { menu: 204, dialog: 82, used: 154, usedInTwoLines: 173 };
+  // Its place is as high as the list, of two that can be done.
+  const heights = { menu: 126, dialog: 82, used: 154, usedInTwoLines: 173 };
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    if (!this.classList.contains("actions")) return DOMRect.fromRect({ width: 750, height: 185 });
+    if (!/actions(-place)?\b/.test(this.className))
+      return DOMRect.fromRect({ width: 750, height: 185 });
     const inUse = seen(used())?.includes("Safari") ? heights.used : heights.usedInTwoLines;
-    const height = menu() ? heights.menu : used() ? inUse : heights.dialog;
-    return DOMRect.fromRect({ y: 185 + 8, width: 268, height });
+    const height = isListed() ? heights.menu : used() ? inUse : heights.dialog;
+    const isPlace = this.className === "actions-place";
+    const y = 185 + 8;
+    return DOMRect.fromRect({ y, width: 268, height: isPlace ? heights.menu : height });
   });
   calls = [];
   await openActions();
@@ -336,6 +347,6 @@ test("at each step the launcher stays as it is, with room below for what is show
   await end("chosen");
   await act(() => vi.advanceTimersByTimeAsync(1000));
   const room = (below: number) => ({ height: 185, below });
-  expect(callsOf("resize_launcher")).toEqual([213, 91, 163, 182, 91, 0].map(room));
+  expect(callsOf("resize_launcher")).toEqual([0, 135, 135, 163, 182, 182, 135, 0].map(room));
   vi.restoreAllMocks();
 });

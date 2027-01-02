@@ -27,6 +27,7 @@ import {
   type,
   whole,
 } from "./clipboard/testing";
+import { screenRows } from "./testing";
 
 beforeEach(standInForRust);
 
@@ -227,7 +228,7 @@ test("keeps the window as it is when the items change while the history shows", 
 
   expect(last("resize_launcher")).toEqual({ height: 140, below: 0 });
   expect(callsOf("resize_launcher")).toHaveLength(1);
-  expect(screen.queryAllByRole("option")).toHaveLength(3);
+  expect(screenRows()).toHaveLength(3);
   expect(before).toContain("金曜");
 
   // The items are the new ones once the page turns back.
@@ -345,17 +346,17 @@ test("leaves the size of the items to the turn back to them, and sizes the windo
 test("tells assistive technology of the history only while it is on the screen", async () => {
   await start();
   await turn("clipboard", 1);
-  expect(screen.queryAllByRole("option")).toEqual([]);
+  expect(screenRows()).toEqual([]);
   expect(screen.queryByRole("region")).toBeNull();
   expect(input().hasAttribute("aria-activedescendant")).toBe(false);
 
   await tell("launcher-shown");
   expect(input().getAttribute("aria-activedescendant")).toBe(
-    screen.getByRole("option", { selected: true }).id,
+    screenRows().find((row) => row.ariaSelected === "true")!.id,
   );
 
   await tell("launcher-hidden");
-  expect(screen.queryAllByRole("option")).toEqual([]);
+  expect(screenRows()).toEqual([]);
   expect(input().hasAttribute("aria-activedescendant")).toBe(false);
 });
 

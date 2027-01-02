@@ -146,8 +146,6 @@ type Going = {
   into?: HTMLElement;
   // What it needs to look there as it did.
   place?: Partial<CSSStyleDeclaration>;
-  // Whether something else took its place.
-  isReplaced?: () => boolean;
   frames: (el: HTMLElement, from: number) => PropertyIndexedKeyframes;
 };
 
@@ -156,7 +154,7 @@ type Going = {
  * It is the element itself, as a copy would load its pictures again, or its frame alone where a long
  * text is in it.
  */
-export function go(out: HTMLElement, { into, place, isReplaced, frames, ...was }: Going) {
+export function go(out: HTMLElement, { into, place, frames, ...was }: Going) {
   if (isStill()) return;
   const parent = into ?? out.parentElement!;
   const after: ChildNode[] = [];
@@ -167,7 +165,7 @@ export function go(out: HTMLElement, { into, place, isReplaced, frames, ...was }
   queueMicrotask(() => {
     // It went with all that is around it, or did not go: in development, React ends each effect
     // once to try it.
-    if (!parent.isConnected || out.isConnected || isReplaced?.()) return;
+    if (!parent.isConnected || out.isConnected) return;
     // It is no part of the page any more, by its name either.
     for (const name of ["role", "aria-live", "aria-modal"]) el.removeAttribute(name);
     for (const named of [el, ...el.querySelectorAll("[id]")]) named.removeAttribute("id");
@@ -206,7 +204,7 @@ function frameOf(el: HTMLElement): HTMLElement {
 
 /** What is scrolled in it and around it, which taking it out undoes. */
 function scrollsOf(el: HTMLElement): [Element, number][] {
-  const boxes: Element[] = [el, ...el.querySelectorAll("[tabindex]")];
+  const boxes: Element[] = [el, ...el.querySelectorAll("[tabindex], [role=listbox]")];
   for (let up = el.parentElement; up; up = up.parentElement) boxes.push(up);
   return boxes.filter(({ scrollTop }) => scrollTop > 0).map((box) => [box, box.scrollTop]);
 }
@@ -261,35 +259,46 @@ export const above: Comes = (el, isNew) => {
 };
 
 const BELOW = '[data-actions="below"] > *';
-// The list of actions that React took out, until it is known whether another takes its place.
+
+/**
+ * The place of the actions of the launcher (ActionsPlace.tsx), from the corner that is next to the
+ * button for them, with a key as well.
+ */
+export function actions(el: HTMLElement): Leave {
+  if (!isStill()) grow(el, { x: el.offsetWidth, y: el.matches(BELOW) ? 0 : el.offsetHeight });
+  return () => {
+    // It is another one where they are no longer said to be below (actions.css).
+    for (const child of el.children as HTMLCollectionOf<HTMLElement>)
+      child.style.boxShadow = getComputedStyle(child).boxShadow;
+    go(el, { place: placeOf(el), frames: fades });
+  };
+}
+
+// What React took out of a place, until it is known whether something else takes that.
 let taken: { parent: Element; height: number } | null = null;
 
 /**
- * The list of actions of the launcher, from the corner that is next to the button for it, with a key
- * as well. What takes its place in the same moment is the same frame with something else in it, so
- * that only its height changes.
+ * What takes the place of something else in the same moment is the same frame with something else in
+ * it, so that only its height changes. What comes or goes with its place does nothing of its own.
  */
-export function actions(el: HTMLElement): Leave {
+export function takesPlace(el: HTMLElement): Leave {
   const [was, height] = [taken, el.offsetHeight];
-  const isInPlace = was !== null && was.parent === el.parentElement;
-  if (isInPlace) taken = null;
-  if (!isStill()) {
-    if (isInPlace) {
+  if (was !== null && was.parent === el.parentElement) {
+    taken = null;
+    if (!isStill()) {
       come(
         el,
         { height: [`${was.height}px`, `${height}px`], overflow: ["hidden", "hidden"] },
         { to: height },
       );
       for (const child of el.children) child.animate({ opacity: [0, 1] }, timing("--comes"));
-    } else grow(el, { x: el.offsetWidth, y: el.matches(BELOW) ? 0 : height });
+    }
   }
   return () => {
     const mine = { parent: el.parentElement!, height: el.offsetHeight };
     taken = mine;
-    const isReplaced = () => taken !== mine;
-    go(el, { place: placeOf(el), isReplaced, frames: fades });
     queueMicrotask(() => {
-      if (!isReplaced()) taken = null;
+      if (taken === mine) taken = null;
     });
   };
 }

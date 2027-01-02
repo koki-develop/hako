@@ -18,20 +18,24 @@ type Item = Extract<Entry, { kind: "item" }>;
 type Answer = Extract<Entry, { kind: "answer" }>;
 
 // The actions that are open, and the row they are for. It is the selected one for
-// as long as they are open, whatever the list does under them.
-export type OpenActions = (Item & { actions: Offer[]; hotkey: ItemHotkey | null }) | Answer;
+// as long as they are open, whatever the list does under them. What an item offers is not there
+// until Rust answers.
+export type OpenActions = (Item & { offers?: Offers }) | Answer;
+type Offers = { actions: Offer[]; hotkey: ItemHotkey | null };
 
 export function hasActions(entry: Entry): boolean {
   return entry.kind === "answer" || entry.hit.hasActions;
+}
+
+// Whether the actions are in sight.
+export function isListed(open: OpenActions | undefined): boolean {
+  return open !== undefined && (open.kind === "answer" || open.offers !== undefined);
 }
 
 // What can be done with the selected row besides what Enter does. For an item, Rust
 // is asked for it as it is opened.
 export function useEntryActions(selected: Entry | undefined) {
   const [open, setOpen] = useState<OpenActions>();
-  // The row Rust was asked for the actions of, until it answers or something else
-  // was done meanwhile.
-  const asking = useRef<Entry>(undefined);
   // Whether the files of an app are looked for, before the launcher turns to them. The
   // actions stay until then, and do nothing else.
   const looking = useRef(false);
@@ -45,20 +49,18 @@ export function useEntryActions(selected: Entry | undefined) {
       setOpen(entry);
       return;
     }
-    asking.current = entry;
+    // At once: what is typed from now on is for the actions.
+    flushSync(() => setOpen(entry));
     const { id } = entry.hit;
-    const [actions, hotkey] = await Promise.all([itemActions(id), hotkeyOfItem(id)]);
-    if (asking.current !== entry) return;
-    asking.current = undefined;
-    // At once: a key pressed before the list has the keyboard would open the app.
-    flushSync(() => setOpen({ ...entry, actions, hotkey }));
+    // Rust records its failures.
+    const offers = await Promise.all([itemActions(id), hotkeyOfItem(id)]).catch(() => null);
+    const listed = offers && { ...entry, offers: { actions: offers[0], hotkey: offers[1] } };
+    // They can be closed by then, or open for another row.
+    flushSync(() => setOpen((now) => (now === entry ? (listed ?? undefined) : now)));
   }
 
-  // Closes them, and those that were about to open.
-  const close = useCallback(() => {
-    asking.current = undefined;
-    setOpen(undefined);
-  }, []);
+  // Closes them, also while Rust is asked.
+  const close = useCallback(() => setOpen(undefined), []);
 
   // Closes them for the user, who then does not want the app uninstalled either.
   const leave = useCallback(() => {
@@ -76,7 +78,6 @@ export function useEntryActions(selected: Entry | undefined) {
 
   return {
     open,
-    isOpening: () => asking.current !== undefined,
     isLooking: () => looking.current,
     openFor,
     act,
