@@ -9,6 +9,8 @@ export type Size = {
   // How far what is open over the card goes past its top and its bottom.
   above: number;
   below: number;
+  // Whether its menu is open, which can be within the card.
+  hasMenu: boolean;
 };
 
 // The page has drawn what is this large, in pixels. The page itself is as large as the card can

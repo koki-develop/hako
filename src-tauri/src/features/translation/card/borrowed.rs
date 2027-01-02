@@ -17,6 +17,7 @@ use tauri::AppHandle;
 
 use super::reading::app_in_front;
 use crate::base::copying::{self, ForHako};
+use crate::support::clipboard::image;
 use crate::support::clipboard::message::{self, Content, End, Received, Sender};
 use crate::support::clipboard::{self, Board, CONCEALED, FILE, General, OF_WEB_APPS, Put, TEXT};
 use crate::support::keyboard::{self, Letter};
@@ -34,7 +35,7 @@ const NEXT: &str = "next";
 const LIMIT: Duration = Duration::from_secs(1);
 
 /// How long an app has to copy. The slowest of Safari, Chrome, Firefox and Electron took
-/// 115 ms.
+/// 149 ms.
 const COPIES_WITHIN: Duration = Duration::from_millis(300);
 /// How long what is copied after that is still put away.
 const COPIES_LATE_WITHIN: Duration = Duration::from_secs(1);
@@ -51,6 +52,8 @@ const LOOKS_EVERY: Duration = Duration::from_millis(5);
 /// The same from Hako itself, on the main thread.
 const LOOKS_LATE_EVERY: Duration = Duration::from_millis(50);
 
+/// What VS Code, and what is made from it, copies with a text, among the data of web apps.
+const OF_VS_CODE: &str = "vscode-editor-data";
 /// What VS Code copies with the line the caret is in, when nothing is selected, among the
 /// data of web apps. That is in UTF-16.
 const LINE_OF_THE_CARET: &str = "\"isFromEmptySelection\":true";
@@ -86,9 +89,18 @@ fn taken() -> MutexGuard<'static, bool> {
     TAKEN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// What an app copied.
+pub struct Copied {
+    pub text: String,
+    /// Its editor says of what is selected in it that there is nothing, once it was asked to say more
+    /// than what it copies.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub is_of_vs_code: bool,
+}
+
 /// The text that is selected in the app with the process, which has the keyboard. Not on the
 /// main thread.
-pub fn selected(app: &AppHandle, process: i32) -> Option<String> {
+pub fn selected(app: &AppHandle, process: i32) -> Option<Copied> {
     let turn = Turn::take()?;
     // The last thing the user copied is to be in the history before it goes.
     copying::wait_for_copies(app)?;
@@ -96,11 +108,15 @@ pub fn selected(app: &AppHandle, process: i32) -> Option<String> {
     let count = on_main_thread(app, clipboard::count)?;
     let before = read_before(count)?;
     // It waits for the copy from before the keys are pressed.
-    let next = start(NEXT, count)?;
-    press(app, process, keyboard::C)?;
+    let mut next = start(NEXT, count)?;
+    if press(app, process, keyboard::C).is_none() {
+        // Nothing is going to come.
+        let _ = next.kill();
+        let _ = next.wait();
+        return None;
+    }
     let started = Instant::now();
-    let text = received(next).contents.into_iter().next();
-    let text = text.and_then(|content| String::from_utf8(content.data).ok());
+    let copied = copied(received(next).contents);
     let handle = app.clone();
     if on_main_thread(app, clipboard::count)? == count {
         // The user does not wait for it.
@@ -124,7 +140,17 @@ pub fn selected(app: &AppHandle, process: i32) -> Option<String> {
     } else {
         give_back(&handle, before);
     }
-    text
+    copied
+}
+
+fn copied(contents: Vec<Content>) -> Option<Copied> {
+    let is_of_vs_code = contents.iter().any(|content| content.form == OF_VS_CODE);
+    let text = contents.into_iter().find(|content| content.form == TEXT)?;
+    let text = String::from_utf8(text.data).ok()?;
+    Some(Copied {
+        text,
+        is_of_vs_code,
+    })
 }
 
 /// Presses the letter with ⌘ in the app. Gives nothing when the user went to another one.
@@ -137,9 +163,10 @@ fn press(app: &AppHandle, process: i32, letter: Letter) -> Option<()> {
         .ok()
 }
 
-/// Pastes the text in the app with the process, which has the keyboard, and says whether `is_there`, which is
-/// what the field says: put back sooner, what the user copied before would be pasted. When it
-/// does not get there, the text stays on the clipboard. Not on the main thread.
+/// Pastes the text in the app with the process, which has the keyboard, and says whether
+/// `is_there`, which is what the field says: put back sooner, what the user copied before would
+/// be pasted. When it does not get there, the text stays on the clipboard. Not on the main
+/// thread.
 pub fn paste(
     app: &AppHandle,
     process: i32,
@@ -196,7 +223,7 @@ fn to_put_back(mut contents: Vec<Content>) -> Put {
         .filter(|content| content.form == FILE)
         .filter_map(|content| String::from_utf8(content.data.clone()).ok())
         .collect();
-    if !files.is_empty() {
+    if files.len() == contents.len() && !files.is_empty() {
         return Put::Files(files);
     }
     contents.sort_by_key(|content| (content.item, content.form == TEXT));
@@ -257,14 +284,14 @@ pub fn read_if_asked(arguments: impl Iterator<Item = String>) -> bool {
 }
 
 /// Reads each form of what is there, the text first, as the rest can take too long. Of files,
-/// only where they are. Nothing of a password: the app it was copied in clears it after a
+/// only where they are, but of an image that came from one, all of it. Nothing of a password: the app it was copied in clears it after a
 /// while, and not once Hako put it back.
 fn read_all(board: &impl Board, count: i64, mut to: Sender<impl Write>) -> io::Result<()> {
     let items = board.forms();
     if has(&items, CONCEALED) {
         return to.ended(End::NotKept);
     }
-    let is_files = has(&items, FILE);
+    let is_files = has(&items, FILE) && !items.iter().flatten().any(|form| image::is_one(form));
     for texts in [true, false] {
         for (item, forms) in items.iter().enumerate() {
             for form in forms.iter().filter(|form| (*form == TEXT) == texts) {
@@ -310,8 +337,11 @@ fn read_next(
         });
     // What it is marked with can come after it.
     let items = board.forms();
-    if !came || has(&items, CONCEALED) || has(&items, FILE) || is_the_line_of_the_caret(board) {
+    if !came || has(&items, CONCEALED) || has(&items, FILE) || says(board, LINE_OF_THE_CARET) {
         return to.ended(End::NotKept);
+    }
+    if says(board, OF_VS_CODE) {
+        to.content(0, OF_VS_CODE, b"")?;
     }
     to.content(0, TEXT, text.unwrap_or_default().as_bytes())?;
     to.ended(End::Whole)
@@ -330,11 +360,9 @@ fn text_of(board: &impl Board) -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
 }
 
-fn is_the_line_of_the_caret(board: &impl Board) -> bool {
-    let mark: Vec<u8> = LINE_OF_THE_CARET
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect();
+/// Whether it is in what web apps copied beside the text.
+fn says(board: &impl Board, mark: &str) -> bool {
+    let mark: Vec<u8> = mark.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let of_chromium = OF_WEB_APPS[0];
     has(&board.forms(), of_chromium)
         && board
@@ -355,6 +383,7 @@ mod tests {
     use crate::support::clipboard::message::testing::content;
 
     const HTML: &str = "public.html";
+    const PNG: &str = image::PNG;
     const COUNT: i64 = 7;
 
     type Form = (&'static str, &'static str);
@@ -423,6 +452,10 @@ mod tests {
     }
 
     fn next_after(millis: u64, forms: &[Form]) -> Option<String> {
+        copied_after(millis, forms).map(|copied| copied.text)
+    }
+
+    fn copied_after(millis: u64, forms: &[Form]) -> Option<Copied> {
         let board = Fake {
             now: Cell::default(),
             after: Cell::new(Duration::from_millis(millis)),
@@ -432,9 +465,7 @@ mod tests {
         let pause = |time| board.now.set(board.now.get() + time);
         let mut sent = Vec::new();
         read_next(&board, COUNT, pause, Sender::new(&mut sent)).unwrap();
-        let contents = message::receive(sent.as_slice()).contents;
-        let text = contents.into_iter().next()?;
-        Some(String::from_utf8(text.data).unwrap())
+        copied(message::receive(sent.as_slice()).contents)
     }
 
     #[test]
@@ -486,6 +517,18 @@ mod tests {
     }
 
     #[test]
+    fn an_image_goes_back_with_the_place_it_came_from() {
+        let read = all_of(&[&[(FILE, "file:///a.png"), (PNG, "a")]]);
+        assert_eq!(
+            to_put_back(read),
+            Put::Contents(vec![
+                content(0, FILE, "file:///a.png"),
+                content(0, PNG, "a")
+            ])
+        );
+    }
+
+    #[test]
     fn reads_the_text_that_is_copied_and_waits_no_longer_than_a_moment() {
         let forms = [(HTML, "<b>See</b> you."), (TEXT, "See you.")];
         assert_eq!(next_after(115, &forms).as_deref(), Some("See you."));
@@ -509,6 +552,17 @@ mod tests {
         let selected: &'static str = selected.leak();
         let forms = [(TEXT, "let a"), (OF_WEB_APPS[0], selected)];
         assert_eq!(next_after(10, &forms).as_deref(), Some("let a"));
+    }
+
+    #[test]
+    fn tells_what_the_editor_of_vs_code_copied() {
+        let data = r#"vscode-editor-data{"version":1,"isFromEmptySelection":false}"#;
+        let is_of_vs_code = |forms: &[Form]| copied_after(10, forms).unwrap().is_of_vs_code;
+        assert!(is_of_vs_code(&[(TEXT, "let a"), (OF_WEB_APPS[0], data)]));
+        assert!(!is_of_vs_code(&[
+            (TEXT, "let a"),
+            (OF_WEB_APPS[0], "text/x-slate")
+        ]));
     }
 
     #[test]

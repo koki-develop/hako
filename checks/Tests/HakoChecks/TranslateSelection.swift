@@ -88,8 +88,8 @@ extension Checks {
             try await withModel(on: true) { hako in
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString("copied before", forType: .string)
-                try await Firefox.open(html: page, ready: "page-ready")
-                defer { try? Firefox.quit() }
+                let firefox = try await Firefox(html: page, ready: "page-ready")
+                defer { firefox.quit() }
                 try await Keyboard.type("s")
                 // Someone who sees nothing yet presses again.
                 try await Keyboard.press(.j, .maskCommand)

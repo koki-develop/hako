@@ -1,5 +1,5 @@
-//! What the window to translate in has: the text that the user wrote, and its translation.
-//! Both stay when the window closes, until Hako ends. No Tauri types.
+//! What the window to translate in has, or the card: the text, and its translation. In the
+//! window both stay when it closes, until Hako ends. No Tauri types.
 
 use serde::Serialize;
 

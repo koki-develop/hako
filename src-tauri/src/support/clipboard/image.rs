@@ -30,6 +30,12 @@ const FORMS: [&str; 5] = [
     TIFF,
 ];
 
+/// Whether what is copied in the form is an image.
+#[cfg(feature = "claude-code")]
+pub fn is_one(form: &str) -> bool {
+    FORMS.contains(&form)
+}
+
 /// What a file that holds an image in one of them is named, the last part of
 /// it.
 const EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "heic", "gif", "tif", "tiff"];

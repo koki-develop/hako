@@ -14,6 +14,7 @@ mod imp {
     use tauri::AppHandle;
 
     use crate::features::translation::card::borrowed;
+    use crate::features::translation::card::place::line_at;
     use crate::features::translation::card::reading::{App, Look, Replaced, Selected, is_same};
     use crate::support::keyboard;
     use crate::support::placement::{Frame, Point};
@@ -52,9 +53,6 @@ mod imp {
     /// and Chromium the second.
     const TELLS_MORE: [&str; 2] = ["AXManualAccessibility", "AXEnhancedUserInterface"];
 
-    /// How high a line is taken to be around the pointer, for a text that no app says the
-    /// place of.
-    const LINE: f64 = 20.0;
     /// How many parts deep a page is taken to be at most, from the text to the page.
     const DEEPEST: usize = 100;
     /// The range of what is selected, and what says where a range is: as WebKit and Chromium
@@ -112,9 +110,12 @@ mod imp {
         fn have_copied(&mut self, says_nothing: bool) -> Option<Selected> {
             // Without a window, there is nothing to copy, and the key for it would beep.
             let window = frame(&*part_of(&self.app, FOCUSED_WINDOW)?)?;
-            let text = borrowed::selected(&self.hako, self.process)?;
+            let borrowed::Copied {
+                text,
+                is_of_vs_code,
+            } = borrowed::selected(&self.hako, self.process)?;
             // Firefox would say only what is selected from then on.
-            if says_nothing && self.have_say_more() {
+            if says_nothing && !is_of_vs_code && self.have_say_more() {
                 self.copied = Some(text.clone());
             }
             Some(Selected {
@@ -353,18 +354,13 @@ mod imp {
     /// A line at the pointer, or in the middle of the window when that is elsewhere: for a text
     /// that no app says the place of.
     fn where_the_user_is(window: Frame) -> Frame {
-        let Point { x, y } = pointer()
+        let at = pointer()
             .filter(|at| window.contains(*at))
             .unwrap_or(Point {
                 x: window.x + window.width / 2.0,
                 y: window.y + window.height / 2.0,
             });
-        Frame {
-            x,
-            y: y - LINE / 2.0,
-            width: 0.0,
-            height: LINE,
-        }
+        line_at(at)
     }
 
     /// Where the pointer is, in points from the top left corner of the primary display.
@@ -512,7 +508,7 @@ mod imp {
         fn find(&mut self) -> Option<Selected> {
             Some(Selected {
                 process: self.process,
-                text: borrowed::selected(&self.hako, self.process)?,
+                text: borrowed::selected(&self.hako, self.process)?.text,
                 at: Frame::default(),
             })
         }
