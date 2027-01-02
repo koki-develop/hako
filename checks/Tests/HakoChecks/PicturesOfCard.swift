@@ -193,11 +193,19 @@ extension Checks {
                 guard mode == .light else { return }
                 try await Browser.open(html: chat, ready: "page-ready")
                 defer { try? Browser.quit() }
+                try await pause(.seconds(2), while: "the field has the keyboard")
                 try await Keyboard.press(.a, .maskCommand)
                 try await Keyboard.press(.j, .maskCommand)
                 try await TranslationCard.waitShows(
                     short, hako, "it is translated", timeout: .seconds(120))
-                print("CARET card", TranslationCard.frame(of: hako) ?? .zero)
+                tell(
+                    "Safari",
+                    NSRunningApplication.runningApplications(
+                        withBundleIdentifier: "com.apple.Safari"
+                    ).first?.processIdentifier)
+                print(
+                    "CARET card", TranslationCard.texts(in: hako),
+                    TranslationCard.frame(of: hako) ?? .zero)
                 try await Keyboard.press(.enter)
                 try await wait(for: "the card is small", in: hako) {
                     TranslationCard.frame(of: hako).map { $0.width < 200 } ?? false
