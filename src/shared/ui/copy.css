@@ -1,0 +1,36 @@
+.copy {
+  display: grid;
+  place-items: center;
+  width: var(--control-icon);
+  height: var(--control-icon);
+  border-radius: var(--radius-control);
+}
+
+.copy svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.copy[data-copied="true"] svg {
+  animation: shows var(--comes) var(--curve);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copy[data-copied="true"] svg {
+    animation: none;
+  }
+}
+
+/* For VoiceOver alone. */
+.heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -110,17 +110,6 @@ export function FoldMark() {
   );
 }
 
-export function CopyMark() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <g strokeWidth="1.4">
-        <rect x="5.6" y="5.6" width="7.9" height="7.9" rx="1.8" />
-        <path d="M3.6 10.4A1.6 1.6 0 0 1 2.5 8.900V4.100a1.600 1.600 0 0 1 1.600-1.600h4.800a1.600 1.600 0 0 1 1.500 1.100" />
-      </g>
-    </svg>
-  );
-}
-
 export function AlertMark() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">
