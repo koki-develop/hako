@@ -297,19 +297,23 @@ pub fn run() {
             base::permissions::steps::read_steps,
             base::permissions::steps::steps_drawn,
             #[cfg(feature = "claude-code")]
-            features::translation::screen::follow_translation,
+            features::translation::desk::follow_translation,
             #[cfg(feature = "claude-code")]
-            features::translation::screen::write_to_translate,
+            features::translation::desk::write_to_translate,
             #[cfg(feature = "claude-code")]
-            features::translation::screen::translate_text,
+            features::translation::desk::translate_text,
             #[cfg(feature = "claude-code")]
-            features::translation::screen::stop_translating,
+            features::translation::desk::stop_translating,
             #[cfg(feature = "claude-code")]
-            features::translation::screen::translate_into,
+            features::translation::desk::translate_into,
             #[cfg(feature = "claude-code")]
-            features::translation::screen::go_on_translating,
+            features::translation::desk::go_on_translating,
             #[cfg(feature = "claude-code")]
-            features::translation::screen::copy_translation,
+            features::translation::desk::copy_translation,
+            #[cfg(feature = "claude-code")]
+            features::translation::card::translation_card_sized,
+            #[cfg(feature = "claude-code")]
+            features::translation::card::close_translation_card,
             #[cfg(feature = "claude-code")]
             features::bots::screen::follow_bots,
             #[cfg(feature = "claude-code")]

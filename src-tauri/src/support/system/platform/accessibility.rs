@@ -52,6 +52,27 @@ pub fn value(
     Ok(NonNull::new(found.cast_mut()).map(|found| unsafe { CFRetained::from_raw(found) }))
 }
 
+/// What the attribute is for something, such as where a range of a text is.
+#[cfg(feature = "claude-code")]
+pub fn value_for(
+    element: &AXUIElement,
+    attribute: &'static str,
+    what: &CFType,
+) -> Result<Option<CFRetained<CFType>>, AXError> {
+    let mut found: *const CFType = std::ptr::null();
+    // SAFETY: as in `value`, and an app refuses what is of a type it does not take.
+    let status = unsafe {
+        element.copy_parameterized_attribute_value(
+            &CFString::from_static_str(attribute),
+            what,
+            NonNull::from(&mut found),
+        )
+    };
+    succeeded(status)?;
+    // SAFETY: as above.
+    Ok(NonNull::new(found.cast_mut()).map(|found| unsafe { CFRetained::from_raw(found) }))
+}
+
 /// Gives the attribute the value, which is of the type it has.
 pub fn write(
     element: &AXUIElement,

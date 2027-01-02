@@ -4,8 +4,12 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The V of an American keyboard.
+use crate::support::keyboard::modifiers;
+
+/// The V and the J of an American keyboard.
 const V: u16 = 9;
+#[cfg(feature = "claude-code")]
+const J: u16 = 38;
 pub const RETURN: u16 = 36;
 const TAB: u16 = 48;
 const SPACE: u16 = 49;
@@ -111,6 +115,23 @@ impl Hotkey {
         command: true,
     };
 
+    #[cfg(feature = "claude-code")]
+    pub const COMMAND_J: Hotkey = Hotkey {
+        key: J,
+        control: false,
+        option: false,
+        shift: false,
+        command: true,
+    };
+
+    /// Escape alone, which is for what shows for a while.
+    #[cfg(feature = "claude-code")]
+    pub const ESCAPE: Hotkey = Hotkey {
+        key: ESCAPE,
+        command: false,
+        ..Hotkey::COMMAND_J
+    };
+
     pub const fn control_option(key: u16) -> Hotkey {
         Hotkey {
             key,
@@ -119,6 +140,20 @@ impl Hotkey {
             shift: false,
             command: false,
         }
+    }
+
+    /// What is held down with the key, as Carbon has it.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn held(&self) -> u32 {
+        [
+            (self.control, modifiers::CONTROL),
+            (self.option, modifiers::OPTION),
+            (self.shift, modifiers::SHIFT),
+            (self.command, modifiers::COMMAND),
+        ]
+        .iter()
+        .filter(|(held, _)| *held)
+        .fold(0, |all, (_, bit)| all | bit)
     }
 
     pub fn has_modifiers(&self) -> bool {

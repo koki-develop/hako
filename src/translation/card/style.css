@@ -1,0 +1,164 @@
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: var(--text-body);
+  line-height: var(--lines-few);
+
+  /* The text of the card begins as far from its edge as the card goes past the text it is of
+     (`INSET` in `card/place.rs`), so that both begin at one place. */
+  --room: 16px;
+  /* What is left free at both ends of the page for a menu (`MENU` in `card/screen.rs`). */
+  --menu-room: 300px;
+}
+
+/* The page is as large as the card can get, and its window shows the part with the card. So the text
+   is not laid out again as the card grows, and nothing jumps when it grows upward. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  color: var(--ink);
+  cursor: default;
+  line-break: strict;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  box-sizing: border-box;
+  padding: var(--menu-room) 0;
+}
+
+/* One above the text stays at its bottom, and grows up. */
+:root[data-grows="up"] #root {
+  justify-content: flex-end;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 100%;
+  padding: 13px var(--room) 8px;
+  border-radius: var(--radius-float);
+  background: var(--menu);
+}
+
+.text {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0 calc(-1 * var(--room));
+  padding: 0 var(--room);
+  outline-offset: -2px;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.text[data-few="true"] {
+  min-height: calc(2 * var(--text-body) * var(--lines-few));
+}
+
+.text:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.text[data-more="true"] {
+  mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
+}
+
+.result {
+  cursor: text;
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.pays {
+  margin: 8px 0 0;
+  color: var(--quiet-over);
+  font-size: var(--text-control);
+}
+
+.lines {
+  display: grid;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.lines i {
+  height: 10px;
+  border-radius: var(--radius-small);
+  background: var(--fill);
+  animation: waits 1.2s ease-in-out infinite alternate;
+}
+
+.lines i:last-child {
+  width: 62%;
+  animation-delay: 0.2s;
+}
+
+@keyframes waits {
+  to {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lines i {
+    animation: none;
+  }
+}
+
+/* As high as a line of the text. */
+.text > .working {
+  min-height: calc(var(--text-body) * var(--lines-few));
+}
+
+.text > .working > .so-far {
+  margin-left: auto;
+}
+
+.foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  margin: 6px -6px 0 0;
+  color: var(--quiet-over);
+}
+
+.copy[aria-disabled="true"] {
+  color: var(--cannot);
+}
+
+.failure {
+  flex-direction: row;
+  gap: 20px;
+  align-items: center;
+  width: max-content;
+  max-width: 100%;
+  /* As high with a button as without. */
+  min-height: 52px;
+  padding: 10px 10px 10px var(--room);
+}
+
+.failed {
+  margin: 0;
+  color: var(--danger);
+}
+
+.failure > .grey {
+  flex: none;
+}

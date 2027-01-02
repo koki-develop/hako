@@ -1,21 +1,15 @@
-//! The window to translate in: opens it, and has its page show what comes of what the user
-//! wrote (`pad.rs`).
+//! The translation as Hako has it: one of its AI features, with the window to write in, which
+//! this opens, and the card (`card.rs`). What their pages ask is in `desk.rs`.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::thread;
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Window, WindowEvent};
 
-use super::languages::{Language, Targets};
-use super::model;
-use super::pad::{Begun, Pad, Sight};
-use super::run::{self, News};
-use crate::base::ai::AtWork;
+use super::card;
+use super::desk::{AtWork, Desk};
 use crate::base::windows::{Frame, Stood};
-use crate::base::{ai, copying, windows};
+use crate::base::{ai, windows};
 use crate::support::{handover, preferences, system};
 
 /// The label `tauri.conf.json` gives the window.
@@ -29,33 +23,13 @@ const NAME: &str = "translation";
 const TARGETS: &str = "translationWindowTargets";
 const FRAME: &str = "translationWindowFrame";
 
-#[derive(Default)]
 pub struct State {
-    pad: Mutex<Pad>,
-    page: Mutex<Option<Channel<Told>>>,
+    pub window: Desk,
+    pub card: Desk,
+    pub cards: card::State,
+    pub at_work: AtWork,
     /// Where the window of the Hako before stood, until it is there again.
     reopens: Mutex<Option<Stood>>,
-    /// Counts the times that the user went to sign in: the last one alone goes on.
-    sign_ins: AtomicU64,
-    /// How many threads are at a translation or wait for the user to sign in.
-    at_work: Mutex<usize>,
-    done: Condvar,
-}
-
-/// What the page hears after what it began with.
-#[derive(Clone, Serialize)]
-#[serde(tag = "type", content = "value", rename_all = "camelCase")]
-pub enum Told {
-    Sight(Sight),
-    /// More of the translation that is shown.
-    More(String),
-}
-
-/// What the page begins with.
-#[derive(Serialize)]
-pub struct Begin {
-    text: String,
-    sight: Sight,
 }
 
 /// What the next Hako gets. Every later one has to read it, so it is only added to, with a
@@ -77,11 +51,12 @@ impl State {
                 .ok()
         });
         let (text, window) = given.map_or_else(Default::default, |is| (is.text, is.window));
-        let targets = preferences::read::<Targets>(TARGETS).unwrap_or_default();
         State {
-            pad: Mutex::new(Pad::new(targets, text)),
+            window: Desk::new(TARGETS, text),
+            card: Desk::new(card::TARGETS, String::new()),
+            cards: card::State::default(),
+            at_work: AtWork::default(),
             reopens: Mutex::new(window),
-            ..State::default()
         }
     }
 }
@@ -99,12 +74,12 @@ impl ai::Feature for Feature {
         None
     }
 
-    fn who_is_at_work(&self, _app: &AppHandle) -> Vec<AtWork> {
+    fn who_is_at_work(&self, _app: &AppHandle) -> Vec<ai::AtWork> {
         Vec::new()
     }
 
     fn is_busy(&self, app: &AppHandle) -> bool {
-        *lock(&app.state::<State>().at_work) > 0
+        app.state::<State>().at_work.is_any() || card::is_up(app)
     }
 
     fn hand_on(&self, app: &AppHandle, give: ai::Give) -> ai::Handed {
@@ -112,13 +87,14 @@ impl ai::Feature for Feature {
         let window = system::on_main_thread(app, move || windows::stands(&handle, LABEL));
         let state = app.state::<State>();
         let given = Given {
-            text: lock(&state.pad).text().into(),
+            text: state.window.pad().text().into(),
             window: window.flatten(),
         };
         let given = serde_json::to_value(given).map_err(|error| error.to_string())?;
         give(given, None)?;
         // The next Hako has the text, and the user translates it there.
-        lock(&state.pad).stop();
+        state.window.pad().stop();
+        state.card.pad().stop();
         Ok(())
     }
 
@@ -128,12 +104,12 @@ impl ai::Feature for Feature {
         {
             log::error!("failed to close the window to translate in: {error}");
         }
+        let handle = app.clone();
+        system::on_main_thread(app, move || card::close(&handle));
         let state = app.state::<State>();
-        state.sign_ins.fetch_add(1, Ordering::Relaxed);
-        lock(&state.pad).stop();
-        let at_work = lock(&state.at_work);
-        let waited = state.done.wait_while(at_work, |at_work| *at_work > 0);
-        drop(waited.unwrap_or_else(PoisonError::into_inner));
+        state.window.stop();
+        state.card.stop();
+        state.at_work.wait();
     }
 }
 
@@ -155,7 +131,12 @@ pub fn open(app: &AppHandle) {
 
 /// Hako started. Opens the window again that was open in the Hako before. On the main thread.
 pub fn start(app: &AppHandle) {
-    let stood = lock(&app.state::<State>().reopens).take();
+    let stood = app
+        .state::<State>()
+        .reopens
+        .lock()
+        .ok()
+        .and_then(|mut stood| stood.take());
     if let Some(stood) = stood.filter(|_| ai::is_on(app)) {
         windows::reopen(app, LABEL, &stood);
     }
@@ -164,7 +145,9 @@ pub fn start(app: &AppHandle) {
 /// Hako quits.
 pub fn end(app: &AppHandle) {
     keep_frame(app);
-    lock(&app.state::<State>().pad).stop();
+    let state = app.state::<State>();
+    state.window.pad().stop();
+    state.card.pad().stop();
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -174,11 +157,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let app = window.app_handle();
     match event {
         WindowEvent::CloseRequested { .. } => keep_frame(app),
-        WindowEvent::Destroyed => {
-            let state = app.state::<State>();
-            *lock(&state.page) = None;
-            lock(&state.pad).close();
-        }
+        WindowEvent::Destroyed => app.state::<State>().window.leave(),
         _ => {}
     }
 }
@@ -190,169 +169,6 @@ fn keep_frame(app: &AppHandle) {
     {
         log::error!("failed to keep where the window to translate in was: {error}");
     }
-}
-
-fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
-    what.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Has the page show what there is now. With the pad still held, so that it hears of each
-/// change in turn.
-fn show(state: &State, pad: &Pad) {
-    tell(state, Told::Sight(pad.sight()));
-}
-
-fn tell(state: &State, told: Told) {
-    if let Some(page) = &*lock(&state.page) {
-        // The page is gone when it fails.
-        let _ = page.send(told);
-    }
-}
-
-/// Does something that [`Feature::stop`] waits for, in a thread of its own.
-fn work(app: &AppHandle, work: impl FnOnce(&AppHandle) + Send + 'static) {
-    *lock(&app.state::<State>().at_work) += 1;
-    let app = app.clone();
-    thread::spawn(move || {
-        work(&app);
-        let state = app.state::<State>();
-        *lock(&state.at_work) -= 1;
-        state.done.notify_all();
-    });
-}
-
-fn translate(app: &AppHandle, begun: Begun) {
-    log::info!("translating a text");
-    work(app, move |app| {
-        let state = app.state::<State>();
-        let asked = app.clone();
-        let get = move |got: &dyn Fn(u64, u64)| ai::claude_code(&asked, got);
-        let hear = |news: News| {
-            let mut pad = lock(&state.pad);
-            let was_empty = pad.sight().shown.is_none();
-            if !pad.hear(&begun, &news) {
-                return;
-            }
-            match news {
-                News::More(more) if !was_empty => tell(&state, Told::More(more)),
-                _ => show(&state, &pad),
-            }
-        };
-        let what = (begun.text.as_str(), begun.into, model::read());
-        let ended = run::translate(&get, &begun.asking, what, &hear);
-        let is_done = ended.is_ok();
-        let mut pad = lock(&state.pad);
-        if pad.end(&begun, ended) {
-            log::info!("translated a text: {is_done}");
-            show(&state, &pad);
-        }
-    });
-}
-
-/// The page is there, and hears of what it shows from now on.
-#[tauri::command]
-pub fn follow_translation(app: AppHandle, told: Channel<Told>) -> Begin {
-    let state = app.state::<State>();
-    let pad = lock(&state.pad);
-    *lock(&state.page) = Some(told);
-    Begin {
-        text: pad.text().into(),
-        sight: pad.sight(),
-    }
-}
-
-/// The user changed the text. Answers with what it is translated into.
-#[tauri::command]
-pub fn write_to_translate(app: AppHandle, text: String) -> Language {
-    let state = app.state::<State>();
-    let mut pad = lock(&state.pad);
-    pad.write(text);
-    pad.target()
-}
-
-/// The user wants the text translated.
-#[tauri::command]
-pub fn translate_text(app: AppHandle) {
-    let state = app.state::<State>();
-    let mut pad = lock(&state.pad);
-    let begun = pad.begin();
-    show(&state, &pad);
-    drop(pad);
-    if let Some(begun) = begun {
-        translate(&app, begun);
-    }
-}
-
-/// The user stops it. What came of it stays.
-#[tauri::command]
-pub fn stop_translating(app: AppHandle) {
-    let state = app.state::<State>();
-    let mut pad = lock(&state.pad);
-    pad.stop();
-    show(&state, &pad);
-}
-
-/// The user chose what to translate into.
-#[tauri::command]
-pub fn translate_into(app: AppHandle, language: Language) {
-    let state = app.state::<State>();
-    let mut pad = lock(&state.pad);
-    let begun = pad.choose(language);
-    if let Err(error) = preferences::write(TARGETS, &pad.targets()) {
-        log::error!("failed to keep what is translated into: {error}");
-    }
-    show(&state, &pad);
-    drop(pad);
-    if let Some(begun) = begun {
-        translate(&app, begun);
-    }
-}
-
-/// The user pressed the button by what kept the text from being translated.
-#[tauri::command]
-pub fn go_on_translating(app: AppHandle) {
-    if lock(&app.state::<State>().pad).is_signed_out() {
-        sign_in(&app);
-    } else {
-        translate_text(app);
-    }
-}
-
-/// Opens the page to sign in to Claude in the browser, and translates once the user did.
-fn sign_in(app: &AppHandle) {
-    let sign_ins = &app.state::<State>().sign_ins;
-    let this = sign_ins.fetch_add(1, Ordering::Relaxed) + 1;
-    work(app, move |app| {
-        let state = app.state::<State>();
-        let asked = app.clone();
-        let get = move |got: &dyn Fn(u64, u64)| ai::claude_code(&asked, got);
-        let is_over = || state.sign_ins.load(Ordering::Relaxed) != this;
-        let is_signed_in = run::sign_in(&get, &is_over);
-        log::info!("the user signed in to Claude to translate: {is_signed_in}");
-        let mut pad = lock(&state.pad);
-        if !is_signed_in || !pad.is_signed_out() {
-            return;
-        }
-        let begun = pad.begin();
-        show(&state, &pad);
-        drop(pad);
-        if let Some(begun) = begun {
-            translate(app, begun);
-        }
-    });
-}
-
-/// Copies the translation, once all of it is there. Says whether it did.
-#[tauri::command]
-pub fn copy_translation(app: AppHandle) -> bool {
-    let Some(text) = lock(&app.state::<State>().pad).whole() else {
-        return false;
-    };
-    let copied = copying::copy(&app, &text);
-    if !copied {
-        log::error!("macOS did not take the translation that was copied");
-    }
-    copied
 }
 
 #[cfg(test)]

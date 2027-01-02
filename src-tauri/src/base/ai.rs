@@ -29,7 +29,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
-use crate::base::{items, windows};
+use crate::base::{hotkey, items, windows};
 use crate::support::{handover::Features, preferences};
 use switch::Switch;
 #[cfg(feature = "claude-code")]
@@ -259,6 +259,7 @@ fn turn(app: &AppHandle, state: &State, on: bool) -> Result<(), String> {
         .inspect_err(|error| log::error!("failed to turn the AI features on or off: {error}"))?;
     log::info!("turned the AI features on: {on}");
     items::changed(app);
+    hotkey::ai_turned(app);
     Ok(())
 }
 

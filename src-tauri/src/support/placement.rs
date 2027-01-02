@@ -227,6 +227,21 @@ impl Frame {
         }
     }
 
+    /// The part of it that is in the other, which there may be none of.
+    #[cfg(all(feature = "claude-code", any(target_os = "macos", test)))]
+    pub fn within(&self, other: Self) -> Option<Self> {
+        let x = self.x.max(other.x);
+        let y = self.y.max(other.y);
+        let width = (self.x + self.width).min(other.x + other.width) - x;
+        let height = (self.y + self.height).min(other.y + other.height) - y;
+        (width >= 0.0 && height >= 0.0).then_some(Self {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+
     /// The right and bottom edges belong to the neighbouring display.
     fn contains(&self, point: Point) -> bool {
         (self.x..self.x + self.width).contains(&point.x)
@@ -267,6 +282,32 @@ mod tests {
         ] {
             assert_eq!(is_on(at(x, y), &[RETINA]), on_one, "{x}, {y}");
             assert_eq!(is_on(at(x, y), &[RETINA, beside]), on_both, "{x}, {y}");
+        }
+    }
+
+    #[cfg(feature = "claude-code")]
+    #[test]
+    fn gives_the_part_of_a_frame_that_is_in_another() {
+        let frame = |x, y, width, height| Frame {
+            x,
+            y,
+            width,
+            height,
+        };
+        let window = frame(100.0, 100.0, 400.0, 300.0);
+        for (text, shown) in [
+            (
+                frame(120.0, 120.0, 50.0, 20.0),
+                Some(frame(120.0, 120.0, 50.0, 20.0)),
+            ),
+            (
+                frame(120.0, 80.0, 50.0, 40.0),
+                Some(frame(120.0, 100.0, 50.0, 20.0)),
+            ),
+            (frame(120.0, 20.0, 50.0, 40.0), None),
+            (frame(600.0, 120.0, 50.0, 40.0), None),
+        ] {
+            assert_eq!(text.within(window), shown, "{text:?}");
         }
     }
 

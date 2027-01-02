@@ -9,6 +9,8 @@ mod platform;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, MutexGuard};
 use std::{iter, slice};
+#[cfg(feature = "claude-code")]
+use std::{thread, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use tauri::async_runtime::{Sender, channel};
@@ -16,7 +18,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
 use crate::base::items::{self, Items};
-use crate::base::{launcher, permissions};
+use crate::base::{ai, launcher, permissions};
 use crate::support::beep::beep;
 use crate::support::search::Searchable;
 use crate::support::{keyboard, preferences};
@@ -66,6 +68,8 @@ pub struct Action {
     pub first: Hotkey,
     /// The id of the item of the launcher that does the same, which its hotkey shows on.
     pub item: Option<String>,
+    /// Whether it is of an AI feature: its hotkey is left to the apps while those are off.
+    pub of_ai: bool,
     pub pressed: Pressed,
 }
 
@@ -202,6 +206,7 @@ impl State {
             setting: SETTING_OF_THE_LAUNCHER,
             first: Hotkey::OPTION_SPACE,
             item: None,
+            of_ai: false,
             pressed: Box::new(|app, _| {
                 log::info!("the hotkey of the launcher was pressed");
                 if !(app.state::<State>().also.pressed)(app) {
@@ -277,8 +282,30 @@ pub fn rest_the_launcher(app: &AppHandle) {
     listener(app).rest(&LAUNCHER.into());
 }
 
+/// The AI features were turned on or off, and the hotkeys of them with it.
+pub fn ai_turned(app: &AppHandle) {
+    let handle = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        let app = &handle;
+        let state = app.state::<State>();
+        let of_ai = state.actions.iter().filter(|action| action.of_ai);
+        let of_ai: Vec<Name> = of_ai.map(|action| action.name.into()).collect();
+        if ai::is_on(app) {
+            listen_for(app, |name| of_ai.contains(name));
+        } else {
+            of_ai.iter().for_each(|name| listener(app).rest(name));
+        }
+    });
+    if let Err(error) = asked {
+        log::error!("failed to turn the hotkeys of the AI features on or off: {error}");
+    }
+}
+
 fn listen_for(app: &AppHandle, wanted: impl Fn(&Name) -> bool) {
-    let came = listener(app).listen(wanted);
+    let ai = ai::is_on(app);
+    let state = app.state::<State>();
+    let is_there = |name: &Name| ai || state.action(name).is_none_or(|action| !action.of_ai);
+    let came = listener(app).listen(|name| wanted(name) && is_there(name));
     if came.iter().any(|(_, registered)| registered.is_ok()) {
         log::info!("registered the global hotkeys");
     }
@@ -308,6 +335,29 @@ pub fn lend(app: &AppHandle, to: &'static str, lent: Vec<Extra>) {
     let mut extras = extras(app);
     extras.retain(|(of, _)| *of != to);
     extras.extend(lent.into_iter().map(|extra| (to, extra)));
+}
+
+/// How long the keys that were passed on are on their way to the app in front.
+#[cfg(feature = "claude-code")]
+const PASSES_ON: Duration = Duration::from_millis(100);
+
+/// Has the app in front have the hotkey of the action, which had nothing to do for it: the
+/// app can have something of its own on the same keys. On the main thread.
+#[cfg(feature = "claude-code")]
+pub fn pass_on(app: &AppHandle, name: &'static str, hotkey: Hotkey) {
+    listener(app).rest(&name.into());
+    if let Err(error) = keyboard::press(hotkey.key, hotkey.held()) {
+        log::error!("failed to pass the keys of a hotkey on: {error}");
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(PASSES_ON);
+        let handle = app.clone();
+        let asked = app.run_on_main_thread(move || listen_for(&handle, |one| one.0 == name));
+        if let Err(error) = asked {
+            log::error!("failed to listen for a hotkey again: {error}");
+        }
+    });
 }
 
 /// On the main thread.
@@ -573,6 +623,10 @@ fn answer(app: &AppHandle, asked: Asked, end: End<Name>) {
 fn keep(app: &AppHandle, actions: &[Name]) {
     let state = app.state::<State>();
     for action in actions {
+        // One that was chosen is listened for.
+        if state.action(action).is_some_and(|action| action.of_ai) && !ai::is_on(app) {
+            listener(app).rest(action);
+        }
         let hotkey = listener(app).hotkey(action);
         let kept = match state.action(action) {
             Some(action) => preferences::write(action.setting, &hotkey),
@@ -655,6 +709,7 @@ mod tests {
             setting: "clipboardHistoryHotkey",
             first: Hotkey::SHIFT_COMMAND_V,
             item: Some("command:clipboard-history".to_owned()),
+            of_ai: false,
             pressed: Box::new(|_, _| {}),
         };
         let also = AlsoForTheLauncher {

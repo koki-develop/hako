@@ -268,16 +268,7 @@ mod imp {
 
     fn modifiers(keys: Keys) -> u32 {
         let Keys { hotkey, function } = keys;
-        [
-            (hotkey.control, CONTROL),
-            (hotkey.option, OPTION),
-            (hotkey.shift, SHIFT),
-            (hotkey.command, COMMAND),
-            (function, FUNCTION),
-        ]
-        .iter()
-        .filter(|(held, _)| *held)
-        .fold(0, |all, (_, bit)| all | bit)
+        hotkey.held() | if function { FUNCTION } else { 0 }
     }
 
     /// Hears the keys before the menu and the page do.

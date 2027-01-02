@@ -19,6 +19,8 @@ const KIND: &str = "command";
 pub const CLIPBOARD_HISTORY: &str = "clipboard-history";
 pub const EMOJI: &str = "emoji";
 pub const SWITCH_WINDOWS: &str = "switch-windows";
+#[cfg(feature = "claude-code")]
+pub const TRANSLATE_SELECTION: &str = "translate-selection";
 
 /// Where each of them is, which the launcher shows after its name.
 pub const PLACE: &str = "Hako";
@@ -163,6 +165,19 @@ const COMMANDS: &[Command] = &[
             Outcome::now(Ok(()))
         },
     },
+    #[cfg(feature = "claude-code")]
+    Command {
+        key: TRANSLATE_SELECTION,
+        name: "選択した文を翻訳",
+        full_name: "選択した文を翻訳",
+        other_names: &["せんたくしたぶんをほんやく", "Translate Selection"],
+        icon: "/translation.svg",
+        needed: &translation::card::NEEDED,
+        ai: true,
+        is_there: || true,
+        opens: false,
+        run: |app| on_main_thread(app, translation::card::translate_from_launcher),
+    },
 ];
 
 /// The id of the item of the command with `key`.
@@ -305,10 +320,10 @@ mod tests {
     }
 
     #[test]
-    fn all_but_two_open_something_of_hako() {
+    fn all_but_a_few_open_something_of_hako() {
         let done_at_once: Vec<_> = COMMANDS
             .iter()
-            .filter(|command| !command.opens)
+            .filter(|command| !command.opens && command.key != "translate-selection")
             .map(|command| command.key)
             .collect();
         assert_eq!(done_at_once, ["log", "restart"]);
@@ -319,7 +334,7 @@ mod tests {
         let of_ai: Vec<_> = COMMANDS.iter().filter(|command| command.ai).collect();
         let keys: Vec<_> = of_ai.iter().map(|command| command.key).collect();
         #[cfg(feature = "claude-code")]
-        assert_eq!(keys, ["bots", "translation"]);
+        assert_eq!(keys, ["bots", "translation", "translate-selection"]);
         #[cfg(not(feature = "claude-code"))]
         assert_eq!(keys, [""; 0]);
     }
@@ -418,10 +433,15 @@ mod tests {
     #[test]
     fn finds_the_translation_by_what_it_is_called() {
         let all = Commands::new();
-        for query in ["翻訳", "ほんやく", "trans", "translate"] {
+        let found = |query| -> Vec<_> {
             let found = search::search([&all.items[..]], query, |_| 0.0);
-            let names: Vec<_> = found.into_iter().map(Searchable::name).collect();
-            assert_eq!(names, ["翻訳"], "{query}");
+            found.into_iter().map(Searchable::name).collect()
+        };
+        for query in ["翻訳", "ほんやく", "trans", "translate"] {
+            assert_eq!(found(query), ["翻訳", "選択した文を翻訳"], "{query}");
+        }
+        for query in ["選択", "せんたく"] {
+            assert_eq!(found(query), ["選択した文を翻訳"], "{query}");
         }
     }
 

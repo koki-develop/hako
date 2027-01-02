@@ -103,6 +103,14 @@ impl Pad {
         self.targets
     }
 
+    /// Has another text, and nothing of the one before.
+    pub fn take(&mut self, text: String) {
+        self.close();
+        self.shown = None;
+        self.chosen = None;
+        self.text = text;
+    }
+
     /// What the text is translated into.
     pub fn target(&self) -> Language {
         let chosen = self.chosen.as_ref().map(|chosen| chosen.language);
@@ -232,6 +240,11 @@ impl Pad {
 
     pub fn is_translating(&self) -> bool {
         matches!(self.doing, Doing::Translates { .. })
+    }
+
+    /// Whether it waits for a download.
+    pub fn is_held_up(&self) -> bool {
+        self.is_translating() && self.downloads.is_some()
     }
 
     /// Whether the user has to sign in before it can be translated.

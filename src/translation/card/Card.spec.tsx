@@ -1,0 +1,131 @@
+import type { Channel } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+
+import { seen } from "../../shared/page/testing";
+import type { Sight } from "../backend";
+import { Card } from "./Card";
+
+const TEXT = "See you tomorrow, then. It is going to be late for all of us.";
+const ON_ITS_WAY: Sight = {
+  target: "japanese",
+  shown: null,
+  translating: TEXT,
+  heldUp: null,
+  trouble: null,
+};
+const shown = (text: string, isWhole: boolean): Sight["shown"] => ({
+  of: TEXT,
+  into: "japanese",
+  text,
+  isWhole,
+  pays: null,
+});
+
+let calls: { command: string; args: Record<string, unknown> }[];
+let tell: (told: unknown) => void;
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  // Nothing is laid out here.
+  vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.parentElement;
+  });
+  calls = [];
+});
+
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+async function show(sight: Partial<Sight> = {}) {
+  mockIPC(
+    (command, args) => {
+      calls.push({ command, args: args as Record<string, unknown> });
+      if (command === "follow_translation") {
+        tell = (args as { told: Channel<unknown> }).told.onmessage;
+        return { text: TEXT, sight: { ...ON_ITS_WAY, ...sight } };
+      }
+      if (command === "translation_card_sized") return true;
+      if (command === "copy_translation") return true;
+      return undefined;
+    },
+    { shouldMockEvents: true },
+  );
+  render(<Card />);
+  await settle();
+}
+
+const asked = (command: string) => calls.filter((call) => call.command === command).length;
+const copy = () => screen.getByRole("button", { name: "訳文をコピー" });
+
+test("shows lines in the place of the translation until its first words are there", async () => {
+  await show();
+  expect(screen.getByRole("status", { name: "翻訳中" })).toBeTruthy();
+  expect(asked("translation_card_sized")).toBe(1);
+  await act(async () =>
+    tell({
+      type: "sight",
+      value: { ...ON_ITS_WAY, shown: shown("では、", false) },
+    }),
+  );
+  expect(screen.queryByRole("status", { name: "翻訳中" })).toBeNull();
+  await act(async () => tell({ type: "more", value: "また明日。" }));
+  expect(seen(screen.getByRole("region", { name: "訳文" }))).toBe("では、また明日。");
+});
+
+test("copies the translation once all of it is there", async () => {
+  await show({ shown: shown("では、", false) });
+  expect(copy().getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(copy());
+  expect(asked("copy_translation")).toBe(0);
+  await act(async () =>
+    tell({
+      type: "sight",
+      value: { ...ON_ITS_WAY, translating: null, shown: shown("では、また明日。", true) },
+    }),
+  );
+  fireEvent.click(copy());
+  expect(asked("copy_translation")).toBe(1);
+});
+
+test("says why there is no translation, with a button where that helps", async () => {
+  await show({ translating: null, trouble: { says: "翻訳に失敗しました。", goesOn: "再試行" } });
+  expect(screen.getByRole("alert").textContent).toBe("翻訳に失敗しました。");
+  fireEvent.click(screen.getByRole("button", { name: "再試行" }));
+  expect(asked("go_on_translating")).toBe(1);
+});
+
+test("Escape closes the menu first, and then the card", async () => {
+  await show({ translating: null, shown: shown("では、また明日。", true) });
+  fireEvent.click(screen.getByRole("button", { name: /^翻訳先/ }));
+  const menu = () => screen.queryByRole("menu");
+  fireEvent.keyDown(menu()!.querySelector("[aria-checked=true]")!, { key: "Escape" });
+  await settle();
+  expect(menu()).toBeNull();
+  expect(asked("close_translation_card")).toBe(0);
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(asked("close_translation_card")).toBe(1);
+});
+
+// The card shows beside an app that has the keyboard, and Hako takes Escape there.
+test("closes its menu when Hako says so", async () => {
+  await show({ translating: null, shown: shown("では、また明日。", true) });
+  fireEvent.click(screen.getByRole("button", { name: /^翻訳先/ }));
+  expect(screen.queryByRole("menu")).not.toBeNull();
+  await act(async () => emit("translation-card-close-menu"));
+  await settle();
+  expect(screen.queryByRole("menu")).toBeNull();
+});

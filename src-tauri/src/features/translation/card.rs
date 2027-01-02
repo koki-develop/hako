@@ -1,0 +1,460 @@
+//! The card beside the text that is selected in another app, with its translation. The app
+//! stays in front with the keyboard, and the card goes with the text: what the app says of
+//! it comes from a thread of its own (`reading.rs`), and what comes of that is done here, on
+//! the main thread.
+
+mod hands;
+mod place;
+mod reading;
+mod showing;
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Instant;
+
+use serde::Deserialize;
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use super::desk::{self, Which};
+use super::screen;
+use crate::base::hotkey::{self, Extra, key::Hotkey};
+use crate::base::permissions::{self, Permission};
+use crate::base::{launcher, windows};
+use crate::support::beep::beep;
+use crate::support::displays;
+use crate::support::panel::Panel;
+use crate::support::placement::{Frame, Screen};
+use hands::Hands;
+use place::Place;
+use reading::{Reader, Selected, Told};
+use showing::{Do, KEPT_FOR, Showing};
+
+/// The label `tauri.conf.json` gives its window. Each card has a window of its own, which
+/// has a number after that: the one before can still be on its way out.
+const LABEL: &str = "translationCard";
+
+/// The name that what the user translates into there is kept under, apart from the window.
+pub const TARGETS: &str = "translationCardTargets";
+
+/// The name of its hotkey, and of the keys it has while it shows.
+pub const HOTKEY: &str = "translateSelection";
+
+/// What Hako needs for it: an app that says nothing of what is selected is asked to copy it.
+pub const NEEDED: [Permission; 2] = [Permission::ControlApps, Permission::ReadClipboard];
+
+/// Tells the page to close its menu.
+const CLOSE_MENU: &str = "translation-card-close-menu";
+
+/// How much of the page is left free above and below the card, for its menu
+/// (`--menu-room` in `style.css`).
+const MENU: f64 = 300.0;
+
+/// Over the windows other apps keep in front of the rest. No other window of Hako is on its
+/// level.
+const PANEL: Panel = Panel {
+    label: LABEL,
+    above_floating: 2,
+    takes_keyboard: false,
+};
+
+/// Counts the cards, and what is asked for one.
+#[derive(Default)]
+pub struct State(Mutex<Now>);
+
+#[derive(Default)]
+struct Now {
+    last: u64,
+    /// The app that is asked what is selected in it.
+    finding: Option<Finding>,
+    up: Option<Up>,
+}
+
+/// The user asked for a translation, and what of is on its way.
+struct Finding {
+    number: u64,
+    by: By,
+    reader: Reader,
+}
+
+/// How the user asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    /// With the keys, which are for the app in front when nothing is selected there.
+    Hotkey(Hotkey),
+    Launcher,
+}
+
+/// The card that is there, in sight or not.
+struct Up {
+    number: u64,
+    text: String,
+    showing: Showing,
+    place: Place,
+    size: Option<Size>,
+    reader: Reader,
+    _hands: Hands,
+}
+
+/// How large the card is, as its page drew it, in points.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Size {
+    width: f64,
+    height: f64,
+    /// How far its menu goes past its top and its bottom.
+    above: f64,
+    below: f64,
+}
+
+impl Size {
+    fn has_menu(&self) -> bool {
+        self.above > 0.0 || self.below > 0.0
+    }
+}
+
+/// Whether the window with the label is that of a card.
+pub fn is_its(label: &str) -> bool {
+    label.starts_with(LABEL)
+}
+
+/// Translates what is selected in the app in front. On the main thread.
+pub fn translate_selection(app: &AppHandle, by: By) {
+    if permissions::are_given(app, &NEEDED) {
+        find(app, by);
+        return;
+    }
+    permissions::once_read(app, NEEDED, move |app| {
+        if permissions::are_given(app, &NEEDED) {
+            find(app, by);
+        } else {
+            permissions::open(app, &NEEDED);
+        }
+    });
+}
+
+/// The same for the user of the launcher, once the app they came from has the keyboard.
+pub fn translate_from_launcher(app: &AppHandle) {
+    let handle = app.clone();
+    launcher::leave(app, move || translate_selection(&handle, By::Launcher));
+}
+
+fn find(app: &AppHandle, by: By) {
+    let Some(front) = reading::app_in_front() else {
+        found_nothing(app, by);
+        return;
+    };
+    let mut now = now(app);
+    now.last += 1;
+    let number = now.last;
+    let handle = app.clone();
+    let reader = reading::start(app, front, move |told| {
+        on_main_thread(&handle, move |app| heard(app, number, told));
+    });
+    now.finding = Some(Finding { number, by, reader });
+}
+
+/// What the app in front says, for the card with the number.
+fn heard(app: &AppHandle, number: u64, told: Told) {
+    match told {
+        Told::Found(found) => {
+            let finding = now(app).finding.take_if(|one| one.number == number);
+            let Some(finding) = finding else {
+                return;
+            };
+            match found {
+                Some(selected) => begin(app, finding, selected),
+                None => found_nothing(app, finding.by),
+            }
+        }
+        Told::Text(text) => {
+            change(app, number, |up| up.showing.text_is(text, Instant::now()));
+        }
+        Told::Pressed => {
+            let waits = desk::waits_for_the_user(app, Which::Card);
+            change(app, number, |up| {
+                up.showing.pressed_outside(waits, Instant::now())
+            });
+        }
+    }
+}
+
+/// Nothing is selected that could be translated. The keys go on to the app they were pressed
+/// in, which can have something of its own on them.
+fn found_nothing(app: &AppHandle, by: By) {
+    log::info!("nothing is selected to translate");
+    match by {
+        By::Hotkey(hotkey) => hotkey::pass_on(app, HOTKEY, hotkey),
+        By::Launcher => beep(),
+    }
+}
+
+/// Shows a card for the text. Asked for the same text again, the card that is there gets the
+/// keyboard, for its buttons.
+fn begin(app: &AppHandle, finding: Finding, selected: Selected) {
+    let is_same = now(app)
+        .up
+        .as_ref()
+        .is_some_and(|up| up.showing.is_seen() && up.text == selected.text);
+    if is_same {
+        take_keyboard(app);
+        return;
+    }
+    close(app);
+    let Some(screen) = Screen::of(selected.at, &displays::screens()) else {
+        log::error!("no display is connected to show a translation on");
+        return;
+    };
+    let place = Place::new(selected.at, &selected.text, screen.usable);
+    let Finding { number, reader, .. } = finding;
+    if let Err(error) = make(app, number, &place) {
+        log::error!("failed to make the card with a translation: {error}");
+        return;
+    }
+    desk::translate_this(app, Which::Card, selected.text.clone());
+    let handle = app.clone();
+    now(app).up = Some(Up {
+        number,
+        text: selected.text,
+        showing: Showing::new(Instant::now()),
+        place,
+        size: None,
+        reader,
+        _hands: Hands::watch(selected.process, move |what| {
+            heard_of_hands(&handle, number, what);
+        }),
+    });
+    close_once_over(app, number);
+}
+
+/// Makes the window of the card and its panel, out of sight. The page is as large as the card
+/// can get, and the panel shows the part with the card.
+fn make(app: &AppHandle, number: u64, place: &Place) -> Result<(), String> {
+    let mut config = windows::config(app, LABEL).clone();
+    config.label = label(number);
+    let side = if place.grows_up() { "up" } else { "down" };
+    config.url = WebviewUrl::App(format!("translation-card.html?grows={side}").into());
+    let most = place.frame(f64::INFINITY);
+    config.width = most.width;
+    config.height = most.height + 2.0 * MENU;
+    let window = WebviewWindowBuilder::from_config(app, &config)
+        .and_then(WebviewWindowBuilder::build)
+        .map_err(|error| error.to_string())?;
+    windows::keep_running(window.as_ref()).map_err(|error| error.to_string())?;
+    let handle = app.clone();
+    PANEL.move_in_cropped(&window, move |_| lost_keyboard(&handle))?;
+    PANEL.crop(most, MENU)?;
+    PANEL.show_unseen()
+}
+
+fn label(number: u64) -> String {
+    format!("{LABEL}{number}")
+}
+
+fn window(app: &AppHandle, number: u64) -> Option<WebviewWindow> {
+    app.get_webview_window(&label(number))
+}
+
+/// The page drew the card that large. Answers with whether a menu has room below it.
+#[tauri::command]
+pub fn translation_card_sized(app: AppHandle, window: WebviewWindow, size: Size) -> bool {
+    let mut now = now(&app);
+    let Some(up) = now
+        .up
+        .as_mut()
+        .filter(|up| label(up.number) == window.label())
+    else {
+        return true;
+    };
+    let is_first = up.size.replace(size).is_none();
+    let (number, place) = (up.number, up.place);
+    drop(now);
+    if let Err(error) = crop(&place, size) {
+        log::error!("failed to fit the card with a translation: {error}");
+    }
+    if is_first {
+        let handle = app.clone();
+        let drawn = move || {
+            change(&handle, number, |up| up.showing.page_drew(Instant::now()));
+        };
+        if let Err(error) = windows::once_drawn(&window, drawn) {
+            log::error!("failed to wait for the card to draw: {error}");
+        }
+    }
+    place.has_room_below(size.height, MENU)
+}
+
+/// Has the panel show the card, with the menu that is open over it.
+fn crop(place: &Place, size: Size) -> Result<(), String> {
+    let card = Frame {
+        width: size.width,
+        ..place.frame(size.height)
+    };
+    let frame = Frame {
+        y: card.y - size.above,
+        height: card.height + size.above + size.below,
+        ..card
+    };
+    let top = if place.grows_up() {
+        place.frame(f64::INFINITY).height - card.height
+    } else {
+        0.0
+    };
+    PANEL.crop(frame, MENU + top - size.above)?;
+    PANEL.redraw_shadow()
+}
+
+/// Changes the card with the number as `change` says, and does what comes of it.
+fn change(app: &AppHandle, number: u64, change: impl FnOnce(&mut Up) -> Option<Do>) {
+    let mut now = now(app);
+    let Some(up) = now.up.as_mut().filter(|up| up.number == number) else {
+        return;
+    };
+    let what = change(up);
+    drop(now);
+    let done = match what {
+        None => return,
+        Some(Do::Close) => {
+            close(app);
+            return;
+        }
+        Some(Do::Show) => PANEL.show_beside().and_then(|()| PANEL.redraw_shadow()),
+        Some(Do::Hide) => PANEL.hide(),
+    };
+    if let Err(error) = done {
+        log::error!("failed to go on with the card of a translation: {error}");
+    }
+    lend_keys(app);
+}
+
+/// Takes Escape from the app in front for as long as the card is in sight.
+fn lend_keys(app: &AppHandle) {
+    let is_seen = now(app).up.as_ref().is_some_and(|up| up.showing.is_seen());
+    let has_keyboard = PANEL.has_keyboard().unwrap_or(false);
+    let keys = (is_seen && !has_keyboard).then_some(Extra {
+        hotkey: Hotkey::ESCAPE,
+        pressed: pressed_escape,
+    });
+    hotkey::lend(app, HOTKEY, keys.into_iter().collect());
+}
+
+/// It closes the menu of the card, and the card when none is open.
+fn pressed_escape(app: &AppHandle) {
+    let now = now(app);
+    let Some(up) = &now.up else {
+        return;
+    };
+    let (number, has_menu) = (up.number, up.size.is_some_and(|size| size.has_menu()));
+    drop(now);
+    if !has_menu {
+        close(app);
+    } else if let Err(error) = app.emit_to(label(number), CLOSE_MENU, ()) {
+        log::error!("failed to close the menu of the card: {error}");
+    }
+}
+
+/// The user pressed Escape in the card, which has the keyboard.
+#[tauri::command]
+pub fn close_translation_card(app: AppHandle) {
+    close(&app);
+}
+
+fn take_keyboard(app: &AppHandle) {
+    let taken = PANEL
+        .set_takes_keyboard(true)
+        .and_then(|()| PANEL.take_keyboard());
+    if let Err(error) = taken {
+        log::error!("failed to give the keyboard to the card: {error}");
+    }
+    lend_keys(app);
+}
+
+fn lost_keyboard(app: &AppHandle) {
+    // It may be on its way out.
+    let _ = PANEL.set_takes_keyboard(false);
+    lend_keys(app);
+}
+
+/// Closes the card, and ends what is on its way for it. On the main thread.
+pub fn close(app: &AppHandle) {
+    let up = now(app).up.take();
+    let Some(up) = up else {
+        return;
+    };
+    hotkey::lend(app, HOTKEY, Vec::new());
+    Which::Card.desk(app).stop();
+    Which::Card.desk(app).leave();
+    let Some(window) = window(app, up.number) else {
+        return;
+    };
+    if let Err(error) = PANEL.move_out(&window) {
+        log::error!("failed to close the card with a translation: {error}");
+    }
+    if let Err(error) = window.destroy() {
+        log::error!("failed to let go of the page of a card: {error}");
+    }
+}
+
+/// Whether a card is there, in sight or not.
+pub fn is_up(app: &AppHandle) -> bool {
+    now(app).up.is_some()
+}
+
+/// Looks now and then whether the card was out of sight for so long that it closes.
+fn close_once_over(app: &AppHandle, number: u64) {
+    let app = app.clone();
+    thread::spawn(move || {
+        loop {
+            thread::sleep(KEPT_FOR / 4);
+            let handle = app.clone();
+            let is_there = crate::support::system::on_main_thread(&app, move || {
+                change(&handle, number, |up| {
+                    up.showing.is_over(Instant::now()).then_some(Do::Close)
+                });
+                now(&handle)
+                    .up
+                    .as_ref()
+                    .is_some_and(|up| up.number == number)
+            });
+            if is_there != Some(true) {
+                return;
+            }
+        }
+    });
+}
+
+/// What the user does outside the card.
+fn heard_of_hands(app: &AppHandle, number: u64, what: hands::What) {
+    use hands::What;
+    match what {
+        What::AppCame(is_of_the_text) => {
+            change(app, number, |up| {
+                up.reader.rest(!is_of_the_text);
+                up.showing.app_came(is_of_the_text, Instant::now())
+            });
+        }
+        What::Down(at) => change(app, number, |up| {
+            up.showing.press_began();
+            up.reader.pressed(at);
+            None
+        }),
+        What::Up => change(app, number, |up| {
+            up.reader.let_go();
+            None
+        }),
+        What::Typed => change(app, number, |up| {
+            up.reader.typed();
+            None
+        }),
+    }
+}
+
+fn on_main_thread(app: &AppHandle, work: impl FnOnce(&AppHandle) + Send + 'static) {
+    let handle = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || work(&handle)) {
+        log::error!("failed to go on with the card of a translation: {error}");
+    }
+}
+
+fn now(app: &AppHandle) -> MutexGuard<'_, Now> {
+    let state = &app.state::<screen::State>().inner().cards;
+    state.0.lock().unwrap_or_else(PoisonError::into_inner)
+}

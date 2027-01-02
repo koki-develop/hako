@@ -215,6 +215,20 @@
         "hiddenTitle": true,
         "trafficLightPosition": { "x": 20, "y": 26 },
         "dragDropEnabled": false
+      },
+      {
+        "label": "translationCard",
+        "create": false,
+        "url": "translation-card.html",
+        "title": "訳文",
+        "width": 320,
+        "height": 700,
+        "decorations": false,
+        "transparent": true,
+        "visible": false,
+        "focus": false,
+        "acceptFirstMouse": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {
