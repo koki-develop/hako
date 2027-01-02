@@ -134,6 +134,10 @@ extension Checks {
                 guard let first = TranslationCard.frame(of: hako),
                     let window = ScreenWindow.onScreen().first(where: { $0.title == "page-ready" })
                 else { throw CheckFailure("the card or the page is gone") }
+                // Safari was just started, and the pointer is elsewhere.
+                try check(
+                    first.minX < window.frame.minX + 16,
+                    "the card is at \(first), not at the text in \(window.frame)")
                 let middle = CGPoint(x: window.frame.midX, y: window.frame.maxY - 60)
                 let scroll = { (pixels: Int32, top: CGFloat?, what: String) in
                     try await Pointer.wheel(at: middle, pixels: pixels)
@@ -203,6 +207,7 @@ extension Checks {
                 try await Keyboard.press(.f, .maskCommand)
                 try await TranslationCard.waitShows(
                     answer, hako, "it is translated", timeout: .seconds(120))
+                try await TranslationCard.waitToPress("置き換える", in: hako)
                 try await TranslationCard.press("置き換える", in: hako)
                 try await TranslationCard.waitShows(
                     "置き換えに失敗しました。", hako, "the card says so")
@@ -238,6 +243,7 @@ extension Checks {
             try await Keyboard.press(.j, .maskCommand)
             try await TranslationCard.waitShows(
                 answer, hako, "the card shows in \(app)", timeout: .seconds(120))
+            try await TranslationCard.waitToPress("置き換える", in: hako)
             let before = TranslationCard.frame(of: hako)
             try await Keyboard.press(.enter)
             try await waitToHold(answer, "Enter replaces the text in \(app)")
