@@ -183,6 +183,7 @@ extension Checks {
                     short, hako, "it is translated", timeout: .seconds(120))
                 try await show("replace", mode)
                 try await Keyboard.press(.enter)
+                try await sayWhereTheCaretIs()
                 let replaced = whole.replacingOccurrences(of: paragraphs[0], with: short)
                 try await TextEdit.wait(toHold: replaced, in: hako, "it is replaced")
                 try await show("undo", mode)
@@ -246,6 +247,38 @@ extension Checks {
                 try await film("chrome", hako)
             }
         }
+    }
+}
+
+/// Where TextEdit says the caret is, each time it says something else.
+private func sayWhereTheCaretIs() async throws {
+    guard let process = try TextEdit.process() else { return }
+    let app = AXUIElementCreateApplication(process)
+    func read(_ one: AXUIElement, _ what: String) -> AnyObject? {
+        var value: AnyObject?
+        AXUIElementCopyAttributeValue(one, what as CFString, &value)
+        return value
+    }
+    guard let field = read(app, "AXFocusedUIElement").map({ $0 as! AXUIElement }) else { return }
+    let started = ContinuousClock.now
+    var last = ""
+    while ContinuousClock.now - started < .seconds(3) {
+        let isThere = (read(field, "AXValue") as? String)?.contains(short) ?? false
+        var range = CFRange()
+        var at = CGRect.zero
+        if let selected = read(field, "AXSelectedTextRange") {
+            AXValueGetValue(selected as! AXValue, .cfRange, &range)
+            var bounds: AnyObject?
+            AXUIElementCopyParameterizedAttributeValue(
+                field, "AXBoundsForRange" as CFString, selected, &bounds)
+            if let bounds { AXValueGetValue(bounds as! AXValue, .cgRect, &at) }
+        }
+        let now = "\(isThere) \(range.location)+\(range.length) \(at)"
+        if now != last {
+            print("CARET", ContinuousClock.now - started, now)
+            last = now
+        }
+        try await Task.sleep(for: .milliseconds(3))
     }
 }
 
