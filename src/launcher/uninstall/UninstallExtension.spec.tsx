@@ -176,7 +176,7 @@ test("says that it did not go, which Enter and Escape close", async () => {
   looked += 1_000;
   await press({ key: "Enter" });
 
-  expect(title()).toBe("「npm パッケージを検索」をアンインストールできませんでした");
+  expect(title()).toBe("「npm パッケージを検索」のアンインストールに失敗しました");
   expect(document.querySelector("[data-failed]")?.textContent).toBe(title());
   expect(buttons()).toEqual(["閉じる ↵"]);
   expect(danger()).toBeUndefined();

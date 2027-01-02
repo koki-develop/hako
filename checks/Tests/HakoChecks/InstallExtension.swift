@@ -88,7 +88,7 @@ extension Checks {
                     hako.expectedErrors.append("a file cannot be installed")
                     try hako.open(broken, file)
                     try await InstallWindow.waitAsks(
-                        "hako.hakoext をインストールできませんでした", hako)
+                        "hako.hakoext のインストールに失敗しました", hako)
                     try await Keyboard.press(.enter)
                     try await InstallWindow.waitAsks(Self.install, hako)
                     try await Keyboard.press(.escape)

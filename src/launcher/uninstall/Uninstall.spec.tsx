@@ -437,7 +437,7 @@ test("offers to force an app to quit that does not", async () => {
   await press({ key: "Enter" });
   await changeTo({ stage: "quitting" });
   await changeTo({ stage: "stuck" });
-  expect(title()).toBe("Slack を終了できませんでした");
+  expect(title()).toBe("Slack の終了に失敗しました");
   expect(buttons()).toEqual(["キャンセル esc", "強制終了してゴミ箱に入れる ↵"]);
 
   await press({ key: "Enter" });
@@ -448,7 +448,7 @@ test("says what stayed, which Enter and Escape close", async () => {
   uninstalling = { ...SLACK, stage: "left", files: SLACK.files.slice(1) };
   await start();
   await turn("uninstall", 1);
-  expect(title()).toBe("Slack の 2 項目をゴミ箱に入れられませんでした");
+  expect(title()).toBe("Slack の 2 項目をゴミ箱に入れるのに失敗しました");
   expect(files()).toHaveLength(2);
   expect(document.body.textContent).not.toContain("項目186");
   expect(buttons()).toEqual(["閉じる ↵"]);

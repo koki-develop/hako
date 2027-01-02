@@ -1499,7 +1499,7 @@ test("opens an answer in a form that it does not know", async () => {
 });
 
 test("says why the conversation is not shorter, and that it was cleared", async () => {
-  const failed = trouble("コンテキストを圧縮できませんでした。", { why: "API Error: 500" });
+  const failed = trouble("コンテキストの圧縮に失敗しました。", { why: "API Error: 500" });
   kept.a = [
     { id: "1", at: null, what: { type: "trouble", ...failed } },
     typed("4", "/clear"),
@@ -1508,7 +1508,7 @@ test("says why the conversation is not shorter, and that it was cleared", async 
   await start();
   const said = [...document.querySelector(".column")!.children].map((item) => item.textContent);
   expect(said).toEqual([
-    "コンテキストを圧縮できませんでした。API Error: 500",
+    "コンテキストの圧縮に失敗しました。API Error: 500",
     "/clear",
     "会話をリセットしました",
   ]);
@@ -3823,7 +3823,7 @@ test("opens a page in the browser, and goes on when the user says so", async () 
   fireEvent.keyDown(box(), { key: "ArrowUp" });
   fireEvent.click(inForm("ブラウザで開く"));
   await settle();
-  expect(screen.getByRole("alert").textContent).toBe("ブラウザで開けませんでした");
+  expect(screen.getByRole("alert").textContent).toBe("ブラウザで開くのに失敗しました");
   opensPage = true;
   // A double click opens it once.
   fireEvent.click(inForm("ブラウザで開く"));

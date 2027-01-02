@@ -1498,7 +1498,7 @@ fn gives_back_what_a_hook_kept_from_a_worker_and_shows_what_the_bot_said() {
         };
         hako.shown().into_iter().map(short).collect::<Vec<_>>()
     };
-    let is_new = || hako.the_row().says == "ワーカーに送信できませんでした。";
+    let is_new = || hako.the_row().says == "ワーカーへの送信に失敗しました。";
 
     let said = own("SECRET");
     hako.is(&hear, 1, RUNNING);
@@ -1510,7 +1510,7 @@ fn gives_back_what_a_hook_kept_from_a_worker_and_shows_what_the_bot_said() {
     assert_eq!(said::text(&returned[0].parts), "SECRET");
     assert_eq!(shown(), [">> ログインを直してください"]);
     assert!(is_new() && hako.the_row().unread && !hako.of_file().unread);
-    assert_eq!(hako.notices(), ["ワーカーに送信できませんでした。"]);
+    assert_eq!(hako.notices(), ["ワーカーへの送信に失敗しました。"]);
     // It says so in its own conversation.
     hako.talks.in_front(true);
     assert!(!is_new() && !hako.the_row().unread);

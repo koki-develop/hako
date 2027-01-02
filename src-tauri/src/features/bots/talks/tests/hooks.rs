@@ -109,7 +109,7 @@ fn gives_back_what_a_hook_kept_from_claude_and_says_why() {
     // Why the last ones came back.
     hako.says_in_vain(&hear, &["c"], "ほか");
     assert_eq!(hako.held().unwrap(), ["ほか"]);
-    assert_eq!(hako.row_now().says, "送信できませんでした。");
+    assert_eq!(hako.row_now().says, "送信に失敗しました。");
 
     // What comes back is not in the box yet, so that is no reason to say no more.
     hako.talks.is_empty(&hako.bot.id);
@@ -222,17 +222,17 @@ fn is_new_until_the_user_saw_what_a_hook_kept() {
     hako.talks.in_front(false);
     hako.says_in_vain(&hear, &["a"], "だめ");
     assert!(hako.row_now().unread && !hako.talks.is_any_busy());
-    assert_eq!(hako.notices(), ["送信できませんでした。"]);
+    assert_eq!(hako.notices(), ["送信に失敗しました。"]);
     // It is gone once Hako ends.
     assert!(!hako.bots.all().unwrap().unwrap()[0].unread);
     // Another one.
     hako.says_in_vain(&hear, &["b"], "だめ");
-    assert_eq!(hako.notices(), ["送信できませんでした。"]);
+    assert_eq!(hako.notices(), ["送信に失敗しました。"]);
 
     hako.talks.in_front(true);
     let row = hako.row_now();
     assert!(!row.unread);
-    assert_eq!(row.says, "送信できませんでした。");
+    assert_eq!(row.says, "送信に失敗しました。");
     // It is not new again.
     hako.talks.close();
     assert!(!hako.row_now().unread);
