@@ -102,9 +102,12 @@ mod imp {
         fn have_copied(&mut self, says_nothing: bool) -> Option<Selected> {
             // Without a window, there is nothing to copy, and the key for it would beep.
             let window = frame(&*part_of(&self.app, FOCUSED_WINDOW)?)?;
-            let text = borrowed::selected(&self.hako, self.process)?;
+            let borrowed::Copied {
+                text,
+                is_of_vs_code,
+            } = borrowed::selected(&self.hako, self.process)?;
             // Firefox would say only what is selected from then on.
-            if says_nothing && self.have_say_more() {
+            if says_nothing && !is_of_vs_code && self.have_say_more() {
                 self.copied = Some(text.clone());
             }
             Some(Selected {
@@ -455,7 +458,7 @@ mod imp {
         fn find(&mut self) -> Option<Selected> {
             Some(Selected {
                 process: self.process,
-                text: borrowed::selected(&self.hako, self.process)?,
+                text: borrowed::selected(&self.hako, self.process)?.text,
                 at: Frame::default(),
             })
         }
