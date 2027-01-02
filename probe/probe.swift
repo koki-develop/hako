@@ -229,6 +229,18 @@ let scroller = Thread {
   }
   stop = true
 }
+var turned: [(Double, Double)] = []
+let tap = CGEvent.tapCreate(
+  tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+  eventsOfInterest: CGEventMask(1 << CGEventType.scrollWheel.rawValue),
+  callback: { _, _, event, _ in
+    turned.append((now(), event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1)))
+    return Unmanaged.passUnretained(event)
+  }, userInfo: nil)
+if let tap {
+  CFRunLoopAddSource(
+    CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .defaultMode)
+}
 let c0 = cpuOfApp()
 let t0 = now()
 scroller.start()
