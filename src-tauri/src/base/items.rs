@@ -62,8 +62,8 @@ pub trait Source: Send + Sync {
     fn run(&self, app: &AppHandle, key: &str) -> Outcome;
 
     /// Whether anything else can be done with its items, which the page shows
-    /// before it asks what. It is asked with each search, for the kind and not for
-    /// each item. A source whose items can only be run leaves this out.
+    /// before it asks what, or they can have a hotkey. It is asked with each search, for
+    /// the kind and not for each item. A source whose items can only be run leaves this out.
     fn has_actions(&self) -> bool {
         false
     }
@@ -96,13 +96,18 @@ pub enum Action {
     Uninstall,
     /// The same, for an extension, which is a folder of the user's own.
     UninstallExtension,
+    /// Opens the settings of Hako at the page of what the item is of.
+    OpenSettings,
 }
 
 impl Action {
     /// What the user has to give Hako for it.
     pub fn needs(self) -> &'static [Permission] {
         match self {
-            Action::Quit | Action::ForceQuit | Action::UninstallExtension => &[],
+            Action::Quit
+            | Action::ForceQuit
+            | Action::UninstallExtension
+            | Action::OpenSettings => &[],
             Action::Uninstall => &[Permission::ControlFinder],
         }
     }
@@ -360,7 +365,7 @@ pub struct Hit {
     lacks: Option<Lack>,
     /// Whether it opens as it is run, which is what the page says that Enter does.
     opens: bool,
-    /// Whether anything else can be done with it.
+    /// Whether the page lists what can be done with it ([`Source::has_actions`]).
     has_actions: bool,
     /// What the hotkey reads as that does the same, if one does.
     hotkey: Option<String>,

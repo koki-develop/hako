@@ -335,7 +335,7 @@ private func waitHotkey(_ name: String, of app: String, _ hako: Hako) async thro
     }
 }
 
-private func waitFrontmost(_ app: String, _ hako: Hako, _ when: String) async throws {
+func waitFrontmost(_ app: String, _ hako: Hako, _ when: String) async throws {
     try await wait(
         for: "\(app) is in front once \(when)", in: hako,
         seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"

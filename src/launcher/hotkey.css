@@ -1,4 +1,4 @@
-/* Choosing the hotkey of an app, in the place of its actions (actions.css). */
+/* Choosing the hotkey of an item, in the place of its actions (actions.css). */
 .hotkey-choice {
   padding: 6px;
 }
@@ -21,7 +21,7 @@
 }
 
 /* A long name gives way to the text around it. */
-.hotkey-app {
+.hotkey-what {
   overflow: hidden;
   text-overflow: ellipsis;
 }

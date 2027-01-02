@@ -8,7 +8,7 @@ import { ENTER } from "../shared/keys/shortcuts";
 import { UsedBy } from "../shared/keys/UsedBy";
 import { fold, takesPlace } from "../shared/motion/motion";
 import { useComing } from "../shared/motion/useComing";
-import type { InUse } from "../shared/page/backend";
+import type { Action, AppId, InUse } from "../shared/page/backend";
 import { usePressElsewhere } from "../shared/page/usePressElsewhere";
 import { CrossButton } from "../shared/ui/CrossButton";
 import { isModifier, isPressed, OPEN_ACTIONS } from "./keys";
@@ -20,7 +20,8 @@ import "./hotkey.css";
 const CHOSEN_MS = 1000;
 
 type Props = {
-  // What the app is called.
+  // What the hotkey is of, and what the item is called.
+  of: Action | AppId;
   name: string;
   // What its hotkey reads as, if it has one.
   hotkey: string | null;
@@ -33,21 +34,21 @@ type Props = {
   onClose: () => void;
 };
 
-// Takes the place of the actions of an app while its hotkey is chosen. Rust hears
+// Takes the place of the actions of an item while its hotkey is chosen. Rust hears
 // the keys meanwhile, the ones that end it too. Then it shows the hotkey for a
 // moment, or less when the user goes on: the input has the keyboard again by then,
 // or an input method would miss the first letter.
 export function ChooseHotkey(props: Props) {
-  const { name, hotkey, chosen, inUse, onReplace, onRemove, onClose } = props;
+  const { of, name, hotkey, chosen, inUse, onReplace, onRemove, onClose } = props;
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const saysId = useId();
   const folds = useComing(fold);
-  const [app, rest] = hotkeyOf(name);
+  const [title, rest] = hotkeyOf(of, name);
   const now = hotkey ? inWords(hotkey) : "なし";
   usePressElsewhere(ref, onClose);
   // The name comes first, as VoiceOver may cut the start.
-  useAnnounce(chosen ? `${app}${rest} ${now}` : inUse ? usedByInWords(inUse) : undefined);
+  useAnnounce(chosen ? `${title}${rest} ${now}` : inUse ? usedByInWords(inUse) : undefined);
 
   // Without a scroll, as for the input of the actions (Actions.tsx).
   useLayoutEffect(() => {
@@ -90,7 +91,7 @@ export function ChooseHotkey(props: Props) {
     >
       <p className="hotkey-title">
         <span id={titleId} className="hotkey-of">
-          <span className="hotkey-app">{app}</span>
+          <span className="hotkey-what">{title}</span>
           <span>{rest}</span>
         </span>
         {!chosen && hotkey && (

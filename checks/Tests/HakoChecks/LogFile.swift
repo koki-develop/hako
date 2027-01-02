@@ -99,7 +99,7 @@ extension Checks {
         }
 
         /// Waits until the Finder is in front with the file selected, and gives it.
-        private func waitFile(_ hako: Hako) async throws -> URL {
+        func waitFile(_ hako: Hako) async throws -> URL {
             try await wait(for: "the Finder comes to the front", in: hako) {
                 Desktop.isInFront("Finder")
             }

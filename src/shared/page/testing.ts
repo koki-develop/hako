@@ -12,6 +12,10 @@ export const firstHotkeys: Hotkeys = {
   topHalf: "⌃ ⌥ ↑",
   bottomHalf: "⌃ ⌥ ↓",
   maximized: "⌃ ⌥ ↩",
+  settings: null,
+  log: null,
+  restart: null,
+  checkForUpdates: null,
 };
 
 // What is seen of the element, without the words that are only read.

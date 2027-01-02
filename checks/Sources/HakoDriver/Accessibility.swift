@@ -136,7 +136,7 @@ public enum Accessibility {
 
     private static let dialog = "AXApplicationDialog"
 
-    /// What the launcher says while the hotkey of an app is chosen, or nil while
+    /// What the launcher says while the hotkey of an item is chosen, or nil while
     /// none is. Its texts are put together without the spaces in them.
     public static func hotkeyChoice(in hako: Hako) -> String? {
         window(of: hako).flatMap { find(dialog, as: "AXSubrole", in: $0) }

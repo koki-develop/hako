@@ -97,6 +97,11 @@ impl Source for Offers {
         Listed::complete(Arc::clone(&self.items()))
     }
 
+    /// The page has no more than the hotkey to offer of them, and that of one alone.
+    fn has_actions(&self) -> bool {
+        true
+    }
+
     fn run(&self, app: &AppHandle, key: &str) -> Outcome {
         let does = match key {
             UPDATE => super::update,
@@ -112,6 +117,29 @@ impl Source for Offers {
         thread::spawn(move || run(&app, &key, does, report));
         outcome
     }
+}
+
+/// The id of the item that looks for a newer Hako.
+pub fn ask_id() -> String {
+    items::id(KIND, ASK)
+}
+
+/// Looks for a newer Hako as from the menu bar, whatever is in front.
+pub fn ask_by_hotkey(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        // Enter can be one of its keys, and the dialog would take the rest of a long press.
+        keyboard::wait_for_enter_to_be_up(|| true);
+        let handle = app.clone();
+        on_main_thread(&app, move || {
+            // As where nothing can be pressed in the menu bar: nothing is done, and nothing hidden.
+            if !handle.state::<super::State>().lock().shown().can_ask {
+                return;
+            }
+            launcher::hide(&handle);
+            super::ask(&handle);
+        });
+    });
 }
 
 /// Hides the launcher, and does it as from the menu bar.
@@ -199,6 +227,7 @@ mod tests {
     fn says_when_what_it_offers_has_changed() {
         let offers = Offers::new();
         assert!(offers.list(&shown(None, true)));
+        assert_eq!(offers.listed().items[0].id(), ask_id());
         assert!(!offers.list(&shown(None, true)));
         assert!(offers.list(&shown(NEWER, true)));
         assert!(offers.list(&shown(Some(("アップデート（v0.23.0）", true)), true)));

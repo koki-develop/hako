@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use tauri::AppHandle;
 
-use crate::app::{log_file, settings, updates};
-use crate::base::items::{self, Item, Listed, Outcome, Source};
+use crate::app::settings::{self, Page};
+use crate::app::{log_file, updates};
+use crate::base::items::{self, Action, Item, Listed, Outcome, Source};
 use crate::base::permissions::Permission;
 #[cfg(feature = "bots")]
 use crate::features::bots;
@@ -19,6 +20,11 @@ const KIND: &str = "command";
 pub const CLIPBOARD_HISTORY: &str = "clipboard-history";
 pub const EMOJI: &str = "emoji";
 pub const SWITCH_WINDOWS: &str = "switch-windows";
+pub const SETTINGS: &str = "settings";
+pub const LOG: &str = "log";
+pub const RESTART: &str = "restart";
+#[cfg(feature = "bots")]
+pub const BOTS: &str = "bots";
 
 /// Where each of them is, which the launcher shows after its name.
 pub const PLACE: &str = "Hako";
@@ -40,6 +46,8 @@ struct Command {
     ai: bool,
     /// Whether it opens a window or a screen, or does something at once.
     opens: bool,
+    /// The page of the settings that has more of it than its hotkey.
+    settings: Option<Page>,
     /// Whether this macOS has what it takes.
     is_there: fn() -> bool,
     run: fn(&AppHandle) -> Outcome,
@@ -54,6 +62,7 @@ const COMMANDS: &[Command] = &[
         icon: "/clipboard-history.svg",
         needed: &clipboard::NEEDED,
         ai: false,
+        settings: Some(Page::ClipboardHistory),
         is_there: || true,
         opens: true,
         // The launcher, which the user is in, turns to it.
@@ -68,6 +77,7 @@ const COMMANDS: &[Command] = &[
         // What it pastes takes one, which it asks for then: without it, it can copy.
         needed: &[],
         ai: false,
+        settings: Some(Page::Emoji),
         is_there: || true,
         opens: true,
         run: |app| on_main_thread(app, emoji::screen::open_from_launcher),
@@ -80,12 +90,13 @@ const COMMANDS: &[Command] = &[
         icon: "/switch-windows.svg",
         needed: &switcher::NEEDED,
         ai: false,
+        settings: None,
         is_there: switcher::is_there,
         opens: true,
         run: |app| on_main_thread(app, switcher::open_from_launcher),
     },
     Command {
-        key: "settings",
+        key: SETTINGS,
         name: "設定",
         // With "設定" among the names it is found by, it would come before the
         // settings of the Mac.
@@ -95,6 +106,7 @@ const COMMANDS: &[Command] = &[
         icon: "/settings.svg",
         needed: &[],
         ai: false,
+        settings: None,
         is_there: || true,
         opens: true,
         run: |app| {
@@ -103,7 +115,7 @@ const COMMANDS: &[Command] = &[
         },
     },
     Command {
-        key: "log",
+        key: LOG,
         name: "ログの書き出し",
         full_name: "Hako のログの書き出し",
         // "ログ" and "Log" put it before what only starts so, such as the login
@@ -112,18 +124,20 @@ const COMMANDS: &[Command] = &[
         icon: "/log.svg",
         needed: &[],
         ai: false,
+        settings: None,
         is_there: || true,
         opens: false,
         run: log_file::show_file,
     },
     Command {
-        key: "restart",
+        key: RESTART,
         name: "Hako を再起動",
         full_name: "Hako を再起動",
         other_names: &["再起動", "Restart Hako", "Restart"],
         icon: "/restart.svg",
         needed: &[],
         ai: false,
+        settings: None,
         is_there: || true,
         opens: false,
         run: |app| {
@@ -133,13 +147,14 @@ const COMMANDS: &[Command] = &[
     },
     #[cfg(feature = "bots")]
     Command {
-        key: "bots",
+        key: BOTS,
         name: "Bots",
         full_name: "Hako Bots",
         other_names: &["Bots"],
         icon: "/bots.svg",
         needed: &[],
         ai: true,
+        settings: None,
         is_there: || true,
         opens: true,
         run: |app| {
@@ -212,6 +227,29 @@ impl Commands {
 impl Source for Commands {
     fn kind(&self) -> &'static str {
         KIND
+    }
+
+    fn has_actions(&self) -> bool {
+        true
+    }
+
+    fn actions(&self, key: &str) -> Vec<Action> {
+        let settings = find(key).and_then(|command| command.settings);
+        settings.map(|_| Action::OpenSettings).into_iter().collect()
+    }
+
+    fn act(&self, app: &AppHandle, key: &str, action: Action) -> Outcome {
+        match (action, find(key).and_then(|command| command.settings)) {
+            (Action::OpenSettings, Some(page)) => {
+                settings::open_at(app, page);
+                Outcome::now(Ok(()))
+            }
+            _ => {
+                let error = format!("the command {key} has no {action:?}");
+                log::error!("{error}");
+                Outcome::now(Err(error))
+            }
+        }
     }
 
     fn listed(&self) -> Listed {
@@ -295,6 +333,22 @@ mod tests {
             .map(|command| command.key)
             .collect();
         assert_eq!(done_at_once, ["log", "restart"]);
+    }
+
+    #[test]
+    fn offers_the_settings_of_what_has_more_of_them_than_its_hotkey() {
+        let commands = Commands::new();
+        assert!(commands.has_actions());
+        for command in COMMANDS {
+            let actions = commands.actions(command.key);
+            let has_more = [CLIPBOARD_HISTORY, EMOJI].contains(&command.key);
+            let offered: &[Action] = if has_more {
+                &[Action::OpenSettings]
+            } else {
+                &[]
+            };
+            assert_eq!(actions, offered, "{}", command.key);
+        }
     }
 
     #[test]

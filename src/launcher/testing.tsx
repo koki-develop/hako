@@ -61,9 +61,9 @@ export const log: Hit = {
   opens: false,
 };
 // An item as Rust gives it: it opens and has no hotkey unless it says otherwise, and only
-// apps have actions.
+// apps and what Hako does have actions.
 export function itemOf(hit: Hit) {
-  const hasActions = hit.id.startsWith("app:");
+  const hasActions = /^(app|command|window|update):/.test(hit.id);
   return { opens: true, lacks: null, hasActions, hotkey: null, ...hit };
 }
 // What Rust lists for an empty input: every app, the ones used lately first.
