@@ -183,7 +183,7 @@ struct App {
         if let custom = board.data(
           forType: NSPasteboard.PasteboardType("org.chromium.web-custom-data"))
         {
-          let plain = String(decoding: custom, as: UTF16.self).unicodeScalars.filter {
+          let plain = (String(data: custom, encoding: .utf16LittleEndian) ?? "").unicodeScalars.filter {
             $0.value > 31 && $0.value < 127
           }
           print("    custom data: \(String(String.UnicodeScalarView(plain)).prefix(400))")
