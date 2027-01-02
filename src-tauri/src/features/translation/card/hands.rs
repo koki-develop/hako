@@ -14,6 +14,8 @@ pub enum What {
     /// A button of the mouse went down outside the card.
     Down(Point),
     Up,
+    /// The wheel was turned in another app, by that many points.
+    Turned(Point, f64),
     /// A key was pressed in another app.
     Typed,
 }
@@ -34,6 +36,7 @@ mod imp {
         NSEvent, NSEventMask, NSEventType, NSScreen, NSWindowDidBecomeKeyNotification,
         NSWindowDidResignKeyNotification, NSWorkspaceDidActivateApplicationNotification,
     };
+    use objc2_core_graphics::{CGEvent, CGEventField};
     use objc2_foundation::NSNotificationCenter;
 
     use super::What;
@@ -80,6 +83,7 @@ mod imp {
             let hear = move |event: &NSEvent| {
                 let what = match event.r#type() {
                     NSEventType::KeyDown => What::Typed,
+                    NSEventType::ScrollWheel => What::Turned(pointer(), points(event)),
                     NSEventType::LeftMouseDown
                     | NSEventType::RightMouseDown
                     | NSEventType::OtherMouseDown => {
@@ -111,7 +115,7 @@ mod imp {
                 event.as_ptr()
             });
             let others = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(
-                pressed | NSEventMask::KeyDown,
+                pressed | NSEventMask::KeyDown | NSEventMask::ScrollWheel,
                 &elsewhere,
             );
             // SAFETY: the block gives back the event that it was given.
@@ -142,6 +146,13 @@ mod imp {
         };
         let window = event.window(mtm);
         window.is_some_and(|window| PANEL.window().is_ok_and(|panel| panel == window))
+    }
+
+    /// How far a turn of the wheel has what is under the pointer go down.
+    fn points(event: &NSEvent) -> f64 {
+        event.CGEvent().map_or(0.0, |event| {
+            CGEvent::double_value_field(Some(&event), CGEventField::ScrollWheelEventPointDeltaAxis1)
+        })
     }
 
     /// Where the pointer is, in points from the top left corner of the primary display.

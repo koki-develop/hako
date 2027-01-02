@@ -4,6 +4,7 @@
 //! the main thread.
 
 pub mod borrowed;
+mod following;
 mod hands;
 mod place;
 mod reading;
@@ -24,7 +25,7 @@ use crate::base::{ai, launcher, windows};
 use crate::support::beep::beep;
 use crate::support::displays;
 use crate::support::panel::Panel;
-use crate::support::placement::{Frame, Screen};
+use crate::support::placement::{Frame, Point, Screen};
 use hands::Hands;
 use place::Place;
 use reading::{Reader, Selected, Told};
@@ -90,7 +91,9 @@ struct Up {
     number: u64,
     text: String,
     showing: Showing,
+    /// Where the card was at first, and how far the text went since.
     place: Place,
+    by: Point,
     size: Option<Size>,
     reader: Reader,
     /// A window of Hako has the keyboard: the launcher, or the card.
@@ -174,6 +177,16 @@ fn heard(app: &AppHandle, number: u64, told: Told) {
         Told::Text(text) => {
             change(app, number, |up| up.showing.text_is(text, Instant::now()));
         }
+        Told::Moved(by) => {
+            change(app, number, |up| {
+                up.by = by;
+                let size = up.size?;
+                if let Err(error) = PANEL.move_to(shown_at(&up.place.moved(by), size)) {
+                    log::error!("failed to have the card go with its text: {error}");
+                }
+                None
+            });
+        }
         Told::Pressed => {
             let waits = desk::waits_for_the_user(app, Which::Card);
             change(app, number, |up| {
@@ -222,6 +235,7 @@ fn begin(app: &AppHandle, finding: Finding, selected: Selected) {
         text: selected.text,
         showing: Showing::new(Instant::now()),
         place,
+        by: Point::default(),
         size: None,
         reader,
         is_in_hako: launcher::has_keyboard(),
@@ -271,7 +285,7 @@ pub fn translation_card_sized(app: AppHandle, window: WebviewWindow, size: Size)
         return true;
     };
     let is_first = up.size.replace(size).is_none();
-    let (number, place) = (up.number, up.place);
+    let (number, place) = (up.number, up.place.moved(up.by));
     drop(now);
     if let Err(error) = crop(&place, size) {
         log::error!("failed to fit the card with a translation: {error}");
@@ -288,19 +302,22 @@ pub fn translation_card_sized(app: AppHandle, window: WebviewWindow, size: Size)
     place.has_room_below(size.height, MENU)
 }
 
-/// Has the panel show the card, with the menu that is open over it.
-fn crop(place: &Place, size: Size) -> Result<(), String> {
-    let card = Frame {
-        width: size.width,
-        ..place.frame(size.height)
-    };
-    let frame = Frame {
+/// Where the card is, with the menu that is open over it.
+fn shown_at(place: &Place, size: Size) -> Frame {
+    let card = place.frame(size.height);
+    Frame {
         y: card.y - size.above,
+        width: size.width,
         height: card.height + size.above + size.below,
         ..card
-    };
+    }
+}
+
+/// Has the panel show that.
+fn crop(place: &Place, size: Size) -> Result<(), String> {
+    let frame = shown_at(place, size);
     let top = if place.grows_up() {
-        place.frame(f64::INFINITY).height - card.height
+        place.frame(f64::INFINITY).height - place.frame(size.height).height
     } else {
         0.0
     };
@@ -452,6 +469,10 @@ fn heard_of_hands(app: &AppHandle, number: u64, what: hands::What) {
         }),
         What::Typed => change(app, number, |up| {
             up.reader.typed();
+            None
+        }),
+        What::Turned(at, by) => change(app, number, |up| {
+            up.reader.turned(at, by);
             None
         }),
     }

@@ -13,7 +13,7 @@ pub struct Display {
 }
 
 /// A position in the points macOS lays windows out in, shared by every display.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Point {
     pub x: f64,
     pub y: f64,

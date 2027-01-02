@@ -5,10 +5,11 @@ mod platform;
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
+use super::following::Following;
 use super::showing::Text;
 use crate::support::placement::{Frame, Point};
 pub use platform::app_in_front;
@@ -16,6 +17,12 @@ pub use platform::app_in_front;
 /// How often the text is looked at while the app is in front, for what nobody tells of: the
 /// keys scroll too, and another tab can come.
 const LOOKS_EVERY: Duration = Duration::from_millis(250);
+
+/// How often while it may move, which is as often as most displays draw.
+const LOOKS_AT_ONCE: Duration = Duration::from_millis(16);
+
+/// How long it may move on after the wheel was turned.
+const MOVES_ON: Duration = Duration::from_millis(600);
 
 /// A text that is selected in an app.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,6 +42,8 @@ pub enum Told {
     Found(Option<Selected>),
     /// Where the text is now.
     Text(Text),
+    /// The text, and the card with it, is that far from where it was at first.
+    Moved(Point),
     /// The user pressed something outside the card, which neither scrolled nor moved the text.
     Pressed,
 }
@@ -46,6 +55,8 @@ enum Ask {
     Down(Point),
     Up,
     Typed,
+    /// The wheel was turned at the point, by that many points.
+    Turned(Point, f64),
 }
 
 /// The app in front, whose text a card is on.
@@ -58,14 +69,17 @@ trait App {
 
     /// Whether what moves the text on is at the point, such as a scroll bar.
     fn scrolls_at(&self, point: Point) -> bool;
+
+    /// Whether the wheel scrolls the text there, in an app that tells of that late.
+    fn is_late_at(&self, point: Point) -> bool;
 }
 
 /// What became of the text.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 enum Look {
-    /// It is there, and all of it that is in sight is in the frame. None of it is when there
-    /// is no frame.
+    /// It is there, in the frame, as far as the app tells of what is out of sight. None of it
+    /// is in sight when there is no frame.
     At(Option<Frame>),
     /// Something else is selected, or nothing.
     Gone,
@@ -104,6 +118,10 @@ impl Reader {
         self.ask(Ask::Typed);
     }
 
+    pub fn turned(&self, at: Point, by: f64) {
+        self.ask(Ask::Turned(at, by));
+    }
+
     fn ask(&self, ask: Ask) {
         // The text is gone when it fails, and the card about to go.
         let _ = self.0.send(ask);
@@ -129,11 +147,16 @@ fn follow(app: &mut impl App, asked: &Receiver<Ask>, tell: &impl Fn(Told)) {
     // What the user holds down, with where the text was then.
     let mut held: Option<(Look, bool)> = None;
     let mut last = Text::InSight;
+    let mut going = Going::default();
     loop {
         let ask = if rests {
             asked.recv().map_err(|_| RecvTimeoutError::Disconnected)
         } else {
-            asked.recv_timeout(LOOKS_EVERY)
+            asked.recv_timeout(if held.is_some() || going.is_on() {
+                LOOKS_AT_ONCE
+            } else {
+                LOOKS_EVERY
+            })
         };
         let ask = match ask {
             Ok(ask) => Some(ask),
@@ -153,12 +176,21 @@ fn follow(app: &mut impl App, asked: &Receiver<Ask>, tell: &impl Fn(Told)) {
                 tell(Told::Text(Text::Gone));
                 return;
             }
+            Some(Ask::Turned(at, by)) => {
+                going.turned(app, at, by);
+                // They come faster than an app answers.
+                if going.looked.is_some_and(|at| at.elapsed() < LOOKS_AT_ONCE) {
+                    going.tell(tell);
+                    continue;
+                }
+            }
             Some(Ask::Typed) | None => {}
         }
         if rests && !is_pressed {
             continue;
         }
         let look = app.look();
+        going.saw(look);
         if is_pressed
             && let Some((before, scrolled)) = held.take()
             && !scrolled
@@ -167,6 +199,7 @@ fn follow(app: &mut impl App, asked: &Receiver<Ask>, tell: &impl Fn(Told)) {
             tell(Told::Pressed);
             continue;
         }
+        going.tell(tell);
         let text = match look {
             Look::At(Some(_)) | Look::Untold => Text::InSight,
             Look::At(None) => Text::OutOfSight,
@@ -178,6 +211,54 @@ fn follow(app: &mut impl App, asked: &Receiver<Ask>, tell: &impl Fn(Told)) {
         }
         if text == Text::Gone {
             return;
+        }
+    }
+}
+
+/// The card going with the text.
+#[derive(Default)]
+struct Going {
+    following: Option<Following>,
+    told: Point,
+    looked: Option<Instant>,
+    /// When the wheel was turned last, and where, with whether the app tells of that late.
+    turned: Option<(Instant, Point, bool)>,
+}
+
+impl Going {
+    fn is_on(&self) -> bool {
+        self.turned.is_some_and(|(at, ..)| at.elapsed() < MOVES_ON)
+    }
+
+    fn turned(&mut self, app: &impl App, point: Point, by: f64) {
+        // Asked once for all the turns that are one to the user.
+        let is_late = match self.turned {
+            Some((_, before, is_late)) if before == point && self.is_on() => is_late,
+            _ => app.is_late_at(point),
+        };
+        let now = Instant::now();
+        self.turned = Some((now, point, is_late));
+        if is_late && let Some(following) = &mut self.following {
+            following.turned(by, now);
+        }
+    }
+
+    fn saw(&mut self, look: Look) {
+        self.looked = Some(Instant::now());
+        if let Look::At(Some(at)) = look {
+            let following = self.following.get_or_insert_with(|| Following::new(at));
+            following.is_at(at);
+        }
+    }
+
+    fn tell(&mut self, tell: &impl Fn(Told)) {
+        let Some(following) = &mut self.following else {
+            return;
+        };
+        let by = following.by(Instant::now());
+        if by != self.told {
+            self.told = by;
+            tell(Told::Moved(by));
         }
     }
 }
@@ -218,6 +299,10 @@ mod tests {
         fn scrolls_at(&self, point: Point) -> bool {
             point == BAR
         }
+
+        fn is_late_at(&self, _: Point) -> bool {
+            true
+        }
     }
 
     /// What is told when this is asked, one after another, until the card is closed.
@@ -254,7 +339,7 @@ mod tests {
         let press = |at| vec![Ask::Down(at), Ask::Up];
         assert_eq!(told(&[THERE, THERE], press(ELSEWHERE)), [Told::Pressed]);
         // The window was moved, or the text scrolled.
-        assert_eq!(told(&[THERE, moved()], press(ELSEWHERE)), []);
+        assert_eq!(told(&[moved(), THERE], press(ELSEWHERE)), []);
         assert_eq!(told(&[THERE, THERE], press(BAR)), []);
         assert_eq!(
             told(&[THERE, Look::Gone], press(ELSEWHERE)),
@@ -273,6 +358,26 @@ mod tests {
         assert_eq!(
             told(&looks, asks),
             [Told::Text(Text::OutOfSight), Told::Text(Text::InSight)]
+        );
+    }
+
+    #[test]
+    fn tells_how_far_the_text_went() {
+        let down = Told::Moved(Point { x: 0.0, y: 70.0 });
+        assert_eq!(
+            told(
+                &[THERE, THERE, moved(), moved()],
+                vec![Ask::Typed, Ask::Typed]
+            ),
+            [down]
+        );
+        let ahead = Told::Moved(Point { x: 0.0, y: -6.0 });
+        assert_eq!(
+            told(
+                &[THERE, THERE],
+                vec![Ask::Typed, Ask::Turned(ELSEWHERE, -6.0)]
+            ),
+            [ahead]
         );
     }
 

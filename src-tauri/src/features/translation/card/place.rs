@@ -6,7 +6,7 @@
 //! translation is going to be, as far as the text tells, and one that gets longer than the
 //! room there scrolls within the card.
 
-use crate::support::placement::Frame;
+use crate::support::placement::{Frame, Point};
 
 /// How far the card is from the line above or below it.
 const GAP: f64 = 10.0;
@@ -133,6 +133,15 @@ impl Place {
             y,
             width: self.width.round(),
             height,
+        }
+    }
+
+    /// Where it is once its text went that far.
+    pub fn moved(&self, by: Point) -> Place {
+        Place {
+            x: self.x + by.x,
+            from: self.from + by.y,
+            ..*self
         }
     }
 

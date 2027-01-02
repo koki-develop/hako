@@ -75,6 +75,54 @@ extension Checks {
             }
         }
 
+        @Test func goesWithTheText() async throws {
+            let page = """
+                <title>page-ready</title><body style="height:6000px;margin:0">
+                <p id=p style="position:absolute;top:200px;font-size:20px">\(text)</p><script>
+                onkeydown = () => getSelection().selectAllChildren(p);
+                </script>
+                """
+            try await withModel(on: true) { hako in
+                try await Browser.open(html: page, ready: "page-ready")
+                defer { try? Browser.quit() }
+                try await Keyboard.type("s")
+                try await Keyboard.press(.j, .maskCommand)
+                try await TranslationCard.waitShows(
+                    answer, hako, "the card has the translation", timeout: .seconds(120))
+                guard let first = TranslationCard.frame(of: hako),
+                    let window = ScreenWindow.onScreen().first(where: { $0.title == "page-ready" })
+                else { throw CheckFailure("the card or the page is gone") }
+                let middle = CGPoint(x: window.frame.midX, y: window.frame.maxY - 60)
+                let scroll = { (pixels: Int32, top: CGFloat?, what: String) in
+                    try await Pointer.wheel(at: middle, pixels: pixels)
+                    try await wait(
+                        for: what, in: hako,
+                        seen: "\(String(describing: TranslationCard.frame(of: hako))) from \(first)"
+                    ) { TranslationCard.frame(of: hako)?.minY == top }
+                }
+                try await scroll(-40, first.minY - 40, "the card goes up with the text")
+                try await scroll(-3000, nil, "it is out of sight with the text")
+                try await scroll(4000, first.minY, "it is back with the text")
+                try await Keyboard.press(.escape)
+                try await TranslationCard.waitClosed(hako, "Escape closes the card")
+
+                try await TextEdit.typeInEmptyDocument(text)
+                let place = CGRect(x: 200, y: 120, width: 500, height: 300)
+                try await TextEdit.place(place)
+                try await Keyboard.press(.a, .maskCommand)
+                try await Keyboard.press(.j, .maskCommand)
+                try await TranslationCard.waitShows(answer, hako, "it is translated in TextEdit")
+                let before = TranslationCard.frame(of: hako)
+                try await TextEdit.place(place.offsetBy(dx: 70, dy: 50))
+                try await wait(
+                    for: "the card goes with the window", in: hako,
+                    seen: "\(String(describing: TranslationCard.frame(of: hako)))"
+                ) { TranslationCard.frame(of: hako) == before?.offsetBy(dx: 70, dy: 50) }
+                try await Keyboard.type("x")
+                try await TranslationCard.waitClosed(hako, "it closes once the text is another")
+            }
+        }
+
         @Test func fromTheLauncherOnceTheFeaturesAreOn() async throws {
             try await withModel(on: false) { hako in
                 try await TextEdit.typeInEmptyDocument(text)

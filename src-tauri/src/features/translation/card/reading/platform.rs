@@ -29,6 +29,10 @@ mod imp {
     const SCROLL_BAR: &str = "AXScrollBar";
     const SCROLL_AREA: &str = "AXScrollArea";
     const PARENT: &str = "AXParent";
+    /// A page, which a browser does not have in a part that scrolls.
+    const PAGE: &str = "AXWebArea";
+    /// What only Chromium has: it tells of a page that scrolls a third of a second late.
+    const OF_CHROMIUM: &str = "ChromeAXNodeId";
     const WINDOW: &str = "AXWindow";
     const POSITION: &str = "AXPosition";
     const SIZE: &str = "AXSize";
@@ -80,6 +84,7 @@ mod imp {
         window: Option<Element>,
         /// What scrolls that it is in.
         areas: Vec<Element>,
+        is_late: bool,
     }
 
     impl Front {
@@ -200,6 +205,14 @@ mod imp {
                 .take(2)
                 .any(|one| text_of(&one, ROLE).as_deref() == bar)
         }
+
+        fn is_late_at(&self, point: Point) -> bool {
+            let Some(part) = self.part.as_ref().filter(|part| part.is_late) else {
+                return false;
+            };
+            let turned = scrolls_in(part_at(&self.app, point));
+            turned.is_some() && turned == scrolls_in(Some(part.element.clone()))
+        }
     }
 
     impl Part {
@@ -211,12 +224,14 @@ mod imp {
                 .filter(|one| text_of(one, ROLE).as_deref() == Some(SCROLL_AREA))
                 .collect();
             let window = part_of(&element, WINDOW);
+            let is_late = matches!(accessibility::value(&element, OF_CHROMIUM), Ok(Some(_)));
             Part {
                 element,
                 text,
                 place,
                 window,
                 areas,
+                is_late,
             }
         }
 
@@ -235,7 +250,9 @@ mod imp {
             let shown = self.in_sight();
             // That of another tab says so too, in Safari also in which window it is.
             let has_keyboard = part_of(app, FOCUSED).as_ref() == Some(&self.element);
-            Look::At(shown.filter(|at| has_keyboard || self.is_at(app, *at)))
+            let shows = shown.is_some_and(|at| has_keyboard || self.is_at(app, at));
+            let whole = || bounds(&self.element, self.place?);
+            Look::At(shows.then(whole).flatten())
         }
 
         /// Whether it is this that shows in the middle of the frame.
@@ -299,6 +316,13 @@ mod imp {
     /// The part, and each that it is in.
     fn outwards(part: Option<Element>) -> impl Iterator<Item = Element> {
         std::iter::successors(part, |one| part_of(one, PARENT))
+    }
+
+    /// The innermost page or part that scrolls which has the part.
+    fn scrolls_in(part: Option<Element>) -> Option<Element> {
+        outwards(part)
+            .take(DEEPEST)
+            .find(|one| matches!(text_of(one, ROLE).as_deref(), Some(PAGE | SCROLL_AREA)))
     }
 
     /// What is selected in the part, or nothing when nothing is.
@@ -420,6 +444,10 @@ mod imp {
 
         fn look(&mut self) -> Look {
             Look::Untold
+        }
+
+        fn is_late_at(&self, _point: Point) -> bool {
+            false
         }
 
         fn scrolls_at(&self, _point: Point) -> bool {

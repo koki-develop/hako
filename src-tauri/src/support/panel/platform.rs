@@ -263,6 +263,13 @@ mod imp {
             })
         }
 
+        /// Moves the panel to where the frame is, which is as large as it.
+        #[cfg(feature = "claude-code")]
+        pub fn move_to(self, frame: Frame) -> Result<(), String> {
+            let origin = NSPoint::new(frame.x, primary_height()? - frame.y - frame.height);
+            self.with(|made| made.panel.setFrameOrigin(origin))
+        }
+
         /// Gives the page back to its window, and ends the panel, which hides.
         #[cfg(feature = "claude-code")]
         pub fn move_out(self, window: &WebviewWindow) -> Result<(), String> {
@@ -626,6 +633,11 @@ mod imp {
 
         #[cfg(feature = "claude-code")]
         pub fn crop(self, _frame: Frame, _from: f64) -> Result<(), String> {
+            Ok(())
+        }
+
+        #[cfg(feature = "claude-code")]
+        pub fn move_to(self, _frame: Frame) -> Result<(), String> {
             Ok(())
         }
 
