@@ -15,8 +15,9 @@ pub struct Hearing {
 }
 
 impl Hearing {
-    /// Calls `then` each time `center` tells of it, on the main thread, where AppKit posts
-    /// all that Hako asks for. `of` is the object it is about, or any.
+    /// Calls `then` each time `center` tells of it. `of` is the object it is about, or any.
+    /// Only for what AppKit tells of, which it does on the main thread: `then` runs on the
+    /// thread that tells, and can have what belongs to the main one.
     pub fn start(
         center: Retained<NSNotificationCenter>,
         name: &NSNotificationName,
@@ -27,8 +28,8 @@ impl Hearing {
             // SAFETY: the notification lives until the block returns.
             then(unsafe { notification.as_ref() });
         });
-        // SAFETY: the block runs on the main thread, as no queue is given, and the object
-        // is of the type the notification is about.
+        // SAFETY: the block runs on the main thread, where it was made, as AppKit tells
+        // there and no queue is given. An object of another type is never told of.
         let observer = unsafe {
             center.addObserverForName_object_queue_usingBlock(Some(name), of, None, &block)
         };

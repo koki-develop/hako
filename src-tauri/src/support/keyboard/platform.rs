@@ -1,5 +1,5 @@
-//! What only macOS can do for the keyboard: tell what a key types, press keys
-//! and tell whether one is down.
+//! What only macOS can do for the keyboard: tell what a key types, press keys, and tell
+//! whether one is down or an app keeps them for itself.
 
 #[cfg(target_os = "macos")]
 mod imp {
@@ -13,7 +13,7 @@ mod imp {
     };
 
     // What Hako uses of Carbon, as its headers have it (`TextInputSources.h`,
-    // `UnicodeUtilities.h`). objc2 has no bindings for it.
+    // `UnicodeUtilities.h`, `CarbonEventsCore.h`). objc2 has no bindings for it.
     #[link(name = "Carbon", kind = "framework")]
     unsafe extern "C" {
         static kTISPropertyUnicodeKeyLayoutData: &'static CFString;
