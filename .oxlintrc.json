@@ -1,6 +1,15 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "overrides": [
+    // A lookbehind throws before macOS 13.3, and Hako runs from 13.0. Nothing else tells: CI has no macOS that old.
+    {
+      "files": ["src/**"],
+      "excludeFiles": ["src/**/*.spec.ts", "src/**/*.spec.tsx"],
+      "jsPlugins": ["eslint-plugin-es-x"],
+      "rules": {
+        "es-x/no-regexp-lookbehind-assertions": "error"
+      }
+    },
     {
       "files": ["src/**"],
       "excludeFiles": ["src/launcher/**", "src/shared/ui/buttons.tsx"],

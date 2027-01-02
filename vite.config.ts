@@ -5,6 +5,8 @@ export default defineConfig({
   plugins: [react()],
   clearScreen: false,
   build: {
+    // The WebKit of the oldest macOS in `src-tauri/tauri.conf.json`.
+    target: "safari16.1",
     // Writes the licenses of the packages in the page to dist/.vite/license.md.
     license: true,
     // Each window has a page of its own.
