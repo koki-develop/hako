@@ -207,6 +207,7 @@ extension Checks {
                 try await Keyboard.press(.f, .maskCommand)
                 try await TranslationCard.waitShows(
                     answer, hako, "it is translated", timeout: .seconds(120))
+                try await TranslationCard.waitToPress("置き換える", in: hako)
                 try await TranslationCard.press("置き換える", in: hako)
                 try await TranslationCard.waitShows(
                     "置き換えに失敗しました。", hako, "the card says so")
@@ -242,6 +243,7 @@ extension Checks {
             try await Keyboard.press(.j, .maskCommand)
             try await TranslationCard.waitShows(
                 answer, hako, "the card shows in \(app)", timeout: .seconds(120))
+            try await TranslationCard.waitToPress("置き換える", in: hako)
             let before = TranslationCard.frame(of: hako)
             try await Keyboard.press(.enter)
             try await waitToHold(answer, "Enter replaces the text in \(app)")

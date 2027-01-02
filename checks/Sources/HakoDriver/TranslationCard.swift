@@ -40,15 +40,28 @@ public enum TranslationCard {
 
     /// Clicks the button whose name begins with that.
     public static func press(_ name: String, in hako: Hako) async throws {
-        let buttons =
-            Accessibility.window(of: hako, panel).map {
-                all("AXButton", in: $0) + all("AXPopUpButton", in: $0) + all("AXMenuButton", in: $0)
-            } ?? []
+        let buttons = buttons(in: hako)
         guard let button = buttons.first(where: { Accessibility.name($0).hasPrefix(name) }) else {
             throw CheckFailure("the card has no \(name), only \(buttons.map(Accessibility.name))")
         }
         let at = Accessibility.frame(button)
         try await Pointer.click(at: CGPoint(x: at.midX, y: at.midY))
+    }
+
+    /// Until the button can be pressed, which is a moment after all of the text shows.
+    public static func waitToPress(_ name: String, in hako: Hako) async throws {
+        try await wait(for: "\(name) can be pressed", in: hako, seen: "\(texts(in: hako))") {
+            buttons(in: hako).contains {
+                Accessibility.name($0).hasPrefix(name)
+                    && Accessibility.attribute($0, "AXEnabled") as? Bool == true
+            }
+        }
+    }
+
+    private static func buttons(in hako: Hako) -> [AXUIElement] {
+        Accessibility.window(of: hako, panel).map {
+            all("AXButton", in: $0) + all("AXPopUpButton", in: $0) + all("AXMenuButton", in: $0)
+        } ?? []
     }
 
     private static func all(_ role: String, in element: AXUIElement) -> [AXUIElement] {
