@@ -366,7 +366,7 @@ function scrollByPage(scroller: HTMLElement, pages: 1 | -1) {
 }
 
 function nothingToShow(answer: Clips): string | undefined {
-  if (answer.state === "failed") return "履歴を開けません";
+  if (answer.state === "failed") return "履歴の読み込みに失敗しました";
   if (answer.state === "reading" || answer.clips.length > 0) return undefined;
   return answer.total === 0 ? "履歴はありません" : "見つかりません";
 }

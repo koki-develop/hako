@@ -43,7 +43,7 @@ fn says_nothing_of_a_bot_that_ended_with_nothing_to_do_until_a_worker_is_done() 
     hako.talks.close();
     hako.happens(&hear, Event::NotStarted(NotStarted::Other("a".into())));
     let row = hako.row();
-    assert!(row.unread && row.says == "起動できませんでした。");
+    assert!(row.unread && row.says == "起動に失敗しました。");
     hako.happens(&hear, workers(false));
     hako.happens(&hear, workers(true));
     hako.asks_nothing();
@@ -244,7 +244,7 @@ fn has_something_new_only_when_there_is_something_to_see() {
         ),
         (
             "it did not start",
-            Some("起動できませんでした。"),
+            Some("起動に失敗しました。"),
             &[|hako, hear| {
                 let why = NotStarted::Other("a".into());
                 hako.happens(hear, Event::NotStarted(why));
