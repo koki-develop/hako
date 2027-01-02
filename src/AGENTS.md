@@ -44,7 +44,7 @@ For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri
 - 権限 is what macOS grants Hako. 許可 is to allow: 「Hako を許可」, or a command a Bot asks to run.
 - macOS's own ペースト stays: 「ほかのアプリからペースト」, and in the 編集 menu.
 - キャンセル closes a question, 取り消す takes back what was done.
-- What failed: 「〜に失敗しました」, with a verb 「開くのに失敗しました」, or 「エラーが発生しました」 when Hako cannot tell what failed. What cannot be done for now: 「〜できません」. What is missing: 「〜が見つかりません」. A list with nothing in it: 「〜はありません」, and a search that finds nothing: 「見つかりません」.
+- What failed: 「〜に失敗しました」, 読み込みに, not 読み込むのに, and 「開くのに失敗しました」 for a verb with no noun. 「エラーが発生しました」 when Hako cannot tell why. What cannot be done: 「〜できません」. What is missing: 「〜が見つかりません」. A list with nothing in it: 「〜はありません」, and a search that finds nothing: 「見つかりません」.
 - Before something is deleted: 「〜を削除しますか？」.
 - A question that holds up what goes ahead otherwise says why in its heading: 「実行中の Bot があります」.
 
