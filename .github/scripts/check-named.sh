@@ -82,12 +82,12 @@ run_rounds() {
 
 use_app "$dmg"
 restart_finder
-if [[ "$names" == *appCopied* ]]; then
+if [[ "$names" == *Probe/ways* ]]; then
   sudo sh -c 'dtrace -s probe/ext.d >/tmp/ext.out 2>/tmp/ext.err' &
   sleep 8
 fi
 icon_style_last run_rounds "${mine[@]}"
-if [[ "$names" == *appCopied* ]]; then
+if [[ "$names" == *Probe/ways* ]]; then
   sudo pkill -INT dtrace || true
   sleep 3
   echo "=== asked for, an app or by Hako"

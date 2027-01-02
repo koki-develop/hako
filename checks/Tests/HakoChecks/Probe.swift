@@ -51,12 +51,11 @@ extension Checks {
             }
         }
 
-        @Test("the welcome", arguments: 1...24)
+        /// Every way in turn, each with what macOS keeps of icons thrown away first, as on
+        /// a Mac that Hako is new to.
+        @Test("the welcome", arguments: 1...40)
         func first(_ round: Int) async throws {
-            let busy = round % 2 == 0
-            let name = "welcome \(round) \(busy ? "busy" : "idle")"
-            var hogs: [Process] = []
-            defer { for hog in hogs { hog.terminate() } }
+            let name = "welcome \(round)"
             var from = 0.0
             do {
                 let looks = try await ShowLook.film { film in
@@ -64,12 +63,17 @@ extension Checks {
                     try await withHako(
                         japanese, first: true, look: Self.look, start: .opened,
                         before: {
-                            if busy { hogs = try fill() }
+                            try? run(
+                                "/usr/bin/sudo",
+                                ["/bin/rm", "-rf", "/Library/Caches/com.apple.iconservices.store"])
+                            try? run(
+                                "/usr/bin/sudo",
+                                ["/usr/bin/killall", "iconservicesd", "iconservicesagent"])
                             from = Frame.now()
                         }
                     ) { hako in
                         try await WelcomeWindow.waitInFront(hako, "the window shows")
-                        try await pause(.seconds(2), while: "the window settles")
+                        try await pause(.seconds(5), while: "the window settles")
                         frame = try WelcomeWindow.frame(of: hako)
                         try await film.end(showing: frame)
                     }
@@ -78,6 +82,91 @@ extension Checks {
                 tell(looks, name)
             } catch {
                 notMeasured(name, error)
+            }
+        }
+
+        /// How an app gets on the clipboard, which of the ways ask macOS for access to write
+        /// to it, and whether an app in the sandbox and the Finder get it then.
+        @Test("the ways to copy")
+        func ways() async throws {
+            let apps = FileManager.default.homeDirectoryForCurrentUser
+                .appending(path: "Applications")
+            try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
+            let app = apps.appending(path: "ProbeCopied.app")
+            try? FileManager.default.removeItem(at: app)
+            try run("/bin/cp", ["-R", "/System/Applications/Chess.app", app.path])
+            let text = apps.appending(path: "ProbeCopied.txt")
+            try Data("probe".utf8).write(to: text)
+            defer {
+                try? FileManager.default.removeItem(at: app)
+                try? FileManager.default.removeItem(at: text)
+            }
+            let reader = try sandboxedReader()
+            let board = NSPasteboard.general
+            let putters: [(String, (URL) -> Bool)] = [
+                ("a url", { board.writeObjects([$0 as NSURL]) }),
+                (
+                    "item string",
+                    {
+                        let item = NSPasteboardItem()
+                        return item.setString($0.absoluteString, forType: .fileURL)
+                            && board.writeObjects([item])
+                    }
+                ),
+                (
+                    "item data",
+                    {
+                        let item = NSPasteboardItem()
+                        return item.setData(Data($0.absoluteString.utf8), forType: .fileURL)
+                            && board.writeObjects([item])
+                    }
+                ),
+                (
+                    "declared string",
+                    {
+                        board.declareTypes([.fileURL], owner: nil)
+                        return board.setString($0.absoluteString, forType: .fileURL)
+                    }
+                ),
+                (
+                    "names",
+                    {
+                        let type = NSPasteboard.PasteboardType("NSFilenamesPboardType")
+                        board.declareTypes([type], owner: nil)
+                        return board.setPropertyList([$0.path], forType: type)
+                    }
+                ),
+            ]
+            for (name, put) in putters {
+                for file in [app, text] {
+                    let what = file.pathExtension
+                    try await pause(.milliseconds(700))
+                    mark("way [\(name)] \(what) put")
+                    board.clearContents()
+                    let done = put(file)
+                    try await pause(.milliseconds(700))
+                    let types = board.pasteboardItems?.first?.types.map(\.rawValue) ?? []
+                    mark("way [\(name)] \(what) done \(done) types \(types)")
+                    try await pause(.milliseconds(700))
+                    mark("way [\(name)] \(what) the reader in the sandbox")
+                    say("READ [\(name)] \(what) \(output(reader, []))")
+                    let to = FileManager.default.temporaryDirectory
+                        .appending(path: "probe-\(UUID().uuidString)")
+                    try FileManager.default.createDirectory(
+                        at: to, withIntermediateDirectories: true)
+                    try run("/usr/bin/open", [to.path])
+                    try await wait(for: "the Finder shows the folder") {
+                        Desktop.finderWindows() > 0
+                    }
+                    try Desktop.activateFinder()
+                    try await wait(for: "the Finder is in front") { Desktop.isInFront("Finder") }
+                    mark("way [\(name)] \(what) the Finder")
+                    try await Keyboard.chord(.v, .maskCommand)
+                    try await pause(.seconds(3))
+                    let there = try FileManager.default.contentsOfDirectory(atPath: to.path)
+                    say("FINDER [\(name)] \(what) \(there)")
+                    try Desktop.closeFinderWindows()
+                }
             }
         }
 
@@ -123,6 +212,63 @@ private func fill() throws -> [Process] {
     }
 }
 
+/// A small app in the sandbox that says what it gets of the clipboard.
+private func sandboxedReader() throws -> String {
+    let at = FileManager.default.temporaryDirectory.appending(path: "ProbeReader.app")
+    try? FileManager.default.removeItem(at: at)
+    let inside = at.appending(path: "Contents/MacOS")
+    try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+    let source = at.deletingLastPathComponent().appending(path: "probe-reader.swift")
+    try Data(
+        """
+        import AppKit
+        let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        for url in urls {
+            var isFolder: ObjCBool = false
+            let there = FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder)
+            let inner = isFolder.boolValue ? url.appending(path: "Contents/Info.plist") : url
+            let read = (try? Data(contentsOf: inner))?.count ?? -1
+            let other = (try? Data(contentsOf: URL(fileURLWithPath: "/Users/runner/.bash_profile")))?.count ?? -1
+            print("home", NSHomeDirectory().suffix(40), url.lastPathComponent, "there", there, "read", read, "another file", other)
+        }
+        if urls.isEmpty { print("nothing", NSPasteboard.general.types ?? []) }
+        """.utf8
+    ).write(to: source)
+    try Data(
+        """
+        <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
+        <key>CFBundleIdentifier</key><string>me.koki.probe-reader</string>
+        <key>CFBundleExecutable</key><string>reader</string>
+        <key>CFBundlePackageType</key><string>APPL</string></dict></plist>
+        """.utf8
+    ).write(to: at.appending(path: "Contents/Info.plist"))
+    let rights = at.deletingLastPathComponent().appending(path: "probe-reader.entitlements")
+    try Data(
+        """
+        <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
+        <key>com.apple.security.app-sandbox</key><true/></dict></plist>
+        """.utf8
+    ).write(to: rights)
+    let made = inside.appending(path: "reader").path
+    try run("/usr/bin/xcrun", ["swiftc", source.path, "-o", made])
+    try run("/usr/bin/codesign", ["-s", "-", "--entitlements", rights.path, at.path])
+    return made
+}
+
+private func output(_ tool: String, _ arguments: [String]) -> String {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: tool)
+    process.arguments = arguments
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = pipe
+    guard (try? process.run()) != nil else { return "did not run" }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return String(decoding: data, as: UTF8.self).replacing("\n", with: " / ")
+        + " exit \(process.terminationStatus)"
+}
+
 private func tell(_ unsorted: [ShowLook], _ name: String) {
     let looks = unsorted.sorted { $0.time < $1.time }
     guard let settled = looks.last, settled.edges > 0 else {
@@ -141,6 +287,8 @@ private func tell(_ unsorted: [ShowLook], _ name: String) {
     let verdict = (gone ?? []).isEmpty ? "ok" : "GONE \(gone!.count)"
     let firstWhole = whole.map { $0 == 0 ? "first" : "at \($0)" } ?? "never"
     say("PROBE \(name) \(verdict) whole \(firstWhole) of \(shown.count) edges \(settled.edges)")
+    let unix = Date().timeIntervalSince1970 - Frame.now()
+    say(String(format: "PROBE \(name) from %.3f", start + unix))
     say("PROBE \(name) \(list)")
     let text = (try? Record.text()) ?? ""
     let waited = text.split(separator: "\n").last { $0.contains("after the window was asked for") }

@@ -116,6 +116,8 @@ pub fn window_ready(window: WebviewWindow) {
     if let Some(waited) = waited {
         log::info!("the page of {label} is ready, {waited} ms after the window was asked for");
     }
+    #[cfg(target_os = "macos")]
+    platform::probe::install(&window);
     let handle = app.clone();
     let drawn = move || {
         if let Some(among) = with_opening(&handle, &label, |opening| opening.page_drawn(number)) {
@@ -218,6 +220,8 @@ fn show(app: &AppHandle, label: &str) {
 
 /// Shows a window that was out of sight until now. Its page needs no keeping any more.
 fn show_first(app: &AppHandle, label: &str, among: Among) {
+    #[cfg(target_os = "macos")]
+    platform::probe::watch(app, label);
     show_among(app, label, among);
     if let Some(window) = app.get_webview_window(label)
         && let Err(error) = let_go(&window)

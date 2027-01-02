@@ -159,3 +159,186 @@ mod imp {
         Ok(())
     }
 }
+
+/// PROBE, not for merge: what the window of a page goes through as it shows.
+#[cfg(target_os = "macos")]
+#[allow(clippy::all, clippy::pedantic, clippy::disallowed_methods)]
+pub mod probe {
+    use std::fmt::Write;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    use block2::RcBlock;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyObject, NSObject};
+    use objc2::{MainThreadOnly, class, msg_send};
+    use objc2_foundation::{NSError, NSString};
+    use objc2_web_kit::{WKContentWorld, WKWebView};
+    use tauri::{AppHandle, Manager, WebviewWindow};
+
+    pub fn now() -> f64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64()
+    }
+
+    /// Which way of showing the window is tried: `-HakoProbe N`.
+    pub fn way() -> i64 {
+        let key = NSString::from_str("HakoProbe");
+        unsafe {
+            let defaults: Retained<NSObject> =
+                msg_send![class!(NSUserDefaults), standardUserDefaults];
+            let way: isize = msg_send![&*defaults, integerForKey: &*key];
+            way as i64
+        }
+    }
+
+    unsafe fn walk(
+        layer: *mut AnyObject,
+        depth: usize,
+        out: &mut String,
+        seen: &mut (usize, usize),
+    ) {
+        if layer.is_null() || depth > 12 {
+            return;
+        }
+        let layer: &AnyObject = unsafe { &*layer };
+        let name = layer.class().name().to_string_lossy().into_owned();
+        let hidden: bool = unsafe { msg_send![layer, isHidden] };
+        let contents: *mut AnyObject = unsafe { msg_send![layer, contents] };
+        seen.0 += 1;
+        if !contents.is_null() {
+            seen.1 += 1;
+        }
+        if name.contains("Host") || name.contains("WK") || name.contains("Web") {
+            let _ = write!(
+                out,
+                " {name}{}{}",
+                if hidden { "-hidden" } else { "" },
+                if contents.is_null() { "" } else { "+" }
+            );
+            if name.contains("Host") {
+                let id: u32 = unsafe { msg_send![layer, contextId] };
+                let _ = write!(out, "={id}");
+            }
+        }
+        let subs: *mut AnyObject = unsafe { msg_send![layer, sublayers] };
+        if subs.is_null() {
+            return;
+        }
+        let count: usize = unsafe { msg_send![subs, count] };
+        for at in 0..count {
+            let sub: *mut AnyObject = unsafe { msg_send![subs, objectAtIndex: at] };
+            unsafe { walk(sub, depth + 1, out, seen) };
+        }
+    }
+
+    fn look(webview: *mut std::ffi::c_void) -> String {
+        let webview: &AnyObject = unsafe { &*webview.cast() };
+        let mut out = String::new();
+        let mut seen = (0, 0);
+        unsafe {
+            let layer: *mut AnyObject = msg_send![webview, layer];
+            walk(layer, 0, &mut out, &mut seen);
+            let window: *mut AnyObject = msg_send![webview, window];
+            let mut state = (false, 0_usize, 0.0_f64, false);
+            if !window.is_null() {
+                let window: &AnyObject = &*window;
+                state.0 = msg_send![window, isVisible];
+                state.1 = msg_send![window, occlusionState];
+                state.2 = msg_send![window, alphaValue];
+                state.3 = msg_send![window, isKeyWindow];
+            }
+            format!(
+                "visible {} seen {} alpha {} key {} layers {} full {}{}",
+                state.0,
+                state.1 & 2 != 0,
+                state.2,
+                state.3,
+                seen.0,
+                seen.1,
+                out.chars().take(300).collect::<String>()
+            )
+        }
+    }
+
+    const INSTALL: &str = r#"(() => {
+      const out = []; window.__probe = out;
+      const at = () => ((performance.timeOrigin + performance.now()) / 1000).toFixed(3);
+      out.push(at() + " " + document.visibilityState);
+      document.addEventListener("visibilitychange", () => out.push(at() + " " + document.visibilityState));
+      let last = performance.now(); let n = 0;
+      const tick = () => { const t = performance.now(); n++; if (t - last > 60) out.push(at() + " frame " + n + " after " + Math.round(t - last)); last = t; requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    })()"#;
+
+    pub fn install(window: &WebviewWindow) {
+        let _ = window.eval(INSTALL);
+    }
+
+    /// Looks every 15 ms for 4 s, then tells what changed, and what the page heard.
+    pub fn watch(app: &AppHandle, label: &str) {
+        let (app, label) = (app.clone(), label.to_owned());
+        let told = Arc::new(Mutex::new(Vec::<String>::new()));
+        log::info!("PROBE way {} show {:.3}", way(), now());
+        std::thread::spawn(move || {
+            let last = Arc::new(Mutex::new((String::new(), now())));
+            for _ in 0..260 {
+                let (told, last, app2, label) =
+                    (told.clone(), last.clone(), app.clone(), label.clone());
+                let asked = now();
+                let _ = app.run_on_main_thread(move || {
+                    let Some(window) = app2.get_webview_window(&label) else {
+                        return;
+                    };
+                    let lag = now() - asked;
+                    if lag > 0.05 {
+                        told.lock().unwrap().push(format!(
+                            "{:.3} the main thread came after {:.0} ms",
+                            now(),
+                            lag * 1000.0
+                        ));
+                    }
+                    let _ = window.with_webview(move |webview| {
+                        let look = look(webview.inner());
+                        let mut last = last.lock().unwrap();
+                        if last.0 != look {
+                            told.lock().unwrap().push(format!("{:.3} {look}", now()));
+                            last.0 = look;
+                        }
+                    });
+                });
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            let _ = app.clone().run_on_main_thread(move || {
+                for line in told.lock().unwrap().iter() {
+                    log::info!("PROBE {line}");
+                }
+                let Some(window) = app.get_webview_window(&label) else {
+                    return;
+                };
+                let _ = window.with_webview(|webview| {
+                    let webview: &WKWebView = unsafe { &*webview.inner().cast() };
+                    let block = RcBlock::new(|answer: *mut AnyObject, _: *mut NSError| {
+                        if let Some(answer) = unsafe { answer.cast::<NSString>().as_ref() } {
+                            log::info!("PROBE page {answer}");
+                        }
+                    });
+                    unsafe {
+                        webview
+                            .callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
+                                &NSString::from_str(
+                                    "return window.__probe.slice(0, 60).join(' | ')",
+                                ),
+                                None,
+                                None,
+                                &WKContentWorld::pageWorld(webview.mtm()),
+                                Some(&block),
+                            );
+                    }
+                });
+            });
+        });
+    }
+}
