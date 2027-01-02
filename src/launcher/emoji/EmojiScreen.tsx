@@ -3,11 +3,14 @@ import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "re
 import { isComposing, selectionStep, sideStep } from "../../shared/keys/keys";
 import { ENTER, type Shortcut } from "../../shared/keys/shortcuts";
 import { usePointAt } from "../../shared/page/usePointAt";
-import { type Action, Actions } from "../Actions";
+import type { Action } from "../ActionRow";
+import { Actions } from "../Actions";
+import { ActionsPlace } from "../ActionsPlace";
 import { Back } from "../Back";
 import { type Emoji, type EmojiSection, searchEmoji, type TakeHow, takeEmoji } from "../backend";
 import { Footer } from "../Footer";
 import { isModifier, isPressed, OPEN_ACTIONS, WITH_COMMAND } from "../keys";
+import { COPY, PASTE } from "../matching";
 import { SearchInput } from "../SearchInput";
 import { useAnnounce } from "../useAnnounce";
 import { useKeepFocus } from "../useKeepFocus";
@@ -24,9 +27,9 @@ const LABEL = "絵文字と記号";
 const GRID_ID = "emoji";
 const NOTHING = "見つかりません";
 // What takes the selected one, in the order the actions list it.
-const TAKES: { how: TakeHow; name: string; shortcut: Shortcut }[] = [
-  { how: "paste", name: "貼り付け", shortcut: ENTER },
-  { how: "copy", name: "コピー", shortcut: WITH_COMMAND },
+const TAKES: { how: TakeHow; name: string; also: string[]; shortcut: Shortcut }[] = [
+  { how: "paste", name: "貼り付け", also: PASTE, shortcut: ENTER },
+  { how: "copy", name: "コピー", also: COPY, shortcut: WITH_COMMAND },
 ];
 
 type Props = {
@@ -67,7 +70,7 @@ export function EmojiScreen({ first, visible, onEscape, back }: Props) {
     if (visible) inputRef.current?.focus();
   }, [visible]);
 
-  useKeepFocus(inputRef, true);
+  useKeepFocus(true);
 
   const selected = selectedOf(listed);
 
@@ -81,9 +84,8 @@ export function EmojiScreen({ first, visible, onEscape, back }: Props) {
   }
 
   function actionsOf(emoji: Emoji): Action[] {
-    return TAKES.map(({ how, name, shortcut }) => ({
-      name,
-      shortcut,
+    return TAKES.map(({ how, ...action }) => ({
+      ...action,
       run: () => {
         close();
         takeOne(emoji, how);
@@ -186,7 +188,11 @@ export function EmojiScreen({ first, visible, onEscape, back }: Props) {
             <span className="emoji-name">{selected.emoji.name}</span>
           </Footer>
         )}
-        {open && <Actions actions={actionsOf(open)} onBack={close} onClose={close} />}
+        {open && (
+          <ActionsPlace>
+            <Actions actions={actionsOf(open)} onClose={close} />
+          </ActionsPlace>
+        )}
       </div>
     </div>
   );

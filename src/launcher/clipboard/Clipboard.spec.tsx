@@ -1,8 +1,8 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
-import { heard, seen } from "../../shared/page/testing";
-import { drawn } from "../testing";
+import { heard } from "../../shared/page/testing";
+import { actionsInput, chosenAction, drawn, menuRows, screenRows, typeInActions } from "../testing";
 import {
   actions,
   callsOf,
@@ -185,7 +185,7 @@ test("selects a row above the selected one that is clicked", async () => {
   await press({ key: "ArrowDown" });
   await press({ key: "ArrowDown" });
 
-  fireEvent.click(screen.getAllByRole("option")[1]);
+  fireEvent.click(screenRows()[1]);
 
   expect(selected()).toBe("git fetch origin main");
 });
@@ -275,7 +275,7 @@ test("takes a clip no more once the user does something else while it is read", 
   const ways = [
     () => press({ key: "ArrowDown" }),
     () => type("件"),
-    async () => void fireEvent.click(screen.getAllByRole("option")[0]),
+    async () => void fireEvent.click(screenRows()[0]),
     async () => void fireEvent.click(screen.getByRole("button", { name: /アクション/ })),
   ];
   const release = hold("take_clip");
@@ -330,7 +330,7 @@ test("selects what was copied just before it was opened, once that is kept", asy
 test.each<[string, () => unknown]>([
   ["a key is pressed", () => press({ key: "Shift" })],
   ["the list is scrolled", () => fireEvent.scroll(screen.getByRole("listbox").parentElement!)],
-  ["a clip is clicked", () => fireEvent.click(screen.getAllByRole("option")[0])],
+  ["a clip is clicked", () => fireEvent.click(screenRows()[0])],
   ["the whole is scrolled", () => fireEvent.wheel(screen.getByRole("region"))],
   ["the whole is pressed", () => fireEvent.pointerDown(screen.getByRole("region"))],
   [
@@ -378,8 +378,7 @@ test("leaves the keys to an input method while it composes", async () => {
 });
 
 function chosen(): string | undefined {
-  const items = screen.queryAllByRole("menuitem");
-  return seen(items.find((action) => action === document.activeElement));
+  return chosenAction();
 }
 
 // ---- The actions
@@ -422,7 +421,7 @@ test("offers to paste the text alone only of a text with styles", async () => {
     "削除 ⌘X",
     "すべて削除…",
   ]);
-  expect(screen.queryAllByRole("menuitem").map(heard)).toEqual([
+  expect(menuRows().map(heard)).toEqual([
     "貼り付け リターン",
     "書式なしで貼り付け シフト リターン",
     "コピー コマンド リターン",
@@ -498,9 +497,9 @@ test("chooses an action by the keys that move a selection, and stops at the ends
   await press({ key: "ArrowDown" });
   await press({ key: "n", ctrlKey: true });
   await press({ key: "n", ctrlKey: true });
-  expect(chosen()).toBe("すべて削除…");
+  expect(chosen()).toBe("すべて削除… ↵");
   await press({ key: "p", ctrlKey: true });
-  expect(chosen()).toBe("削除 ⌘X");
+  expect(chosen()).toBe("削除 ↵");
   expect(selected()).toBe("金曜の定例は 15 時から");
 });
 
@@ -526,7 +525,7 @@ test("closes the actions alone on Command+K, Escape or a press elsewhere", async
 
 test("only closes the actions on a press on another clip", async () => {
   await openHistory();
-  const second = screen.getAllByRole("option")[1];
+  const second = screenRows()[1];
   for (const [open, clip] of [
     [true, "金曜の定例は 15 時から"],
     [false, "git fetch origin main"],
@@ -566,12 +565,36 @@ test("does a key held down once", async () => {
   expect(deleted()).toEqual([3]);
 });
 
-test("types nothing into the input while the actions are open", async () => {
+test("what is typed is for the actions while they are open", async () => {
   await openHistory();
   await press(COMMAND_K);
 
   expect(document.activeElement).not.toBe(input());
   expect(await press({ key: "Tab" })).toBe(false);
+  await typeInActions("copy");
+  expect(actions()).toEqual(["コピー ↵"]);
+  expect(input().value).toBe("");
+  await press({ key: "Enter" });
+  expect(callsOf("take_clip")).toEqual([{ id: rust.history[0].id, how: "copy" }]);
+});
+
+test("deleting all asks after it was found too, and what is typed then goes nowhere", async () => {
+  await openHistory();
+  await press(COMMAND_K);
+  await typeInActions("all");
+  expect(actions()[0]).toBe("すべて削除… ↵");
+  await press({ key: "Enter" });
+  expect(actionsInput()).toBeUndefined();
+  await press({ key: "x", metaKey: true });
+  await press({ key: "Enter" });
+  expect(input().value).toBe("");
+  expect(callsOf("delete_clip")).toEqual([]);
+
+  // The list is a new one then.
+  await press({ key: "Escape" });
+  expect(actions()).toHaveLength(4);
+  expect(chosen()).toBe("貼り付け ↵");
+  expect(actionsInput()?.value).toBe("");
 });
 
 test("keeps the keyboard in the input of the history on Tab", async () => {

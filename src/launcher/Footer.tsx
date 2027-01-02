@@ -34,7 +34,7 @@ export function Footer({ visible, enter, actions, children }: Props) {
           type="button"
           className="footer-key"
           tabIndex={-1}
-          aria-haspopup="menu"
+          aria-haspopup="dialog"
           aria-expanded={actions.open}
           onClick={actions.toggle}
         >

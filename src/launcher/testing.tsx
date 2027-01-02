@@ -155,7 +155,7 @@ export async function start() {
 }
 
 export function searchInput(): HTMLInputElement {
-  return screen.getByRole<HTMLInputElement>("combobox");
+  return screenInput();
 }
 
 export async function type(text: string) {
@@ -170,13 +170,12 @@ export function press(init: KeyboardEventInit & { keyCode?: number }): boolean {
 }
 
 export function listed(): string[] {
-  return screen.queryAllByRole("option").map((option) => option.textContent ?? "");
+  return screenRows().map((option) => option.textContent ?? "");
 }
 
 export function selected(): string | undefined {
-  return screen
-    .queryAllByRole("option")
-    .find((option) => option.getAttribute("aria-selected") === "true")?.textContent;
+  return screenRows().find((option) => option.getAttribute("aria-selected") === "true")
+    ?.textContent;
 }
 
 // What the input tells assistive technology is selected: the text of the row
@@ -258,10 +257,6 @@ export async function loadIcons() {
 
 export const COMMAND_K = { key: "k", metaKey: true };
 
-export const menu = () => screen.queryByRole("menu");
-
-export const menuItems = () => screen.queryAllByRole("menuitem").map(seen);
-
 export async function pressCommandK() {
   await act(async () => void press(COMMAND_K));
 }
@@ -299,3 +294,37 @@ export function drawn(as: string): (string | null)[] {
   const names = document.querySelectorAll(`.action[data-${as}] .action-name`);
   return Array.from(names, (name) => name.textContent);
 }
+
+// What is done with what is selected, as it is open: the list, a question or the choice of a hotkey.
+export const menu = () =>
+  document.querySelector<HTMLElement>(".actions-place:not([data-pending], [data-gone]) > .actions");
+
+const inActions = (element: Element) => element.closest(".actions-place") !== null;
+
+export const menuRows = () =>
+  Array.from(menu()?.querySelectorAll<HTMLElement>('[role="option"], [role="menuitem"]') ?? []);
+
+export const menuItems = () => menuRows().map(seen);
+
+// The one that Enter does, which the input of the list points at, or has the keyboard itself.
+export function chosenAction(): string | undefined {
+  const at = document.activeElement?.getAttribute("aria-activedescendant");
+  const pointedAt = at ? document.getElementById(at) : document.activeElement;
+  return seen(menuRows().find((row) => row === pointedAt));
+}
+
+// The input that makes the list shorter, which is there before the list is.
+export const actionsInput = () =>
+  screen
+    .queryAllByRole<HTMLInputElement>("combobox", { hidden: true })
+    .find((input) => inActions(input) && input.closest("[data-gone]") === null);
+
+export async function typeInActions(text: string) {
+  await act(async () => void fireEvent.change(actionsInput()!, { target: { value: text } }));
+}
+
+// The input of a screen and its rows, which those of the actions are none of.
+export const screenInput = () =>
+  screen.getAllByRole<HTMLInputElement>("combobox").find((input) => !inActions(input))!;
+
+export const screenRows = () => screen.queryAllByRole("option").filter((row) => !inActions(row));
