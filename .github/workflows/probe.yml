@@ -1,0 +1,89 @@
+name: Probe
+
+permissions: {}
+
+on:
+  push:
+    branches: [claude/project-thread-h7c6te-probe]
+
+jobs:
+  passes:
+    permissions: {}
+    uses: $/.github/workflows/_probe.yml
+    with:
+      case: passes
+  report-passes:
+    needs: passes
+    if: ${{ !cancelled() }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: if [[ "$RESULT" == success ]]; then echo "mac is success ($RESULT)"; else echo "mac is failure ($RESULT)"; fi
+        shell: bash
+        env:
+          RESULT: ${{ needs.passes.result }}
+  fails:
+    permissions: {}
+    uses: $/.github/workflows/_probe.yml
+    with:
+      case: fails
+  report-fails:
+    needs: fails
+    if: ${{ !cancelled() }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: if [[ "$RESULT" == success ]]; then echo "mac is success ($RESULT)"; else echo "mac is failure ($RESULT)"; fi
+        shell: bash
+        env:
+          RESULT: ${{ needs.fails.result }}
+  runs-out:
+    permissions: {}
+    uses: $/.github/workflows/_probe.yml
+    with:
+      case: runs-out
+  report-runs-out:
+    needs: runs-out
+    if: ${{ !cancelled() }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: if [[ "$RESULT" == success ]]; then echo "mac is success ($RESULT)"; else echo "mac is failure ($RESULT)"; fi
+        shell: bash
+        env:
+          RESULT: ${{ needs.runs-out.result }}
+  skipped:
+    permissions: {}
+    uses: $/.github/workflows/_probe.yml
+    with:
+      case: skipped
+  report-skipped:
+    needs: skipped
+    if: ${{ !cancelled() }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: if [[ "$RESULT" == success ]]; then echo "mac is success ($RESULT)"; else echo "mac is failure ($RESULT)"; fi
+        shell: bash
+        env:
+          RESULT: ${{ needs.skipped.result }}
+  build-fails:
+    permissions: {}
+    uses: $/.github/workflows/_probe.yml
+    with:
+      case: build-fails
+  report-build-fails:
+    needs: build-fails
+    if: ${{ !cancelled() }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: if [[ "$RESULT" == success ]]; then echo "mac is success ($RESULT)"; else echo "mac is failure ($RESULT)"; fi
+        shell: bash
+        env:
+          RESULT: ${{ needs.build-fails.result }}

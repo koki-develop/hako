@@ -1,0 +1,48 @@
+name: Probe verify
+
+permissions: {}
+
+on:
+  workflow_call:
+    inputs:
+      case:
+        description: What the job test does
+        type: string
+        required: true
+
+jobs:
+  app:
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: date
+  build-checks:
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: if [[ "$CASE" == build-fails && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then exit 1; fi
+        shell: bash
+        env:
+          CASE: ${{ inputs.case }}
+  test:
+    if: inputs.case != 'skipped'
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: |
+          if [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$CASE" == fails ]]; then exit 1; fi
+          if [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$CASE" == runs-out ]]; then sleep 200; fi
+        shell: bash
+        env:
+          CASE: ${{ inputs.case }}
+  check:
+    if: inputs.case != ''
+    needs: [app, build-checks]
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: date
