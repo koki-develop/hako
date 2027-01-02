@@ -53,7 +53,9 @@ test("only the mark and the large keys have the corner of the logo", () => {
 
 // Rust draws the glass, with the corners of tauri.conf.json, and the page is cut to the same ones.
 test("the glass of a window has the corners of its page", () => {
-  const glass = config.app.windows.filter(({ decorations }) => decorations === false);
+  const glass = config.app.windows.filter(
+    ({ windowEffects }) => windowEffects?.radius !== undefined,
+  );
   const corners = glass.map(({ label, height, windowEffects }) => {
     const pill = windowEffects?.radius === height / 2;
     return [label, pill ? "var(--radius-pill)" : cornerOf(windowEffects?.radius)];

@@ -7,6 +7,7 @@ const names: Record<Action, string> = {
   clipboardHistory: "クリップボード履歴",
   emoji: "絵文字と記号",
   switcher: "ウィンドウの切り替え",
+  translateSelection: "選択した文の翻訳",
   leftHalf: "左半分",
   rightHalf: "右半分",
   topHalf: "上半分",

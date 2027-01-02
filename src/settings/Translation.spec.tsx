@@ -1,9 +1,9 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
 import type { Values } from "../shared/page/backend";
-import { firstHotkeys } from "../shared/page/testing";
+import { firstHotkeys, seen } from "../shared/page/testing";
 import Settings from "./Settings";
 
 let kept: Values;
@@ -53,6 +53,13 @@ test("the model that translates is chosen there", async () => {
   await settle();
   expect(kept.translationModel).toBe("opus");
   expect(model.value).toBe("opus");
+});
+
+test("the hotkey that translates a selection is there", async () => {
+  await show();
+  const hotkeys = screen.getByRole("group", { name: "ホットキー" });
+  expect(within(hotkeys).getByText("選択した文を翻訳")).toBeDefined();
+  expect(seen(hotkeys)).toContain("⌘ J");
 });
 
 test("while the AI features are off, a press leads to where they are turned on", async () => {
