@@ -8,12 +8,21 @@ let what = arguments[1]
 
 // MARK: small things
 
+nonisolated(unsafe) var takesEvents = false
 func now() -> Double { Date().timeIntervalSince1970 * 1000 }
 /// Lets what macOS tells this process in, which a plain sleep does not.
 func rest(_ ms: Double) {
   let end = now() + ms
   repeat {
-    CFRunLoopRunInMode(.defaultMode, 0.002, false)
+    // The hotkeys come as events of the app, which a run loop alone does not take in.
+    if takesEvents {
+      let until = Date(timeIntervalSinceNow: 0.002)
+      while let event = NSApp.nextEvent(
+        matching: .any, until: until, inMode: .default, dequeue: true)
+      { NSApp.sendEvent(event) }
+    } else {
+      CFRunLoopRunInMode(.defaultMode, 0.002, false)
+    }
     usleep(1000)
   } while now() < end
 }
@@ -268,6 +277,9 @@ func pressByHand(_ held: Double) {
 
 func passOn(_ pid: pid_t, _ name: String, _ arrived: () -> [Double]) {
   print("== passing ⌘J on to \(name)")
+  NSApplication.shared.setActivationPolicy(.accessory)
+  NSApp.finishLaunching()
+  takesEvents = true
   let hotkey = Hotkey()
   let target = App(pid)
   for way in [
@@ -492,7 +504,31 @@ func tabs(_ app: App, tabbed: Bool) {
     next = asElement(get(e, "AXParent"))
   }
   print("  inside: \(chain.joined(separator: " < "))")
+  /// Whether what is at the middle of the selection is in the part.
+  func hit() -> String {
+    guard let at = bounds(part).values.first(where: { $0.width > 1 }) else { return "no place" }
+    let start = now()
+    var found: AXUIElement?
+    let error = AXUIElementCopyElementAtPosition(
+      app.element, Float(at.midX), Float(at.midY), &found)
+    var next = found
+    var climbed = 0
+    while let e = next, !CFEqual(e, part), climbed < 60 {
+      next = asElement(get(e, "AXParent"))
+      climbed += 1
+    }
+    return
+      "\(code(error)) \(found.map { get($0, "AXRole") as? String ?? "?" } ?? "-"), in the part \(next != nil && climbed < 60) after \(climbed) steps, \(f(now() - start)) ms"
+  }
+  func marked() -> String {
+    guard let range = get(part, "AXSelectedTextMarkerRange") else { return "no range" }
+    var v: CFTypeRef?
+    let error = AXUIElementCopyParameterizedAttributeValue(
+      part, "AXStringForTextMarkerRange" as CFString, range, &v)
+    return "\(code(error)) \((v as? String).map { "\"\($0.prefix(30))\" \($0.count)" } ?? "-")"
+  }
   func look(_ when: String) {
+    print("  [\(when)] hit \(hit()); by the marker \(marked())")
     let (window, error) = read(part, "AXWindow")
     let front = get(app.element, "AXFocusedWindow")
     let same = window.flatMap { w in front.map { CFEqual(w, $0) } }
@@ -503,12 +539,22 @@ func tabs(_ app: App, tabbed: Bool) {
   }
   look("before")
   guard tabbed else { return }
+  key(kVK_ANSI_L, .maskCommand)
+  rest(800)
+  look("the address has the keyboard")
   key(kVK_ANSI_T, .maskCommand)
   rest(2500)
   look("another tab")
   key(kVK_ANSI_W, .maskCommand)
   rest(1500)
   look("back")
+  // Firefox leaves the keyboard with the address.
+  for (type, pause) in [(CGEventType.leftMouseDown, 30.0), (.leftMouseUp, 300.0)] {
+    CGEvent(
+      mouseEventSource: nil, mouseType: type, mouseCursorPosition: CGPoint(x: 500, y: 640),
+      mouseButton: .left)?.post(tap: .cghidEventTap)
+    rest(pause)
+  }
 }
 
 func owner(_ app: App) {

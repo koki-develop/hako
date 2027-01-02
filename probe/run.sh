@@ -88,6 +88,9 @@ if wants code; then
   echo '{"workbench.startupEditor":"none","security.workspace.trust.enabled":false,"telemetry.telemetryLevel":"off","update.mode":"none","workbench.welcomePage.walkthroughs.openOnInstall":false,"chat.disableAIFeatures":true}' >"$work/code/User/settings.json"
   "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" --user-data-dir "$work/code" \
     --extensions-dir "$work/extensions" --use-mock-keychain "$work/files/text.txt"
+  sleep 8
+  # macOS asks before it opens what was downloaded.
+  osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1'
   sleep 15
   pid="$(pgrep -fo 'Visual Studio Code.app/Contents/MacOS/')"
   LIMIT=200 probe code "$pid" "VS Code"
