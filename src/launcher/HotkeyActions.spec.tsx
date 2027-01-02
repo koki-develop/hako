@@ -17,13 +17,24 @@ import {
   searchInput,
 } from "./testing";
 
-// The hotkey of an app, chosen from its actions. What else the actions do is in
+// The hotkey of an app, or of what Hako does, chosen from its actions. What else the actions do is in
 // EntryActions.spec.tsx.
 
 const slack = "app:/Applications/Slack.app";
 const mail = "app:/System/Applications/Mail.app";
 const names: Record<string, string> = { [slack]: "Slack", [mail]: "メール" };
 
+const bots = "command:bots";
+const clips = "command:clipboard-history";
+// What the hotkey of what Hako does goes by, which is not the id of its item.
+const ofHako: Record<string, string> = {
+  [bots]: "bots",
+  [clips]: "clipboardHistory",
+  "command:restart": "restart",
+};
+
+let listed: Record<string, string>;
+let mayHaveOne: boolean;
 let calls: { command: string; args: Record<string, unknown> }[];
 let actions: string[];
 let hotkeys: Record<string, string | null>;
@@ -34,6 +45,8 @@ let refuse: (inUse: InUse) => void;
 beforeEach(() => {
   vi.useFakeTimers();
   calls = [];
+  listed = names;
+  mayHaveOne = true;
   actions = ["quit", "forceQuit", "uninstall"];
   hotkeys = { [slack]: null, [mail]: "⌥ M" };
   mockIPC(
@@ -41,13 +54,14 @@ beforeEach(() => {
       calls.push({ command, args: args as Record<string, unknown> });
       const { id, inUse } = args as { id: string; inUse: Channel<InUse> };
       if (command === "search_items") {
-        const hits = Object.entries(names).map(([id, name]) =>
+        const hits = Object.entries(listed).map(([id, name]) =>
           itemOf({ id, name, icon: `icon://localhost/${name}`, ...alone }),
         );
         return { hits, complete: true, calculation: { state: "other" } };
       }
       if (command === "item_actions") return actions.map((action) => ({ action, permitted: true }));
-      if (command === "hotkey_of_item") return { id, hotkey: hotkeys[id] };
+      if (command === "hotkey_of_item" && !mayHaveOne) return null;
+      if (command === "hotkey_of_item") return { id: ofHako[id] ?? id, hotkey: hotkeys[id] };
       if (command !== "choose_hotkey") return;
       refuse = (told) => act(() => inUse.onmessage(told));
       return new Promise((resolve) => {
@@ -349,4 +363,56 @@ test("at each step the launcher stays as it is, with room below for what is show
   const room = (below: number) => ({ height: 185, below });
   expect(callsOf("resize_launcher")).toEqual([0, 135, 135, 163, 182, 182, 135, 0].map(room));
   vi.restoreAllMocks();
+});
+
+test("what Hako does can have a hotkey, which is asked for by the name of what it does", async () => {
+  listed = { [bots]: "Bots" };
+  actions = [];
+  hotkeys = { [bots]: null };
+  await start();
+  await openActions();
+  expect(items()).toEqual(["開く ↵", "ホットキーを設定…"]);
+
+  await press({ key: "ArrowDown" });
+  await press({ key: "Enter" });
+
+  expect(callsOf("choose_hotkey").map(({ action }) => action)).toEqual(["bots"]);
+  expect(seen(dialog())).toContain("Bots のホットキー");
+});
+
+test("is titled by what the hotkey is for, as where other keys are in use", async () => {
+  listed = { "command:restart": "Hako を再起動" };
+  actions = [];
+  hotkeys = { "command:restart": null };
+  await start();
+  await openActions();
+  await press({ key: "ArrowDown" });
+  await press({ key: "Enter" });
+  expect(seen(dialog())).toContain("Hako の再起動のホットキー");
+});
+
+test("the settings of a feature that has more of them come below its hotkey", async () => {
+  listed = { [clips]: "クリップボード履歴" };
+  actions = ["openSettings"];
+  hotkeys = { [clips]: "⇧ ⌘ V" };
+  await start();
+  await openActions();
+  expect(items()).toEqual(["開く ↵", "ホットキーを変更…", "設定を開く"]);
+  expect(isApart()).toEqual([false, true, false]);
+
+  await press({ key: "ArrowDown" });
+  await press({ key: "ArrowDown" });
+  await press({ key: "Enter" });
+
+  expect(callsOf("act_on_item")).toEqual([{ id: clips, action: "openSettings" }]);
+});
+
+test("has nothing but what Enter does where there is no hotkey to choose", async () => {
+  listed = { "update:update": "アップデート" };
+  actions = [];
+  hotkeys = {};
+  mayHaveOne = false;
+  await start();
+  await openActions();
+  expect(items()).toEqual(["開く ↵"]);
 });

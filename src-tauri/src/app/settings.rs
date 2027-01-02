@@ -2,8 +2,10 @@
 //! where each choice is kept. The page of the settings reads and changes them
 //! here and keeps none of its own.
 
+use std::sync::{Mutex, PoisonError};
+
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 
 use crate::app::autostart::{self, Status};
 use crate::base::ai;
@@ -15,6 +17,9 @@ use crate::support::system;
 
 /// The label `tauri.conf.json` gives the window of the settings.
 const LABEL: &str = "settings";
+
+/// Tells the window that there is a page for it to show ([`take_settings_page`]).
+const PAGE_EVENT: &str = "settings-page";
 
 /// Where Hako is developed.
 const REPOSITORY: &str = "https://github.com/koki-develop/hako";
@@ -87,9 +92,60 @@ impl Kept for AppHandle {
     }
 }
 
+/// A page of the settings, by the name it has there (`src/settings/categories.tsx`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Page {
+    ClipboardHistory,
+    Emoji,
+}
+
+/// The page that the window is to show, until it takes it.
+#[derive(Default)]
+pub struct State(Mutex<Option<Page>>);
+
+impl State {
+    fn set(&self, page: Option<Page>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = page;
+    }
+
+    fn take(&self) -> Option<Page> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
 /// Opens the window of the settings, or brings it forward when it is open. This
-/// is the one way in, whatever the user pressed.
+/// is the one way in, whatever the user pressed, and [`open_at`].
 pub fn open(app: &AppHandle) {
+    app.state::<State>().set(None);
+    show(app);
+}
+
+/// Does the same, and has the window show the page: a new one before it is in sight, and one
+/// that is open turns to it.
+pub fn open_at(app: &AppHandle, page: Page) {
+    app.state::<State>().set(Some(page));
+    if let Err(error) = app.emit_to(LABEL, PAGE_EVENT, ()) {
+        log::error!("failed to tell the settings which page to show: {error}");
+    }
+    show(app);
+}
+
+/// The page that the window is to show, once. It asks as it starts, and each time it is told
+/// that there is one.
+#[tauri::command]
+pub fn take_settings_page(state: tauri::State<State>) -> Option<Page> {
+    state.take()
+}
+
+/// A page that the window closed without having taken is not for the next one.
+pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    if window.label() == LABEL && matches!(event, WindowEvent::Destroyed) {
+        window.state::<State>().set(None);
+    }
+}
+
+fn show(app: &AppHandle) {
     let handle = app.clone();
     let asked = app.run_on_main_thread(move || {
         windows::open(&handle, LABEL);
@@ -153,6 +209,19 @@ mod tests {
     use std::cell::RefCell;
 
     use super::*;
+
+    #[test]
+    fn a_page_to_show_is_taken_once_and_goes_by_the_name_the_window_has_for_it() {
+        let state = State::default();
+        assert_eq!(state.take(), None);
+        state.set(Some(Page::ClipboardHistory));
+        state.set(Some(Page::Emoji));
+        assert_eq!(state.take(), Some(Page::Emoji));
+        assert_eq!(state.take(), None);
+        let names = [Page::ClipboardHistory, Page::Emoji]
+            .map(|page| serde_json::to_value(page).expect("JSON"));
+        assert_eq!(names, ["clipboardHistory", "emoji"]);
+    }
 
     /// Keeps the settings in memory, and what was set.
     #[derive(Default)]

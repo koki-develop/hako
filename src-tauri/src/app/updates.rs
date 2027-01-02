@@ -35,7 +35,7 @@ use crate::support::system::end_this_process_after;
 use in_use::Signs;
 use status::{Answer, Look, Release};
 
-pub use offers::Offers;
+pub use offers::{Offers, ask_by_hotkey, ask_id};
 pub use status::{Icon, Shown};
 
 /// What Hako is started with when it takes the place of an older one.

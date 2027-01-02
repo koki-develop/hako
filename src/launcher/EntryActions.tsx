@@ -33,6 +33,7 @@ const ITEM_ACTIONS: Record<ItemAction, Pick<Action, "name" | "also" | "danger" |
     danger: true,
     apart: true,
   },
+  openSettings: { name: "設定を開く", also: ["せっていをひらく", "Open Settings"] },
 };
 
 type Props = {
@@ -84,10 +85,12 @@ export function EntryActions({ open, isLooking, onEnter, act, takeOut, onClose, 
   const pending = offers === undefined;
   const { actions, hotkey } = offers ?? { actions: [], hotkey: null };
 
-  // An app goes at the end. The input is the same one before they are known and after, or what is
-  // composed in it would be cut off.
-  const goes = actions.filter(({ action }) => action === "uninstall");
-  const others = actions.filter(({ action }) => action !== "uninstall");
+  // An app goes at the end, and the settings of a feature have more of it than its hotkey, so they
+  // are below that. The input is the same one before they are known and after, or what is composed
+  // in it would be cut off.
+  const isLast = ({ action }: Offer) => action === "uninstall" || action === "openSettings";
+  const last = actions.filter(isLast);
+  const others = actions.filter((offer) => !isLast(offer));
   return (
     <ActionsPlace pending={pending}>
       <HotkeyActions
@@ -96,7 +99,7 @@ export function EntryActions({ open, isLooking, onEnter, act, takeOut, onClose, 
         hotkey={hotkey}
         pending={pending}
         before={[enter, ...ofItem(hit, others)]}
-        after={ofItem(hit, goes)}
+        after={ofItem(hit, last)}
         isFree={() => !isLooking()}
         onClose={onClose}
         {...props}

@@ -13,7 +13,6 @@ import {
   displays,
   hide,
   itemsChanged,
-  log,
   menu,
   menuItems,
   nova,
@@ -93,11 +92,8 @@ test("keeps to the app the actions were opened for when the list changes under t
   expect(callsOf("run_item").map((call) => call.args.id)).toEqual([numbers.id]);
 });
 
-test.each([
-  ["a setting", displays],
-  ["what Hako can do", log],
-])("opens nothing on ⌘K for %s, which has no actions", async (_, hit) => {
-  rust.answer = () => [hit];
+test("opens nothing on ⌘K for a setting of macOS, which has no actions", async () => {
+  rust.answer = () => [displays];
   await start();
 
   await pressCommandK();

@@ -159,6 +159,7 @@ pub fn run() {
         ]))
         .manage(base::permissions::steps::State::default())
         .manage(app::quit::State::default())
+        .manage(app::settings::State::default())
         .manage(app::welcome::State::default())
         .manage(features::emoji::screen::State::default())
         .manage(features::switcher::State::new(Arc::clone(&icons)))
@@ -276,6 +277,7 @@ pub fn run() {
             app::settings::read_settings,
             app::settings::change_settings,
             app::settings::open_repository,
+            app::settings::take_settings_page,
             base::hotkey::choose_hotkey,
             base::hotkey::stop_choosing_hotkey,
             base::hotkey::replace_hotkey,
@@ -374,6 +376,7 @@ pub fn run() {
             features::extensions::install::on_window_event(window, event);
             base::ai::on_window_event(window, event);
             app::quit::on_window_event(window, event);
+            app::settings::on_window_event(window, event);
             features::switcher::on_window_event(window, event);
             #[cfg(feature = "bots")]
             features::bots::screen::on_window_event(window, event);

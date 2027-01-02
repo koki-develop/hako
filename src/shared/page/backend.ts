@@ -28,6 +28,11 @@ export type Action =
   | "clipboardHistory"
   | "emoji"
   | "switcher"
+  | "bots"
+  | "settings"
+  | "log"
+  | "restart"
+  | "checkForUpdates"
   | "leftHalf"
   | "rightHalf"
   | "topHalf"
@@ -39,8 +44,9 @@ export type AppId = `app:${string}`;
 
 // What the hotkeys read as, such as "⌥ Space", or null for an action without one.
 // macOS before 26 has no way to switch between windows, so its action is not there.
-export type Hotkeys = Record<Exclude<Action, "switcher">, string | null> & {
+export type Hotkeys = Record<Exclude<Action, "switcher" | "bots">, string | null> & {
   switcher?: string | null;
+  bots?: string | null;
 };
 
 // How long the clipboard history keeps what was copied.

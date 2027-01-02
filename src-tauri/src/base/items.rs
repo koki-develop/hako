@@ -96,13 +96,18 @@ pub enum Action {
     Uninstall,
     /// The same, for an extension, which is a folder of the user's own.
     UninstallExtension,
+    /// Opens the settings of Hako at the page of what the item is of.
+    OpenSettings,
 }
 
 impl Action {
     /// What the user has to give Hako for it.
     pub fn needs(self) -> &'static [Permission] {
         match self {
-            Action::Quit | Action::ForceQuit | Action::UninstallExtension => &[],
+            Action::Quit
+            | Action::ForceQuit
+            | Action::UninstallExtension
+            | Action::OpenSettings => &[],
             Action::Uninstall => &[Permission::ControlFinder],
         }
     }

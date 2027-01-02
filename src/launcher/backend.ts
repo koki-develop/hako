@@ -8,7 +8,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-import type { AppId } from "../shared/page/backend";
+import type { Action, AppId } from "../shared/page/backend";
 import type { WindowSize } from "./windowSize";
 
 // What an item cannot run without: that the AI features are turned on, or a permission.
@@ -58,7 +58,7 @@ export function runItem(id: string): Promise<void> {
 }
 
 // What can be done with an item besides running it.
-export type ItemAction = "quit" | "forceQuit" | "uninstall" | "uninstallExtension";
+export type ItemAction = "quit" | "forceQuit" | "uninstall" | "uninstallExtension" | "openSettings";
 
 // An action, and whether the user gave Hako the permissions it needs.
 export type Offer = { action: ItemAction; permitted: boolean };
@@ -83,8 +83,9 @@ export function takeAnswer(answer: string, how: TakeAnswer): Promise<void> {
   return invoke("take_answer", { answer, how });
 }
 
-// An app that can have a hotkey, and what it reads as when it has one.
-export type ItemHotkey = { id: AppId; hotkey: string | null };
+// What the hotkey of an item is asked for by, which is not the id of the item for what Hako does
+// itself, and what it reads as when there is one.
+export type ItemHotkey = { id: AppId | Action; hotkey: string | null };
 
 // The hotkey of an item, or null for an item that can have none.
 export function hotkeyOfItem(id: string): Promise<ItemHotkey | null> {

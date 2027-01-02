@@ -62,8 +62,8 @@ pub struct Action {
     pub name: &'static str,
     /// The name its hotkey is kept under, so it never changes.
     pub setting: &'static str,
-    /// Its hotkey until the user chooses one.
-    pub first: Hotkey,
+    /// Its hotkey until the user chooses one, or none until then.
+    pub first: Option<Hotkey>,
     /// The id of the item of the launcher that does the same, which its hotkey shows on.
     pub item: Option<String>,
     pub pressed: Pressed,
@@ -75,7 +75,8 @@ pub struct Extra {
     pub pressed: fn(&AppHandle),
 }
 
-/// Items of the launcher of one kind, each of which the user can give a hotkey.
+/// Items of the launcher of one kind, each of which the user can give a hotkey, though Hako has
+/// no [`Action`] for it.
 pub trait OfItems: Send + Sync {
     /// The kind of the items.
     fn kind(&self) -> &'static str;
@@ -118,8 +119,7 @@ pub type Names = BTreeMap<Name, Option<String>>;
 pub struct InUse {
     hotkey: String,
     by: Name,
-    /// What the item is called that has it, if one has. The page has the other names, and
-    /// calls it an app, as nothing else can have one.
+    /// What the app is called that has it, if one has. The page has the other names.
     app: Option<String>,
     /// Whether it can be taken from that action ([`replace_hotkey`]).
     replaceable: bool,
@@ -200,7 +200,7 @@ impl State {
         let launcher = Action {
             name: LAUNCHER,
             setting: SETTING_OF_THE_LAUNCHER,
-            first: Hotkey::OPTION_SPACE,
+            first: Some(Hotkey::OPTION_SPACE),
             item: None,
             pressed: Box::new(|app, _| {
                 log::info!("the hotkey of the launcher was pressed");
@@ -226,6 +226,12 @@ impl State {
         items::parse(&name.0).is_ok_and(|(kind, _)| kind == self.of_items.kind())
     }
 
+    /// The action that does the same as the item of the launcher with the `id`.
+    fn action_of_item(&self, id: &str) -> Option<&Action> {
+        let does_it = |action: &&Action| action.item.as_deref() == Some(id);
+        self.actions.iter().find(does_it)
+    }
+
     /// The id of the item of the launcher that does the same.
     fn item(&self, name: &Name) -> Option<String> {
         match self.action(name) {
@@ -247,7 +253,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<State>();
     let kept = state.actions.iter().map(|action| {
         let kept = match preferences::read(action.setting) {
-            None => Kept::First(action.first),
+            None => action.first.map_or(Kept::Chosen(None), Kept::First),
             Some(chosen) => Kept::Chosen(chosen),
         };
         (action.name.into(), kept)
@@ -417,11 +423,17 @@ fn forget(app: &AppHandle, action: &Name) {
 }
 
 /// What the launcher shows of an item that can have a hotkey and that it lists. Nothing for
-/// any other.
+/// any other. What Hako does itself goes by the name of its action.
 #[tauri::command]
 pub fn hotkey_of_item(app: AppHandle, id: String) -> Option<OfItem> {
-    let id = Name(id);
-    name_of(&app, &id)?;
+    let state = app.state::<State>();
+    let id = if let Some(action) = state.action_of_item(&id) {
+        Name::from(action.name)
+    } else {
+        let id = Name(id);
+        name_of(&app, &id)?;
+        id
+    };
     let hotkey = listener(&app).hotkey(&id);
     Some(OfItem {
         id,
@@ -640,7 +652,7 @@ mod tests {
         let history = Action {
             name: "clipboardHistory",
             setting: "clipboardHistoryHotkey",
-            first: Hotkey::SHIFT_COMMAND_V,
+            first: Some(Hotkey::SHIFT_COMMAND_V),
             item: Some("command:clipboard-history".to_owned()),
             pressed: Box::new(|_, _| {}),
         };
@@ -657,7 +669,7 @@ mod tests {
         let launcher = &state().actions[0];
         assert_eq!(launcher.name, "launcher");
         assert_eq!(launcher.setting, "launcherHotkey");
-        assert_eq!(launcher.first, Hotkey::OPTION_SPACE);
+        assert_eq!(launcher.first, Some(Hotkey::OPTION_SPACE));
     }
 
     #[test]
@@ -748,6 +760,16 @@ mod tests {
             serde_json::to_value(of_item).expect("JSON"),
             json!({ "id": "app:/Applications/Slack.app", "hotkey": null })
         );
+    }
+
+    #[test]
+    fn finds_the_action_that_an_item_of_hako_does() {
+        let state = state();
+        let found = |id| state.action_of_item(id).map(|action| action.name);
+        assert_eq!(found("command:clipboard-history"), Some("clipboardHistory"));
+        for id in ["clipboardHistory", "command:emoji", SLACK] {
+            assert_eq!(found(id), None, "{id}");
+        }
     }
 
     /// `null` is what the user chose, and no setting is what nobody did.

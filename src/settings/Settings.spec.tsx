@@ -1,4 +1,5 @@
 import type { Channel } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
@@ -14,6 +15,9 @@ import "./style.css";
 type Call = { command: string; args: Record<string, unknown> };
 
 let calls: Call[];
+// The page Rust wants shown, which it says once.
+let page: string | null;
+let take: () => string | null | Promise<string | null>;
 // What Rust has, and how it answers. A test can hand back a promise to decide
 // when the answer arrives.
 let kept: Values;
@@ -26,6 +30,12 @@ let choose: (onInUse: (inUse: InUse) => void) => Promise<Ended>;
 
 beforeEach(() => {
   calls = [];
+  page = null;
+  take = () => {
+    const taken = page;
+    page = null;
+    return taken;
+  };
   kept = values(false);
   version = () => "0.3.0";
   read = () => kept;
@@ -43,6 +53,7 @@ beforeEach(() => {
       calls.push({ command, args: args as Record<string, unknown> });
       if (command === "plugin:app|version") return version();
       if (command === "read_settings") return read();
+      if (command === "take_settings_page") return take();
       if (command === "change_settings")
         return change((args as { change: Partial<Values> }).change);
       if (command === "turn_ai_off") return turnOff((args as { mayStop: boolean }).mayStop);
@@ -128,6 +139,42 @@ test("asks to be shown with the name of Hako alone when the version cannot be re
   version = () => Promise.reject(new Error("no"));
   await start();
   expect(screen.getByText("Hako")).toBeTruthy();
+  expect(callsOf("window_ready")).toHaveLength(1);
+});
+
+const shown = () => screen.getByRole("heading", { level: 1 }).textContent;
+
+test("starts at the page it was opened for, which is there before the window is", async () => {
+  let give!: (page: string) => void;
+  take = () => new Promise((resolve) => (give = resolve));
+  await start();
+  expect(callsOf("window_ready")).toEqual([]);
+
+  give("emoji");
+  await settle();
+
+  expect(shown()).toBe("絵文字と記号");
+  expect(callsOf("window_ready")).toHaveLength(1);
+});
+
+test("turns to the page asked for while it is open, and stays there", async () => {
+  await start();
+  expect(shown()).toBe("一般");
+
+  page = "clipboardHistory";
+  await act(() => emit("settings-page"));
+  await settle();
+  expect(shown()).toBe("クリップボード履歴");
+
+  await act(() => emit("settings-page"));
+  await settle();
+  expect(shown()).toBe("クリップボード履歴");
+});
+
+test("shows the first page when it cannot be told of one", async () => {
+  take = () => Promise.reject(new Error("no"));
+  await start();
+  expect(shown()).toBe("一般");
   expect(callsOf("window_ready")).toHaveLength(1);
 });
 

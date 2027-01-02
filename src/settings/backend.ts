@@ -2,8 +2,20 @@
 // The names of these commands are written here and nowhere else in the page.
 
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type { AppId, Period } from "../shared/page/backend";
+
+// The page that the window is to show, by its key among the categories, once. Rust has one when
+// the launcher asked for the settings of a feature.
+export function takeSettingsPage(): Promise<string | null> {
+  return invoke("take_settings_page");
+}
+
+// Rust says so when there is one while the window is open.
+export function onSettingsPage(handler: () => void): Promise<UnlistenFn> {
+  return listen("settings-page", handler);
+}
 
 export function openRepository(): Promise<void> {
   return invoke("open_repository");

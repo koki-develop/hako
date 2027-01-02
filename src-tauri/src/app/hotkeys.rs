@@ -3,9 +3,14 @@
 
 use tauri::AppHandle;
 
-use crate::app::commands;
+use crate::app::{commands, log_file, settings, updates};
+#[cfg(feature = "bots")]
+use crate::base::ai;
 use crate::base::hotkey::Action;
 use crate::base::hotkey::key::{self, Hotkey};
+use crate::base::launcher;
+#[cfg(feature = "bots")]
+use crate::features::bots;
 use crate::features::window_management::{self, Place};
 use crate::features::{clipboard, emoji, switcher};
 
@@ -22,7 +27,7 @@ fn all() -> Vec<Action> {
         Action {
             name: "clipboardHistory",
             setting: "clipboardHistoryHotkey",
-            first: Hotkey::SHIFT_COMMAND_V,
+            first: Some(Hotkey::SHIFT_COMMAND_V),
             item: Some(commands::id(commands::CLIPBOARD_HISTORY)),
             pressed: Box::new(|app, _| {
                 log::info!("the hotkey of the clipboard history was pressed");
@@ -32,7 +37,7 @@ fn all() -> Vec<Action> {
         Action {
             name: "emoji",
             setting: "emojiHotkey",
-            first: Hotkey::CONTROL_COMMAND_SPACE,
+            first: Some(Hotkey::CONTROL_COMMAND_SPACE),
             item: Some(commands::id(commands::EMOJI)),
             pressed: Box::new(|app, _| {
                 log::info!("the hotkey of the emoji was pressed");
@@ -43,7 +48,7 @@ fn all() -> Vec<Action> {
         Action {
             name: switcher::HOTKEY,
             setting: "switcherHotkey",
-            first: Hotkey::OPTION_TAB,
+            first: Some(Hotkey::OPTION_TAB),
             item: Some(commands::id(commands::SWITCH_WINDOWS)),
             pressed: Box::new(switcher::press),
         },
@@ -62,7 +67,55 @@ fn all() -> Vec<Action> {
             key::RETURN,
             Place::Maximized,
         ),
+        #[cfg(feature = "bots")]
+        does("bots", "botsHotkey", commands::id(commands::BOTS), |app| {
+            if ai::is_on(app) {
+                bots::screen::open(app);
+            } else {
+                ai::ask(app, bots::screen::open);
+            }
+        }),
+        does(
+            "settings",
+            "settingsHotkey",
+            commands::id(commands::SETTINGS),
+            settings::open,
+        ),
+        does("log", "logHotkey", commands::id(commands::LOG), |app| {
+            // It says itself when it fails.
+            let _ = log_file::show_file(app);
+        }),
+        does(
+            "restart",
+            "restartHotkey",
+            commands::id(commands::RESTART),
+            |app| {
+                launcher::hide(app);
+                updates::restart(app);
+            },
+        ),
+        does(
+            "checkForUpdates",
+            "checkForUpdatesHotkey",
+            updates::ask_id(),
+            updates::ask_by_hotkey,
+        ),
     ]
+}
+
+/// Does what the item of the launcher with the id does, which takes the launcher to show.
+/// It has no hotkey until the user gives it one.
+fn does(name: &'static str, setting: &'static str, item: String, does: fn(&AppHandle)) -> Action {
+    Action {
+        name,
+        setting,
+        first: None,
+        item: Some(item),
+        pressed: Box::new(move |app, _| {
+            log::info!("the hotkey of {name} was pressed");
+            does(app);
+        }),
+    }
 }
 
 /// Moves the window the user works in there.
@@ -70,7 +123,7 @@ fn moves(name: &'static str, setting: &'static str, key: u16, to: Place) -> Acti
     Action {
         name,
         setting,
-        first: Hotkey::control_option(key),
+        first: Some(Hotkey::control_option(key)),
         item: window_management::item(to),
         pressed: Box::new(move |app: &AppHandle, _| {
             log::info!("the hotkey to move a window was pressed: {to:?}");
@@ -104,6 +157,12 @@ mod tests {
                 ("topHalf", "topHalfHotkey"),
                 ("bottomHalf", "bottomHalfHotkey"),
                 ("maximized", "maximizedHotkey"),
+                #[cfg(feature = "bots")]
+                ("bots", "botsHotkey"),
+                ("settings", "settingsHotkey"),
+                ("log", "logHotkey"),
+                ("restart", "restartHotkey"),
+                ("checkForUpdates", "checkForUpdatesHotkey"),
             ]
         );
     }
@@ -112,6 +171,7 @@ mod tests {
     #[test]
     fn a_hotkey_shows_on_the_item_that_does_the_same() {
         let listed: Vec<String> = [
+            Commands::new().listed(),
             Commands::all().listed(),
             window_management::Actions::new().listed(),
         ]
@@ -130,10 +190,17 @@ mod tests {
                 Some("window:topHalf"),
                 Some("window:bottomHalf"),
                 Some("window:maximized"),
+                #[cfg(feature = "bots")]
+                Some("command:bots"),
+                Some("command:settings"),
+                Some("command:log"),
+                Some("command:restart"),
+                Some("update:ask"),
             ]
         );
         for id in ids.into_iter().flatten() {
-            assert!(listed.contains(&id), "{id}");
+            // It is listed when it can be done, as `offers.rs` checks.
+            assert!(listed.contains(&id) || id == updates::ask_id(), "{id}");
         }
     }
 
@@ -141,7 +208,8 @@ mod tests {
     fn the_first_hotkeys_are_those_the_design_has() {
         let first: Vec<_> = all()
             .iter()
-            .map(|action| action.first.name(|_| Some("v".to_owned())))
+            .filter_map(|action| action.first)
+            .map(|first| first.name(|_| Some("v".to_owned())))
             .collect();
         assert_eq!(
             first,
@@ -154,6 +222,23 @@ mod tests {
                 "⌃ ⌥ ↑",
                 "⌃ ⌥ ↓",
                 "⌃ ⌥ ↩"
+            ]
+        );
+        // Those of Hako itself take no keys from the other apps until the user gives them some.
+        let without: Vec<_> = all()
+            .iter()
+            .filter(|action| action.first.is_none())
+            .map(|action| action.name)
+            .collect();
+        assert_eq!(
+            without,
+            [
+                #[cfg(feature = "bots")]
+                "bots",
+                "settings",
+                "log",
+                "restart",
+                "checkForUpdates"
             ]
         );
     }

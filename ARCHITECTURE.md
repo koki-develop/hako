@@ -31,7 +31,7 @@ It does not call it. The one above registers, in `lib.rs`, and the one below cal
 - `icons::serve`: where the icon of an item comes from
 - `permissions::Told`: what goes by the permissions, each time that they were read
 - `hotkey::Action`: what a hotkey does. All but the one of the launcher are in `app/hotkeys.rs`
-- `hotkey::OfItems`: the items of the launcher that the user can give a hotkey
+- `hotkey::OfItems`: the items of the launcher that have no `hotkey::Action`, which the user can give a hotkey: the apps
 - `hotkey::AlsoForTheLauncher`: the window of the first start, which waits for the hotkey of the launcher
 - `launcher::Part`: a feature with a screen in the launcher
 - `launcher::Over`: what shows over the launcher, which is the clipboard history

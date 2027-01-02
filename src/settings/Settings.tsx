@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { windowReady } from "../shared/page/backend";
 import { useSettings } from "../shared/page/useSettings";
 import { PushButton, RowButton } from "../shared/ui/buttons";
-import { getVersion, openRepository } from "./backend";
+import { getVersion, onSettingsPage, openRepository, takeSettingsPage } from "./backend";
 import { categories } from "./categories";
 import { useUsesPointer } from "./useUsesPointer";
 
@@ -15,6 +15,7 @@ function Settings() {
   const [category, setCategory] = useState(categories[0]);
   const [version, setVersion] = useState<string>();
   const [versionRead, setVersionRead] = useState(false);
+  const [paged, setPaged] = useState(false);
   const usesPointer = useUsesPointer();
 
   useEffect(() => {
@@ -23,8 +24,24 @@ function Settings() {
       .then(() => setVersionRead(true));
   }, []);
 
-  // The window is out of sight until then, so it never shows half filled.
-  const ready = read && versionRead;
+  useEffect(() => {
+    const turn = () =>
+      takeSettingsPage()
+        .then((key) => {
+          const asked = categories.find((listed) => listed.key === key);
+          if (asked) setCategory(asked);
+        })
+        // Rust records its failures, and the window shows the first page.
+        .catch(() => {});
+    const listening = onSettingsPage(() => void turn());
+    // None is missed in between.
+    void listening.then(turn).then(() => setPaged(true));
+    return () => void listening.then((stop) => stop());
+  }, []);
+
+  // The window is out of sight until then, so it never shows half filled, nor a page before the
+  // one it was opened for.
+  const ready = read && versionRead && paged;
   useEffect(() => {
     if (ready) void windowReady();
   }, [ready]);

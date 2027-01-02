@@ -117,6 +117,11 @@ impl Source for Actions {
         Listed::complete(Arc::clone(&self.items))
     }
 
+    /// The page has no more than the hotkey to offer of them.
+    fn has_actions(&self) -> bool {
+        true
+    }
+
     fn run(&self, app: &AppHandle, key: &str) -> Outcome {
         let Some(place) = find(key) else {
             let error = format!("no window can be moved to {key}");

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useChoosing } from "../shared/keys/useChoosing";
-import type { AppId, How } from "../shared/page/backend";
+import type { How } from "../shared/page/backend";
 import type { Action } from "./ActionRow";
 import { Actions } from "./Actions";
 import { hotkeyOfItem, type ItemHotkey } from "./backend";
@@ -36,7 +36,7 @@ type Props = {
   onResize: (anew: boolean) => void;
 };
 
-// What can be done with an app, its hotkey among it, which is chosen in the place of
+// What can be done with an item, its hotkey among it, which is chosen in the place of
 // the list.
 export function HotkeyActions({ id, name, hotkey: first, pending, ...props }: Props) {
   const { before, after, isFree, onClose, onChosen, onResize } = props;
@@ -54,8 +54,9 @@ export function HotkeyActions({ id, name, hotkey: first, pending, ...props }: Pr
     const found = await hotkeyOfItem(id);
     if (found) setBecame(found.hotkey);
   }, [id]);
-  // Only an app can have a hotkey, and no other is asked about.
-  const { inUse, start, replace, remove } = useChoosing(id as AppId, update);
+  // Without one there is no row to choose it from, so the id of the item is asked about never.
+  const of = first?.id ?? (id as ItemHotkey["id"]);
+  const { inUse, start, replace, remove } = useChoosing(of, update);
 
   useEffect(() => {
     here.current = true;
@@ -99,6 +100,7 @@ export function HotkeyActions({ id, name, hotkey: first, pending, ...props }: Pr
   }
   return (
     <ChooseHotkey
+      of={of}
       name={name}
       hotkey={now}
       chosen={step === "chosen"}
