@@ -154,7 +154,8 @@ extension Checks {
                     for: "the card goes with the window", in: hako,
                     seen: "\(String(describing: TranslationCard.frame(of: hako)))"
                 ) { TranslationCard.frame(of: hako) == before?.offsetBy(dx: 70, dy: 50) }
-                try await Keyboard.type("x")
+                // TextEdit offers to correct a letter on its own, and does not quit then.
+                try await Keyboard.press(.delete)
                 try await TranslationCard.waitClosed(hako, "it closes once the text is another")
             }
         }
