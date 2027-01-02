@@ -173,39 +173,6 @@ extension Checks {
             }
         }
 
-        @Test func inFieldsOfSafari() async throws {
-            try await with(.light, short) { hako in
-                let plain = """
-                    <title>page-ready</title><textarea id=t style="width:600px;height:80px">\(paragraphs[0])</textarea>
-                    <script>t.focus()</script>
-                    """
-                for (name, html) in [("plain", plain), ("chat", chat), ("page", page)] {
-                    try await Browser.open(html: html, ready: "page-ready")
-                    try await pause(.seconds(1), while: "the field has the keyboard")
-                    try await Keyboard.press(.a, .maskCommand)
-                    try await Keyboard.press(.j, .maskCommand)
-                    try await wait(for: "the card", in: hako, timeout: .seconds(60)) {
-                        TranslationCard.frame(of: hako) != nil
-                    }
-                    print("CARET \(name)", TranslationCard.frame(of: hako) ?? .zero)
-                    try await pause(.seconds(8), while: "Safari says more")
-                    print("CARET \(name)", TranslationCard.texts(in: hako))
-                    try await Keyboard.press(.enter)
-                    try await pause(.seconds(2), while: "it is replaced")
-                    print("CARET \(name) after", TranslationCard.frame(of: hako) ?? .zero)
-                    try await Keyboard.press(.escape)
-                    try Browser.quit()
-                }
-                let chrome = try await openChrome(chat, hako)
-                defer { kill(chrome.processIdentifier, SIGKILL) }
-                try await pause(.seconds(4), while: "the page takes the keyboard")
-                try await Keyboard.press(.a, .maskCommand)
-                try await Keyboard.press(.j, .maskCommand)
-                try await pause(.seconds(8), while: "Chrome says more")
-                throw CheckFailure("only for the record")
-            }
-        }
-
         @Test(arguments: [MacLook.Mode.light, .dark])
         func ofReplacing(mode: MacLook.Mode) async throws {
             try await with(mode, short) { hako in

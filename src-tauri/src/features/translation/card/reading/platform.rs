@@ -108,7 +108,6 @@ mod imp {
         fn have_copied(&mut self, says_nothing: bool) -> Option<Selected> {
             // Without a window, there is nothing to copy, and the key for it would beep.
             let window = frame(&*part_of(&self.app, FOCUSED_WINDOW)?)?;
-            log::info!("SAYS it copies");
             let borrowed::Copied {
                 text,
                 is_of_vs_code,
@@ -139,22 +138,11 @@ mod imp {
         /// The part with the text that was copied, once the app says more.
         fn find_copied(&mut self) {
             let Some(copied) = &self.copied else {
-                log::info!("SAYS nothing was copied to look for");
                 return;
             };
             let Some(element) = part_of(&self.app, FOCUSED) else {
-                log::info!("SAYS no element yet");
                 return;
             };
-            log::info!(
-                "SAYS then role {:?} selected {:?} same {:?} marker {:?} range {:?} field {}",
-                text_of(&element, ROLE),
-                selected_in(&element).map(|text| text.map(|text| text.len())),
-                selected_in(&element).map(|text| text.map(|text| is_same(&text, copied))),
-                bounds(&element, RANGES[0]),
-                bounds(&element, RANGES[1]),
-                accessibility::can_be_written(&element, VALUE)
-            );
             if let Ok(Some(text)) = selected_in(&element)
                 && is_same(&text, copied)
             {
@@ -175,17 +163,9 @@ mod imp {
                 Err(_) => return None,
             };
             let Some(element) = element.map(|one| accessibility::in_time(one, WAIT)) else {
-                log::info!("SAYS no element has the keyboard");
                 return self.have_copied(true);
             };
             // Firefox has its window have the keyboard.
-            log::info!(
-                "SAYS role {:?} selected {:?} marker {:?} range {:?}",
-                text_of(&element, ROLE),
-                selected_in(&element).map(|text| text.map(|text| text.len())),
-                bounds(&element, RANGES[0]),
-                bounds(&element, RANGES[1])
-            );
             if accessibility::is_a_window(&element) == Ok(true) {
                 return self.have_copied(false);
             }
