@@ -34,6 +34,7 @@ mod imp {
     /// What the user presses to scroll: the bar, or a part of it.
     const SCROLL_BAR: &str = "AXScrollBar";
     const SCROLL_AREA: &str = "AXScrollArea";
+    const BAR_OF_AREA: &str = "AXVerticalScrollBar";
     const PARENT: &str = "AXParent";
     /// A page, which a browser does not have in a part that scrolls.
     const PAGE: &str = "AXWebArea";
@@ -329,9 +330,11 @@ mod imp {
         /// around it. A window can be partly past the edge of the display.
         fn in_sight(&self) -> Option<Frame> {
             let text = self.whole()?;
-            let around = self.window.iter().chain(&self.areas);
-            let shown = around
-                .filter_map(|one| frame(one))
+            let window = self.window.as_deref().and_then(frame);
+            let areas = self.areas.iter().filter_map(|one| seen_of(one));
+            let shown = window
+                .into_iter()
+                .chain(areas)
                 .try_fold(text, |text, around| text.within(around))?;
             // Chromium has one that is out of sight be a line at the edge.
             (shown.height > 1.0 && shown.width > 1.0 && is_on_a_display(shown)).then_some(shown)
@@ -446,6 +449,21 @@ mod imp {
             y: at.origin.y,
             width: at.size.width,
             height: at.size.height,
+        })
+    }
+
+    /// The part of what scrolls that shows. It can go on below the toolbar of its window, where
+    /// the bar to scroll it does not.
+    fn seen_of(area: &AXUIElement) -> Option<Frame> {
+        let whole = frame(area)?;
+        let bar = part_of(area, BAR_OF_AREA).and_then(|bar| frame(&bar));
+        let Some(bar) = bar.filter(|bar| bar.height > 0.0 && whole.within(*bar).is_some()) else {
+            return Some(whole);
+        };
+        whole.within(Frame {
+            x: whole.x,
+            width: whole.width,
+            ..bar
         })
     }
 

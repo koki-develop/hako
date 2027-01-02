@@ -13,7 +13,7 @@ mod showing;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use tauri::ipc::Channel;
@@ -28,6 +28,7 @@ use crate::base::{ai, launcher, windows};
 use crate::support::beep::beep;
 use crate::support::displays;
 use crate::support::keyboard;
+use crate::support::motion;
 use crate::support::panel::Panel;
 use crate::support::placement::{Frame, Point, Screen};
 use hands::Hands;
@@ -75,6 +76,8 @@ struct Now {
     up: Option<Up>,
     /// Whether Enter is for the card, and not for the app in front.
     has_enter: bool,
+    /// The card that fades away, by its number.
+    leaving: Option<u64>,
 }
 
 /// The user asked for a translation, and what of is on its way.
@@ -307,6 +310,7 @@ fn begin(app: &AppHandle, finding: Finding, selected: Selected) {
         return;
     }
     close(app);
+    let_leave(app);
     let Some(screen) = Screen::of(selected.at, &displays::screens()) else {
         log::error!("no display is connected to show a translation on");
         return;
@@ -465,13 +469,51 @@ fn change(app: &AppHandle, number: u64, change: impl FnOnce(&mut Up) -> Option<D
             close(app);
             return;
         }
-        Some(Do::Show) => PANEL.show_beside().and_then(|()| PANEL.redraw_shadow()),
-        Some(Do::Hide) => PANEL.hide(),
+        Some(Do::Show) => PANEL
+            .redraw_shadow()
+            .and_then(|()| PANEL.show_beside(motion::time(motion::COMES_IN))),
+        Some(Do::Hide) => {
+            fade_away(app, move |app| hide(app, number));
+            Ok(())
+        }
     };
     if let Err(error) = done {
         log::error!("failed to go on with the card of a translation: {error}");
     }
     lend_keys(app);
+}
+
+/// Has the card fade away, and calls `then` after that. One with the keyboard goes at once, as
+/// what the user types next is for the app.
+fn fade_away(app: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static) {
+    let takes = if PANEL.has_keyboard().unwrap_or(false) {
+        Duration::ZERO
+    } else {
+        motion::time(motion::GOES_IN)
+    };
+    if let Err(error) = PANEL.fade_away(takes) {
+        log::error!("failed to have the card of a translation fade away: {error}");
+    }
+    if takes.is_zero() {
+        then(app);
+        return;
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(takes);
+        on_main_thread(&app, then);
+    });
+}
+
+/// Hides the card with the number, unless it is back in sight.
+fn hide(app: &AppHandle, number: u64) {
+    let is_hidden = now(app)
+        .up
+        .as_ref()
+        .is_some_and(|up| up.number == number && !up.showing.is_seen());
+    if is_hidden && let Err(error) = PANEL.hide() {
+        log::error!("failed to hide the card of a translation: {error}");
+    }
 }
 
 /// Takes Escape from the app in front for as long as the card is in sight. A window of Hako
@@ -578,7 +620,7 @@ fn give_up_keyboard() {
     let given = PANEL
         .set_takes_keyboard(false)
         .and_then(|()| PANEL.hide())
-        .and_then(|()| PANEL.show_beside());
+        .and_then(|()| PANEL.show_beside(Duration::ZERO));
     if let Err(error) = given {
         log::error!("failed to give the keyboard back to an app: {error}");
     }
@@ -625,16 +667,39 @@ fn lost_keyboard() {
     let _ = PANEL.set_takes_keyboard(false);
 }
 
-/// Closes the card, and ends what is on its way for it. On the main thread.
+/// Closes the card, which fades away when it is in sight. On the main thread.
 pub fn close(app: &AppHandle) {
     let up = now(app).up.take();
-    let Some(up) = up else {
+    let Some(Up {
+        number, showing, ..
+    }) = up
+    else {
+        return;
+    };
+    lend_keys(app);
+    now(app).leaving = Some(number);
+    if !showing.is_seen() {
+        let_leave(app);
+        return;
+    }
+    fade_away(app, move |app| {
+        // Another can have taken its place.
+        if now(app).leaving == Some(number) {
+            let_leave(app);
+        }
+    });
+}
+
+/// Ends the card that fades away, and what was on its way for it. What it shows stays as it is
+/// until then.
+fn let_leave(app: &AppHandle) {
+    let leaving = now(app).leaving.take();
+    let Some(number) = leaving else {
         return;
     };
     Which::Card.desk(app).stop();
     Which::Card.desk(app).leave();
-    lend_keys(app);
-    if let Some(window) = window(app, up.number) {
+    if let Some(window) = window(app, number) {
         let_go(&window);
     }
 }
@@ -643,6 +708,7 @@ pub fn close(app: &AppHandle) {
 pub fn turn_off(app: &AppHandle) {
     now(app).finding = None;
     close(app);
+    let_leave(app);
 }
 
 /// What the card waited for is there: a download, or the user signed in.
@@ -657,7 +723,8 @@ pub fn waited(app: &AppHandle) {
 
 /// Whether a card is there, in sight or not.
 pub fn is_up(app: &AppHandle) -> bool {
-    now(app).up.is_some()
+    let now = now(app);
+    now.up.is_some() || now.leaving.is_some()
 }
 
 /// Looks now and then whether the card was out of sight for so long that it closes.
