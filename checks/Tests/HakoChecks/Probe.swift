@@ -67,14 +67,19 @@ extension Checks {
             try await welcome(round, way: 2, busy: round % 2 == 0)
         }
 
-        /// Short of memory, with the window shown 3 s after its page has drawn: let go at
-        /// once (3), when it shows as today (4), and when it is seen (5).
-        @Test("the welcome short of memory", arguments: 1...18)
+        /// Short of memory, with the window shown 3 s after its page has drawn: let go when
+        /// it shows as today (4), and when it is seen (5).
+        @Test("the welcome short of memory", arguments: 1...40)
         func short(_ round: Int) async throws {
             if round == 1 { try await squeeze() }
-            say("VM " + output("/usr/bin/vm_stat", []))
-            try await welcome(round, way: 3 + round % 3, busy: false)
-            say("VM " + output("/usr/bin/vm_stat", []))
+            try await welcome(round, way: 4 + round % 2, busy: false)
+        }
+
+        /// Short of memory, with nothing put off: as it is (0), and let go when seen (1).
+        @Test("the welcome short of memory at once", arguments: 1...60)
+        func shortAtOnce(_ round: Int) async throws {
+            if round == 1 { try await squeeze() }
+            try await welcome(round, way: round % 2, busy: false)
         }
 
         func welcome(_ round: Int, way: Int, busy: Bool) async throws {
