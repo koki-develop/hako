@@ -4,8 +4,8 @@
 //! with ⌘Tab too; when the last one closes, Hako goes back to the menu bar
 //! alone.
 //!
-//! `tauri.conf.json` declares each, and only the one of the Bots has a button that
-//! puts it away in the Dock. One is made when it is asked for, out of sight, shows once its page
+//! `tauri.conf.json` declares each, and which of them has a button that puts it away in the
+//! Dock. One is made when it is asked for, out of sight, shows once its page
 //! has drawn what it has to show, and is gone when it closes. One that was open in the Hako
 //! before can open where it was ([`reopen`]).
 
@@ -62,9 +62,10 @@ pub fn open(app: &AppHandle, label: &str) -> bool {
     open_at(app, label, None)
 }
 
-/// The same, with the window at this place as it is made, unless that is on no display any
-/// more.
+/// The same, with the window at this place as it is made, unless the user could not move it
+/// there, as on a display that is gone.
 pub fn open_at(app: &AppHandle, label: &str, frame: Option<Frame>) -> bool {
+    let frame = frame.filter(|frame| is_in_reach(app, frame));
     log::info!("the window of {label} is asked for");
     launcher::hide(app);
     // The lock is let go before a window is touched, which can come back here.
@@ -174,10 +175,6 @@ fn make_and_wait(app: &AppHandle, label: &str, window: u64, frame: Option<Frame>
 fn try_make(app: &AppHandle, label: &str, frame: Option<Frame>) -> tauri::Result<()> {
     let config = config(app, label);
     let mut builder = WebviewWindowBuilder::from_config(app, config)?;
-    let frame = match frame {
-        Some(frame) if is_in_reach(app, &frame)? => Some(frame),
-        _ => None,
-    };
     if let Some(frame) = frame {
         builder = builder
             .position(frame.x, frame.y)
@@ -194,14 +191,16 @@ fn try_make(app: &AppHandle, label: &str, frame: Option<Frame>) -> tauri::Result
     AsRef::<Webview>::as_ref(&window).set_focus()
 }
 
-/// Whether a window there has its top on a display, where the user can move it.
-fn is_in_reach(app: &AppHandle, frame: &Frame) -> tauri::Result<bool> {
-    let middle = placement::Point {
-        x: frame.x + frame.width / 2.0,
+/// Whether some of the top of a window there is on a display.
+fn is_in_reach(app: &AppHandle, frame: &Frame) -> bool {
+    let top = placement::Frame {
+        x: frame.x,
         y: frame.y,
+        width: frame.width,
+        height: 1.0,
     };
-    let on = displays::place(app, |_, _, displays| placement::is_on(middle, displays))?;
-    Ok(on == Some(true))
+    let on = displays::place(app, |_, _, displays| placement::is_on(top, displays));
+    on.ok().flatten() == Some(true)
 }
 
 /// Hides the buttons macOS draws, of a window that has its own to close it. ⌘W still does.

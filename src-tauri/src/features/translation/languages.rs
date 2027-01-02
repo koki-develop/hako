@@ -87,8 +87,7 @@ const KANA: usize = 20;
 
 pub fn kind_of(text: &str) -> Kind {
     let (mut kana, mut kanji, mut others) = (0, 0, 0);
-    let words = text.split_whitespace().filter(|word| !word.contains("://"));
-    for word in words {
+    for word in without_addresses(text).split_whitespace() {
         let mut before = None;
         for letter in word.chars().map(script).chain(iter::once(None)) {
             match letter {
@@ -108,6 +107,19 @@ pub fn kind_of(text: &str) -> Kind {
         _ if kanji == all => Kind::Kanji,
         _ => Kind::Other,
     }
+}
+
+/// Japanese has no space around an address.
+fn without_addresses(text: &str) -> String {
+    let mut parts = text.split("://");
+    let mut rest = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let scheme = rest.trim_end_matches(|letter: char| letter.is_ascii_alphanumeric());
+        rest.truncate(scheme.len());
+        rest.push(' ');
+        rest.push_str(part.trim_start_matches(|letter: char| letter.is_ascii_graphic()));
+    }
+    rest
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -149,6 +161,10 @@ mod tests {
             // Names in English, and an address, change nothing.
             ("Claude Code を Mac に install する", Kind::Japanese),
             ("これ https://example.com/a/very/long/path", Kind::Japanese),
+            (
+                "詳細はhttps://example.com/docsを見てください Claude Code",
+                Kind::Japanese,
+            ),
             ("ｶﾀｶﾅ", Kind::Japanese),
             (
                 "Please see the 絵文字 picker in the settings of the app",
@@ -160,6 +176,7 @@ mod tests {
             ),
             ("내일 릴리스는 연기합니다.", Kind::Other),
             ("我们明天发布 Hako", Kind::Other),
+            ("请看https://example.com/a", Kind::Kanji),
             ("了解", Kind::Kanji),
             ("明天的发布推迟了。", Kind::Kanji),
             ("", Kind::None),

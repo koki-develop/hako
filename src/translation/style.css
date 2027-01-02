@@ -6,6 +6,7 @@
 
   /* How far what is read is from the edges. */
   --room: 20px;
+  --first-line: calc(var(--text-body) * var(--lines-few));
 }
 
 html,
@@ -54,6 +55,11 @@ button {
 button:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;
+}
+
+.text:not(textarea):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
 }
 
 /* The buttons of the window are in the middle of it, and the language is in one line with them. */
@@ -127,13 +133,13 @@ section:last-child > .text {
   position: relative;
   flex-wrap: wrap;
   row-gap: 0;
-  min-height: 1lh;
+  min-height: var(--first-line);
   padding-left: 22px;
 }
 
 .text > .working > .spinner {
   position: absolute;
-  top: calc((1lh - 12px) / 2);
+  top: calc((var(--first-line) - 12px) / 2);
   left: 0;
 }
 
@@ -236,7 +242,7 @@ section:last-child > .text {
 }
 
 :is(.target > button, .copy):active {
-  background: var(--fill);
+  background: var(--fill-lit);
 }
 
 .target > button[aria-expanded="true"] {

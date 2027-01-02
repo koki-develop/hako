@@ -128,6 +128,7 @@ test("shows the translation as it comes, and says it once all of it is there", a
   expect(said()).not.toContain("It is late.");
   await see({ shown: whole(TEXT, "It is late.") });
   expect(said()).toContain("It is late.");
+  expect(screen.getAllByText("It is late.").map(({ lang }) => lang)).toEqual(["en", "en"]);
 });
 
 test("a translation of what was there before is quiet", async () => {

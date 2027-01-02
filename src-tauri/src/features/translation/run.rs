@@ -25,8 +25,9 @@ pub type Get = dyn Fn(&dyn Fn(u64, u64)) -> Result<Got, No> + Send + Sync;
 /// What comes of it on the way.
 #[derive(Debug, PartialEq, Eq)]
 pub enum News {
-    /// How far the download of Claude Code is.
-    Downloads(String),
+    /// How far the download of Claude Code is, which every translation waits for. None once
+    /// it is over.
+    Downloads(Option<String>),
     More(String),
     /// What came so far does not count any more.
     Anew,
@@ -73,8 +74,10 @@ pub fn translate(
     (text, into, model): (&str, Language, Model),
     tell: &(dyn Fn(News) + Sync),
 ) -> Ended {
-    let downloads = |got, whole| tell(News::Downloads(words::so_far(got, whole)));
-    let claude_code = match get(&downloads) {
+    let downloads = |got, whole| tell(News::Downloads(Some(words::so_far(got, whole))));
+    let claude_code = get(&downloads);
+    tell(News::Downloads(None));
+    let claude_code = match claude_code {
         Ok(claude_code) => claude_code,
         Err(No::Off) => return Err(None),
         Err(No::Failed(error)) => {
@@ -139,7 +142,15 @@ pub fn sign_in(get: &Get, is_given_up: &(dyn Fn() -> bool + Sync)) -> bool {
             return false;
         }
     };
-    // It waits for as long as the page is not done, and ends once `going` is dropped.
+    wait_for(going, is_signed_in, is_given_up)
+}
+
+/// Waits for `is_signed_in`, which ends once `going` is dropped.
+fn wait_for(
+    going: Box<dyn Send>,
+    is_signed_in: Box<dyn FnOnce() -> bool>,
+    is_given_up: &(dyn Fn() -> bool + Sync),
+) -> bool {
     let (done, is_done) = mpsc::channel::<()>();
     thread::scope(|scope| {
         scope.spawn(move || {
@@ -153,4 +164,100 @@ pub fn sign_in(get: &Get, is_given_up: &(dyn Fn() -> bool + Sync)) -> bool {
         drop(done);
         is_signed_in
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    fn translated(get: &Get, asking: &Asking) -> (Vec<News>, Ended) {
+        let news = Mutex::new(Vec::new());
+        let what = ("あ", Language::English, Model::Sonnet);
+        let ended = translate(get, asking, what, &|is| news.lock().unwrap().push(is));
+        (news.into_inner().unwrap(), ended)
+    }
+
+    #[test]
+    fn says_how_far_the_download_is_and_that_it_failed() {
+        let get = |got: &dyn Fn(u64, u64)| {
+            got(98_000_000, 330_000_000);
+            Err(No::Failed("the network is down".into()))
+        };
+        let (news, ended) = translated(&get, &Asking::default());
+        let so_far = News::Downloads(Some("98 / 330 MB".into()));
+        assert_eq!(news, [so_far, News::Downloads(None)]);
+        let trouble = Trouble {
+            says: words::NOT_DOWNLOADED,
+            goes_on: Some(words::TRY_AGAIN),
+        };
+        assert_eq!(ended, Err(Some(trouble)));
+    }
+
+    #[test]
+    fn says_nothing_once_the_features_are_off() {
+        let (_, ended) = translated(&|_| Err(No::Off), &Asking::default());
+        assert_eq!(ended, Err(None));
+    }
+
+    #[test]
+    fn asks_nothing_when_it_was_stopped_during_the_download() {
+        let get = |_: &dyn Fn(u64, u64)| Ok(Got::at("/none"));
+        let asking = Asking::default();
+        asking.stop();
+        assert_eq!(translated(&get, &asking).1, Err(None));
+    }
+
+    #[test]
+    fn has_a_button_only_where_something_else_than_translating_again_helps() {
+        let of = |why| Trouble::of(&why).map(|trouble| (trouble.says, trouble.goes_on));
+        let (signed_out, used_up) = (Refusal::SignedOut, Refusal::UsedUp);
+        for (why, expected) in [
+            (Why::Stopped, None),
+            (
+                Why::Refused(signed_out),
+                Some((signed_out.says(), Some(words::SIGN_IN))),
+            ),
+            (Why::Refused(used_up), Some((used_up.says(), None))),
+            (
+                Why::TooLong,
+                Some(("文が長すぎるため翻訳できません。", None)),
+            ),
+            (
+                Why::NotStarted(String::new()),
+                Some((words::NOT_STARTED, Some(words::TRY_AGAIN))),
+            ),
+            (
+                Why::Failed(String::new()),
+                Some(("翻訳に失敗しました。", None)),
+            ),
+        ] {
+            assert_eq!(of(why), expected);
+        }
+    }
+
+    /// The page to sign in is open until what is dropped is.
+    #[test]
+    fn waits_until_the_user_signed_in_or_it_is_given_up() {
+        struct Page(Arc<AtomicBool>);
+        impl Drop for Page {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Relaxed);
+            }
+        }
+        let signed_in = wait_for(Box::new(()), Box::new(|| true), &|| false);
+        assert!(signed_in);
+
+        let is_closed = Arc::new(AtomicBool::new(false));
+        let page = Page(is_closed.clone());
+        let closes = move || {
+            while !is_closed.load(Ordering::Relaxed) {
+                thread::sleep(Duration::from_millis(5));
+            }
+            false
+        };
+        assert!(!wait_for(Box::new(page), Box::new(closes), &|| true));
+    }
 }

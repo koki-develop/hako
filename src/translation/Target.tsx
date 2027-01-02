@@ -1,18 +1,9 @@
 import { PushButton } from "../shared/ui/buttons";
 import { Menu } from "../shared/ui/Menu";
 import { useMenuButton } from "../shared/ui/useMenuButton";
-import { type Language, translateInto } from "./backend";
+import { translateInto } from "./backend";
+import { type Language, LANGUAGES } from "./languages";
 
-const LANGUAGES: Record<Language, string> = {
-  japanese: "日本語",
-  english: "英語",
-  korean: "韓国語",
-  chineseSimplified: "中国語（簡体字）",
-  chineseTraditional: "中国語（繁体字）",
-  spanish: "スペイン語",
-  french: "フランス語",
-  german: "ドイツ語",
-};
 const all = Object.keys(LANGUAGES) as Language[];
 
 type TargetProps = {
@@ -26,8 +17,8 @@ export function Target({ language, onLeave }: TargetProps) {
   const { open, close, button } = useMenuButton(onLeave);
   return (
     <div className="target">
-      <PushButton {...button} aria-label={`翻訳先: ${LANGUAGES[language]}`}>
-        {LANGUAGES[language]}
+      <PushButton {...button} aria-label={`翻訳先: ${LANGUAGES[language].name}`}>
+        {LANGUAGES[language].name}
         <svg viewBox="0 0 10 6" aria-hidden="true">
           <path d="M1.5 1l3.5 3.5L8.5 1" />
         </svg>
@@ -36,7 +27,7 @@ export function Target({ language, onLeave }: TargetProps) {
         <Menu
           label="翻訳先"
           byKey={open.byKey}
-          rows={all.map((one) => ({ name: LANGUAGES[one], chosen: one === language }))}
+          rows={all.map((one) => ({ name: LANGUAGES[one].name, chosen: one === language }))}
           onClose={close}
           onChoose={(at) => {
             close();

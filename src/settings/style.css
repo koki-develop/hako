@@ -198,7 +198,7 @@ select:focus-visible,
 }
 
 .of-ai > button:active {
-  background: var(--fill);
+  background: var(--fill-lit);
 }
 
 /* In line with the names of the rows under it. */

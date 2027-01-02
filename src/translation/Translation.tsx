@@ -15,6 +15,7 @@ import {
   stopTranslating,
   translateText,
 } from "./backend";
+import { LANGUAGES } from "./languages";
 import { Target } from "./Target";
 import { useFade } from "./useFade";
 import { useTranslation } from "./useTranslation";
@@ -118,9 +119,18 @@ function Panes({ text, sight, onWrite }: PanesProps) {
 function Result({ sight, isOld }: { sight: Sight; isOld: boolean }) {
   const { shown, translating, heldUp, trouble } = sight;
   const fades = useFade(shown?.text);
+  const tag = shown ? LANGUAGES[shown.into].tag : undefined;
   return (
     <>
-      <div ref={fades} className="text" role="region" aria-label="訳文" data-old={isOld}>
+      <div
+        ref={fades}
+        className="text"
+        role="region"
+        aria-label="訳文"
+        data-old={isOld}
+        // For the keys that scroll.
+        tabIndex={0}
+      >
         {trouble && (
           <div role="alert">
             <p className="failed">{trouble.says}</p>
@@ -135,11 +145,15 @@ function Result({ sight, isOld }: { sight: Sight; isOld: boolean }) {
             )}
           </div>
         )}
-        {shown && <div className="result">{shown.text}</div>}
+        {shown && (
+          <div className="result" lang={tag}>
+            {shown.text}
+          </div>
+        )}
         {shown?.pays && <p className="pays">{shown.pays}</p>}
         {!shown && translating !== null && (heldUp ? <HeldUp {...heldUp} /> : <Translating />)}
       </div>
-      <div className="heard" role="status">
+      <div className="heard" role="status" lang={tag}>
         {shown?.isWhole && !isOld && shown.text}
       </div>
     </>

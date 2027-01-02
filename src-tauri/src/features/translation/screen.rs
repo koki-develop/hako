@@ -354,3 +354,21 @@ pub fn copy_translation(app: AppHandle) -> bool {
     }
     copied
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// What a Hako that was released gives stays readable, so a change here is only to add.
+    #[test]
+    fn reads_what_every_hako_before_gives() {
+        let frame = json!({ "x": 1.0, "y": 2.0, "width": 820.0, "height": 400.0 });
+        for window in [json!({ "frame": frame, "among": "inFront" }), json!(null)] {
+            let given = json!({ "text": "あ", "window": window });
+            let read: Given = serde_json::from_value(given.clone()).unwrap();
+            assert_eq!(serde_json::to_value(read).unwrap(), given);
+        }
+    }
+}

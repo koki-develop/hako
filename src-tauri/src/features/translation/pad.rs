@@ -16,6 +16,9 @@ pub struct Pad {
     chosen: Option<Chosen>,
     shown: Option<Shown>,
     doing: Doing,
+    /// How far the download of Claude Code is, while there is one. It goes on when the
+    /// translation that began it is over, and the next one waits for it.
+    downloads: Option<String>,
     /// How many were begun, which tells one from the one before it.
     begun: u64,
 }
@@ -49,8 +52,6 @@ enum Doing {
         /// What it translates.
         of: String,
         asking: Asking,
-        /// How far the download of Claude Code is, while there is one.
-        downloads: Option<String>,
     },
     /// It could not be translated.
     Failed(Trouble),
@@ -111,10 +112,12 @@ impl Pad {
     /// The user changed the text.
     pub fn write(&mut self, text: String) {
         self.text = text;
+        let of_another = |shown: &Shown| !is_edited(&shown.of, &self.text);
+        let is_another = self.text.trim().is_empty() || self.shown.as_ref().is_some_and(of_another);
         let kind = kind_of(&self.text);
         let is_over = |chosen: &mut Chosen| match kind {
-            Kind::None => true,
-            Kind::Kanji => false,
+            _ if is_another => true,
+            Kind::None | Kind::Kanji => false,
             Kind::Japanese | Kind::Other => !chosen.before_text,
         };
         self.chosen.take_if(is_over);
@@ -146,7 +149,6 @@ impl Pad {
             number,
             of: self.text.clone(),
             asking: asking.clone(),
-            downloads: None,
         };
         Some(Begun {
             number,
@@ -175,16 +177,15 @@ impl Pad {
         matches!(self.doing, Doing::Translates { number, .. } if number == begun)
     }
 
-    /// Takes in what came of the one that was begun. Says whether it is still wanted.
+    /// Takes in what came of the one that was begun. Says whether that changes what shows.
     pub fn hear(&mut self, begun: &Begun, news: &News) -> bool {
+        if let News::Downloads(so_far) = news {
+            let is_new = self.downloads != *so_far;
+            self.downloads.clone_from(so_far);
+            return is_new && self.is_translating();
+        }
         if !self.is_at(begun.number) {
             return false;
-        }
-        if let (News::Downloads(so_far), Doing::Translates { downloads, .. }) =
-            (news, &mut self.doing)
-        {
-            *downloads = Some(so_far.clone());
-            return true;
         }
         let shown = self.shown.get_or_insert_with(|| Shown {
             of: begun.text.clone(),
@@ -248,9 +249,9 @@ impl Pad {
         };
         match &self.doing {
             Doing::Nothing => {}
-            Doing::Translates { of, downloads, .. } => {
+            Doing::Translates { of, .. } => {
                 sight.translating = Some(of.clone());
-                let so_far = downloads.clone().filter(|_| self.shown.is_none());
+                let so_far = self.downloads.clone();
                 sight.held_up = so_far.map(|so_far| HeldUp {
                     says: words::DOWNLOADS,
                     so_far,
@@ -260,6 +261,19 @@ impl Pad {
         }
         sight
     }
+}
+
+/// Whether a text is what someone made of another by editing it, and not one of its own: at
+/// least half of the shorter one is still there, from its start and from its end.
+fn is_edited(before: &str, now: &str) -> bool {
+    let (before, now): (Vec<char>, Vec<char>) = (before.chars().collect(), now.chars().collect());
+    let same = |pairs: &mut dyn Iterator<Item = (&char, &char)>| {
+        pairs.take_while(|(one, other)| one == other).count()
+    };
+    let shorter = before.len().min(now.len());
+    let start = same(&mut before.iter().zip(&now));
+    let end = same(&mut before.iter().rev().zip(now.iter().rev()));
+    2 * (start + end) >= shorter
 }
 
 #[cfg(test)]
@@ -356,13 +370,19 @@ mod tests {
     }
 
     #[test]
-    fn shows_how_far_a_download_is_until_there_is_something_to_read() {
+    fn shows_how_far_a_download_is_until_it_is_over() {
         let mut pad = pad(JAPANESE);
         let begun = pad.begin().unwrap();
-        pad.hear(&begun, &News::Downloads("1 / 330 MB".into()));
-        assert_eq!(pad.sight().held_up.unwrap().so_far, "1 / 330 MB");
-        pad.hear(&begun, &more("a"));
+        let downloads = |so_far: &str| News::Downloads(Some(so_far.into()));
+        assert!(pad.hear(&begun, &downloads("1 / 330 MB")));
+        assert!(!pad.hear(&begun, &downloads("1 / 330 MB")));
+        // The download of the first is the one that the second waits for.
+        let next = pad.begin().unwrap();
+        assert!(pad.hear(&begun, &downloads("2 / 330 MB")));
+        assert_eq!(pad.sight().held_up.unwrap().so_far, "2 / 330 MB");
+        assert!(pad.hear(&begun, &News::Downloads(None)));
         assert_eq!(pad.sight().held_up, None);
+        assert!(pad.is_at(next.number));
     }
 
     #[test]
@@ -406,6 +426,36 @@ mod tests {
         pad.write("See you.".into());
         assert_eq!(pad.target(), Language::German);
         pad.write(String::new());
+        assert_eq!(pad.target(), Language::English);
+    }
+
+    /// It begins with what is in no language yet.
+    #[test]
+    fn what_is_chosen_without_a_text_stays_while_one_begins() {
+        for begins in ["「", "3", "\n", "https://example.com ", "m"] {
+            let mut pad = pad("");
+            pad.choose(Language::German);
+            pad.write(begins.into());
+            pad.write("「3月は忙しいです。」".into());
+            let expected = if begins == "\n" {
+                Language::English
+            } else {
+                Language::German
+            };
+            assert_eq!(pad.target(), expected, "{begins:?}");
+        }
+    }
+
+    /// As when the window opens again, with all of the text selected.
+    #[test]
+    fn what_is_chosen_for_one_text_is_not_for_another_that_takes_its_place() {
+        let mut pad = pad("");
+        pad.choose(Language::German);
+        pad.write(JAPANESE.into());
+        translated(&mut pad, "a");
+        pad.write("明日は金曜に延期します。".into());
+        assert_eq!(pad.target(), Language::German);
+        pad.write("お世話になっております。".into());
         assert_eq!(pad.target(), Language::English);
     }
 

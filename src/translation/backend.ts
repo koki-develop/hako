@@ -3,15 +3,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-export type Language =
-  | "japanese"
-  | "english"
-  | "korean"
-  | "chineseSimplified"
-  | "chineseTraditional"
-  | "spanish"
-  | "french"
-  | "german";
+import type { Language } from "./languages";
 
 export type Shown = {
   // What it is of.
