@@ -355,14 +355,17 @@ mod tests {
         let (next, taken) = meet_with(|path| take(&path).unwrap());
         let mut next = next.0;
         let given = br#"{"ai":{"talks":{}}}"#;
-        next.write_all(&[HAS_NONE]).unwrap();
+        let (stdin, stdout) = pipe();
+        let pipes = [&stdin, &stdout].map(AsRawFd::as_raw_fd);
+        send(&next, HAS_PIPES, pipes).unwrap();
         next.write_all(&(given.len() as u64).to_le_bytes()).unwrap();
         next.write_all(given).unwrap();
         next.read_exact(&mut [0]).unwrap();
         next.write_all(&[GIVEN]).unwrap();
         drop(next);
-        let features = taken.join().unwrap().features;
-        assert_eq!(features, named(json!({ "bots": { "talks": {} } })));
+        let taken = taken.join().unwrap();
+        assert_eq!(taken.features, named(json!({ "bots": { "talks": {} } })));
+        assert!(taken.pipes.is_some());
     }
 
     /// The one before gave up, or ended, after the next one had read all.

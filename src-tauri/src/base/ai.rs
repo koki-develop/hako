@@ -2,7 +2,8 @@
 //! are off until the user turns them on, once for all, in a window that says so. Nothing
 //! in here knows of any of them. One more is added like this:
 //!
-//! - It is told of in `lib.rs`, with what it is at and how it stops ([`Feature`]).
+//! - It is told of in `lib.rs`, with what it is at, how the next Hako has it go on and how it
+//!   stops ([`Feature`]).
 //! - It gets Claude Code from [`claude_code`] alone, right before it starts it. There is
 //!   none while they are off.
 //! - Its items in the launcher say that they are of one ([`crate::base::items::Item::of_ai`]),
@@ -58,6 +59,8 @@ pub trait Feature: Send + Sync {
     /// this one, and holds it until `give` is done. After that nothing of it is touched here.
     /// When it fails, all goes on here. `give` is called once, also with nothing to give, and
     /// what it says is the answer: without that, this Hako would end and the next one too.
+    ///
+    /// Only one feature can have pipes, which are the Bots.
     ///
     /// The features after this one hand on theirs in `give`, and may ask the main thread for
     /// something. So only the last one may hold what the main thread can wait for.

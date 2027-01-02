@@ -1,4 +1,5 @@
-// Says that something is done, or is the one that is chosen.
+// Says that something is done, or is the one that is chosen. Its size and how its line is
+// drawn are up to where it is.
 export function DoneMark() {
   return (
     <svg viewBox="0 0 12 12" aria-hidden="true">
