@@ -52,15 +52,26 @@ extension Checks {
             }
         }
 
-        /// Every way in turn, each with what macOS keeps of icons thrown away first, as on
-        /// a Mac that Hako is new to.
-        @Test("the welcome", arguments: 1...40)
+        @Test("the welcome as it is", arguments: 1...24)
         func first(_ round: Int) async throws {
-            let way = round % 2
-            let name = "welcome \(round) way\(way)"
+            try await welcome(round, way: 0, busy: round % 2 == 0)
+        }
+
+        @Test("the welcome let go when it is seen", arguments: 1...24)
+        func seen(_ round: Int) async throws {
+            try await welcome(round, way: 1, busy: round % 2 == 0)
+        }
+
+        @Test("the welcome looked at", arguments: 1...24)
+        func looked(_ round: Int) async throws {
+            try await welcome(round, way: 2, busy: round % 2 == 0)
+        }
+
+        func welcome(_ round: Int, way: Int, busy: Bool) async throws {
+            let name = "welcome \(round) way\(way) \(busy ? "busy" : "idle")"
+            var hogs: [Process] = []
+            defer { for hog in hogs { hog.terminate() } }
             var from = 0.0
-            let hog = try squeeze()
-            defer { hog.terminate() }
             do {
                 let looks = try await ShowLook.film { film in
                     var frame = CGRect.zero
@@ -68,18 +79,12 @@ extension Checks {
                         japanese + ["-HakoProbe", "\(way)"], first: true, look: Self.look,
                         start: .opened,
                         before: {
-                            _ = try? run(
-                                "/usr/bin/sudo",
-                                ["/bin/rm", "-rf", "/Library/Caches/com.apple.iconservices.store"])
-                            _ = try? run(
-                                "/usr/bin/sudo",
-                                ["/usr/bin/killall", "iconservicesd", "iconservicesagent"])
-                            say("MEMORY " + output("/usr/bin/memory_pressure", ["-Q"]))
+                            if busy { hogs = try fill() }
                             from = Frame.now()
                         }
                     ) { hako in
                         try await WelcomeWindow.waitInFront(hako, "the window shows")
-                        try await pause(.seconds(5), while: "the window settles")
+                        try await pause(.seconds(way == 2 ? 5 : 2), while: "the window settles")
                         frame = try WelcomeWindow.frame(of: hako)
                         try await film.end(showing: frame)
                     }
@@ -211,17 +216,6 @@ extension Checks {
             }
         }
     }
-}
-
-/// Takes memory until macOS is short of it.
-private func squeeze() throws -> Process {
-    let hog = Process()
-    hog.executableURL = URL(fileURLWithPath: "/usr/bin/memory_pressure")
-    hog.arguments = ["-l", "warn"]
-    hog.standardOutput = FileHandle.nullDevice
-    hog.standardError = FileHandle.nullDevice
-    try hog.run()
-    return hog
 }
 
 /// Takes all processors, twice over.

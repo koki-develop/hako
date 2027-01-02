@@ -279,6 +279,9 @@ pub mod probe {
     })()"#;
 
     pub fn install(window: &WebviewWindow) {
+        if way() != 2 {
+            return;
+        }
         let _ = window.eval(INSTALL);
     }
 
@@ -287,6 +290,9 @@ pub mod probe {
         let (app, label) = (app.clone(), label.to_owned());
         let told = Arc::new(Mutex::new(Vec::<String>::new()));
         log::info!("PROBE way {} show {:.3}", way(), now());
+        if way() != 2 {
+            return;
+        }
         std::thread::spawn(move || {
             let last = Arc::new(Mutex::new((String::new(), 0.0_f64)));
             for _ in 0..260 {
