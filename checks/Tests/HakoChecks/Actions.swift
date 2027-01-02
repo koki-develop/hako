@@ -308,10 +308,21 @@ extension Checks {
                 try await apps.start(name)
                 try await withHako(japanese) { hako in
                     try await InputSource.withJapanese {
-                        // It has to show with Japanese to type with.
-                        try await showLauncher(hako)
-                        // n e k o
-                        try await Keyboard.type(codes: [45, 14, 40, 31])
+                        // It has to show with Japanese to type with, which macOS can have ready
+                        // only after the first key.
+                        try await startingOver(when: "the first key was typed without Japanese") {
+                            try await showLauncher(hako)
+                            // n e k o
+                            try await Keyboard.type(codes: [45, 14, 40, 31])
+                            try await waitView(hako, "all is typed") {
+                                $0.input.hasSuffix("こ") || $0.input == "neko"
+                            }
+                            let typed = Accessibility.view(of: hako)?.input
+                            if typed == "ねこ" { return nil }
+                            try await Keyboard.optionSpace()
+                            try await Launcher.waitHidden(hako, "Option+Space hides the launcher")
+                            return "the launcher has \(typed ?? "nothing")"
+                        }
                         try await waitView(hako, "the app is listed alone") {
                             $0.input == "ねこ" && $0.drawn == 1 && $0.selected == name
                         }
