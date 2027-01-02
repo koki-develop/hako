@@ -20,7 +20,7 @@ use super::desk::{self, Which};
 use super::screen;
 use crate::base::hotkey::{self, Extra, key::Hotkey};
 use crate::base::permissions::{self, Permission};
-use crate::base::{launcher, windows};
+use crate::base::{ai, launcher, windows};
 use crate::support::beep::beep;
 use crate::support::displays;
 use crate::support::panel::Panel;
@@ -93,6 +93,8 @@ struct Up {
     place: Place,
     size: Option<Size>,
     reader: Reader,
+    /// A window of Hako has the keyboard: the launcher, or the card.
+    is_in_hako: bool,
     _hands: Hands,
 }
 
@@ -132,10 +134,13 @@ pub fn translate_selection(app: &AppHandle, by: By) {
     });
 }
 
-/// The same for the user of the launcher, once the app they came from has the keyboard.
+/// The same for the user of the launcher, once the app they came from has the keyboard. They
+/// can have turned the AI features on in between.
 pub fn translate_from_launcher(app: &AppHandle) {
-    let handle = app.clone();
-    launcher::leave(app, move || translate_selection(&handle, By::Launcher));
+    ai::once_closed(app, |app| {
+        let handle = app.clone();
+        launcher::leave(app, move || translate_selection(&handle, By::Launcher));
+    });
 }
 
 fn find(app: &AppHandle, by: By) {
@@ -196,7 +201,7 @@ fn begin(app: &AppHandle, finding: Finding, selected: Selected) {
         .as_ref()
         .is_some_and(|up| up.showing.is_seen() && up.text == selected.text);
     if is_same {
-        take_keyboard(app);
+        take_keyboard();
         return;
     }
     close(app);
@@ -219,6 +224,7 @@ fn begin(app: &AppHandle, finding: Finding, selected: Selected) {
         place,
         size: None,
         reader,
+        is_in_hako: launcher::has_keyboard(),
         _hands: Hands::watch(selected.process, move |what| {
             heard_of_hands(&handle, number, what);
         }),
@@ -240,8 +246,7 @@ fn make(app: &AppHandle, number: u64, place: &Place) -> Result<(), String> {
         .and_then(WebviewWindowBuilder::build)
         .map_err(|error| error.to_string())?;
     windows::keep_running(window.as_ref()).map_err(|error| error.to_string())?;
-    let handle = app.clone();
-    PANEL.move_in_cropped(&window, move |_| lost_keyboard(&handle))?;
+    PANEL.move_in_cropped(&window, |_| lost_keyboard())?;
     PANEL.crop(most, MENU)?;
     PANEL.show_unseen()
 }
@@ -326,11 +331,11 @@ fn change(app: &AppHandle, number: u64, change: impl FnOnce(&mut Up) -> Option<D
     lend_keys(app);
 }
 
-/// Takes Escape from the app in front for as long as the card is in sight.
+/// Takes Escape from the app in front for as long as the card is in sight. A window of Hako
+/// that has the keyboard, as the launcher over that app, has Escape for itself.
 fn lend_keys(app: &AppHandle) {
-    let is_seen = now(app).up.as_ref().is_some_and(|up| up.showing.is_seen());
-    let has_keyboard = PANEL.has_keyboard().unwrap_or(false);
-    let keys = (is_seen && !has_keyboard).then_some(Extra {
+    let is_wanted = (now(app).up.as_ref()).is_some_and(|up| up.showing.is_seen() && !up.is_in_hako);
+    let keys = is_wanted.then_some(Extra {
         hotkey: Hotkey::ESCAPE,
         pressed: pressed_escape,
     });
@@ -358,20 +363,18 @@ pub fn close_translation_card(app: AppHandle) {
     close(&app);
 }
 
-fn take_keyboard(app: &AppHandle) {
+fn take_keyboard() {
     let taken = PANEL
         .set_takes_keyboard(true)
         .and_then(|()| PANEL.take_keyboard());
     if let Err(error) = taken {
         log::error!("failed to give the keyboard to the card: {error}");
     }
-    lend_keys(app);
 }
 
-fn lost_keyboard(app: &AppHandle) {
+fn lost_keyboard() {
     // It may be on its way out.
     let _ = PANEL.set_takes_keyboard(false);
-    lend_keys(app);
 }
 
 /// Closes the card, and ends what is on its way for it. On the main thread.
@@ -431,6 +434,12 @@ fn heard_of_hands(app: &AppHandle, number: u64, what: hands::What) {
                 up.reader.rest(!is_of_the_text);
                 up.showing.app_came(is_of_the_text, Instant::now())
             });
+        }
+        What::InHako(is_in_hako) => {
+            if let Some(up) = now(app).up.as_mut().filter(|up| up.number == number) {
+                up.is_in_hako = is_in_hako;
+            }
+            lend_keys(app);
         }
         What::Down(at) => change(app, number, |up| {
             up.showing.press_began();

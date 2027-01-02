@@ -371,6 +371,7 @@ mod tests {
         let trouble = Trouble {
             says: "no",
             goes_on: Some(words::SIGN_IN),
+            helps_again: true,
         };
         let begun = pad.begin().unwrap();
         pad.hear(&begun, &more("It i"));

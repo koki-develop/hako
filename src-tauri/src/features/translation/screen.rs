@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Window, WindowEvent};
 
 use super::card;
-use super::desk::{AtWork, Desk};
+use super::desk::{AtWork, Desk, Which};
 use crate::base::windows::{Frame, Stood};
 use crate::base::{ai, windows};
 use crate::support::{handover, preferences, system};
@@ -52,8 +52,8 @@ impl State {
         });
         let (text, window) = given.map_or_else(Default::default, |is| (is.text, is.window));
         State {
-            window: Desk::new(TARGETS, text),
-            card: Desk::new(card::TARGETS, String::new()),
+            window: Desk::new(Which::Window, TARGETS, text),
+            card: Desk::new(Which::Card, card::TARGETS, String::new()),
             cards: card::State::default(),
             at_work: AtWork::default(),
             reopens: Mutex::new(window),

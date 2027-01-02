@@ -12,14 +12,15 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use super::languages::{Language, Targets};
 use super::model;
 use super::pad::{Begun, Pad, Sight};
-use super::run::{self, News};
+use super::run::{self, News, Trouble};
 use super::{card, screen};
-use crate::base::{ai, copying};
-use crate::support::preferences;
+use crate::base::{ai, copying, launcher};
+use crate::support::{preferences, system};
 
 pub struct Desk {
     pad: Mutex<Pad>,
     page: Mutex<Option<Channel<Told>>>,
+    which: Which,
     /// The name that what the user translates into is kept under.
     targets: &'static str,
     /// Counts the times that the user went to sign in: the last one alone goes on.
@@ -91,9 +92,10 @@ impl AtWork {
 }
 
 impl Desk {
-    pub fn new(targets: &'static str, text: String) -> Desk {
+    pub fn new(which: Which, targets: &'static str, text: String) -> Desk {
         let kept = preferences::read::<Targets>(targets).unwrap_or_default();
         Desk {
+            which,
             pad: Mutex::new(Pad::new(kept, text)),
             page: Mutex::default(),
             targets,
@@ -127,7 +129,17 @@ impl Desk {
     /// Has the page show what there is now. With the pad still held, so that it hears of each
     /// change in turn.
     fn show(&self, pad: &Pad) {
-        self.tell(Told::Sight(pad.sight()));
+        self.tell(Told::Sight(self.sight(pad)));
+    }
+
+    /// The window has ⌘Return, and the card has nothing but a button.
+    fn sight(&self, pad: &Pad) -> Sight {
+        let sight = pad.sight();
+        let trouble = match self.which {
+            Which::Window => sight.trouble,
+            Which::Card => sight.trouble.map(Trouble::with_a_button),
+        };
+        Sight { trouble, ..sight }
     }
 
     fn tell(&self, told: Told) {
@@ -208,6 +220,20 @@ fn translate(app: &AppHandle, which: Which, begun: Begun) {
         if pad.end(&begun, ended) {
             log::info!("translated a text: {is_done}");
             desk.show(&pad);
+            let trouble = || {
+                desk.sight(&pad)
+                    .trouble
+                    .map(|trouble| trouble.says.to_owned())
+            };
+            let told = pad
+                .whole()
+                .or_else(trouble)
+                .filter(|_| which == Which::Card);
+            drop(pad);
+            if let Some(told) = told {
+                // The card has no keyboard, and a screen reader goes by that.
+                system::on_main_thread(app, move || launcher::announce(told));
+            }
         }
     });
 }
@@ -241,7 +267,7 @@ pub fn follow_translation(app: AppHandle, window: WebviewWindow, told: Channel<T
     *lock(&desk.page) = Some(told);
     Begin {
         text: pad.text().into(),
-        sight: pad.sight(),
+        sight: desk.sight(&pad),
     }
 }
 

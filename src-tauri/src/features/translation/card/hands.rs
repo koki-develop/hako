@@ -9,6 +9,8 @@ use crate::support::placement::Point;
 pub enum What {
     /// An app came to the front: the one with the text, or another.
     AppCame(bool),
+    /// A window of Hako has the keyboard now, or none has it any more.
+    InHako(bool),
     /// A button of the mouse went down outside the card.
     Down(Point),
     Up,
@@ -29,8 +31,10 @@ mod imp {
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
     use objc2_app_kit::{
-        NSEvent, NSEventMask, NSEventType, NSScreen, NSWorkspaceDidActivateApplicationNotification,
+        NSEvent, NSEventMask, NSEventType, NSScreen, NSWindowDidBecomeKeyNotification,
+        NSWindowDidResignKeyNotification, NSWorkspaceDidActivateApplicationNotification,
     };
+    use objc2_foundation::NSNotificationCenter;
 
     use super::What;
     use crate::features::translation::card::PANEL;
@@ -39,7 +43,7 @@ mod imp {
 
     /// Tells until it is dropped, on the main thread.
     pub struct Hands {
-        _apps: Hearing,
+        _hears: [Hearing; 3],
         monitors: Vec<Retained<AnyObject>>,
     }
 
@@ -51,11 +55,24 @@ mod imp {
         pub fn watch(process: i32, tell: impl Fn(What) + 'static) -> Hands {
             let tell = Rc::new(tell);
             let of_apps = Rc::clone(&tell);
-            // SAFETY: the name is a constant of AppKit.
-            let came = unsafe { NSWorkspaceDidActivateApplicationNotification };
+            // SAFETY: the names are constants of AppKit.
+            let (came, given, lost) = unsafe {
+                (
+                    NSWorkspaceDidActivateApplicationNotification,
+                    NSWindowDidBecomeKeyNotification,
+                    NSWindowDidResignKeyNotification,
+                )
+            };
             let apps = Hearing::of_apps(came, move |app| {
                 let is_it = app.is_some_and(|app| app.processIdentifier() == process);
                 of_apps(What::AppCame(is_it));
+            });
+
+            // From one window to another, the first loses it before the other has it.
+            let [given, lost] = [(given, true), (lost, false)].map(|(name, is_in_hako)| {
+                let tell = Rc::clone(&tell);
+                let center = NSNotificationCenter::defaultCenter();
+                Hearing::start(center, name, None, move |_| tell(What::InHako(is_in_hako)))
             });
 
             // One that went down in the card comes up for it, wherever that is.
@@ -104,7 +121,7 @@ mod imp {
                 log::error!("macOS does not tell what is pressed outside the card");
             }
             Hands {
-                _apps: apps,
+                _hears: [apps, given, lost],
                 monitors: others.into_iter().chain(own).collect(),
             }
         }
