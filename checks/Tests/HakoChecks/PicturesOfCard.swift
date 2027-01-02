@@ -21,8 +21,20 @@ private let page = """
     <p>The next part is about what we stopped doing.</p>
     <script>onkeydown = (event) => {
       if (event.key === "s") getSelection().selectAllChildren(p);
+      if (event.key === "r") location.reload();
       if (event.key === "a") getSelection().selectAllChildren(all);
     }</script>
+    """
+
+/// A field that grows up, as that of a chat.
+private let chat = """
+    <!doctype html><meta charset=utf-8><title>page-ready</title>
+    <style>:root{color-scheme:light dark}body{font:17px/1.65 -apple-system;margin:0;padding:0 24px}textarea{position:fixed;left:24px;right:24px;bottom:24px;font:inherit;padding:10px;field-sizing:content;resize:none}</style>
+    <p>Did you get to read the report?</p>
+    <textarea id=t autofocus>\(paragraphs[0])</textarea>
+    <script>let refuses = false; const before = t.value; t.focus();
+    onkeydown = (event) => { if (event.key === "Escape") refuses = true };
+    oninput = () => { if (refuses) t.value = before }</script>
     """
 
 private let paragraphs = [
@@ -136,30 +148,95 @@ extension Checks {
             }
         }
 
+        /// From the second time on, Chrome says where the text is, on another page as well.
+        @Test func inChromeTheSecondTime() async throws {
+            try await with(.light, short) { hako in
+                let chrome = try await openChrome(page, hako)
+                defer { kill(chrome.processIdentifier, SIGKILL) }
+                try await pause(.seconds(4), while: "the page takes the keyboard")
+                for (number, key) in [(1, "s"), (2, "s"), (3, "a"), (4, "s")] {
+                    if number == 4 {
+                        try await Keyboard.type("r")
+                        try await pause(.seconds(4), while: "the page loads anew")
+                    }
+                    try await Keyboard.type(key)
+                    try await Keyboard.press(.j, .maskCommand)
+                    try await TranslationCard.waitShows(
+                        short, hako, "it is translated", timeout: .seconds(120))
+                    print("CARD \(number)", TranslationCard.frame(of: hako) ?? .zero)
+                    tell("Chrome \(number)", chrome.processIdentifier)
+                    try await show("chrome-\(number)", .light)
+                    try await pause(.seconds(1), while: "Chrome says more of its page")
+                    try await Keyboard.press(.escape)
+                    try await TranslationCard.waitClosed(hako, "closed")
+                }
+            }
+        }
+
+        @Test(arguments: [MacLook.Mode.light, .dark])
+        func ofReplacing(mode: MacLook.Mode) async throws {
+            try await with(mode, short) { hako in
+                try await openText()
+                try TextEdit.select(paragraphs[0])
+                try await Keyboard.press(.j, .maskCommand)
+                try await TranslationCard.waitShows(
+                    short, hako, "it is translated", timeout: .seconds(120))
+                try await show("replace", mode)
+                try await Keyboard.press(.enter)
+                let replaced = whole.replacingOccurrences(of: paragraphs[0], with: short)
+                try await TextEdit.wait(toHold: replaced, in: hako, "it is replaced")
+                try await show("undo", mode)
+                try await TranslationCard.press("取り消す", in: hako)
+                try await TextEdit.wait(toHold: whole, in: hako, "it is taken back")
+                try await show("back", mode)
+            }
+        }
+
+        @Test(arguments: [MacLook.Mode.light, .dark])
+        func ofReplacingInChrome(mode: MacLook.Mode) async throws {
+            try await with(mode, short) { hako in
+                let chrome = try await openChrome(chat, hako)
+                defer { kill(chrome.processIdentifier, SIGKILL) }
+                try await pause(.seconds(4), while: "the page takes the keyboard")
+                // Chrome says where the text is from the second time on.
+                for name in ["first", "second"] {
+                    try await Keyboard.press(.a, .maskCommand)
+                    try await Keyboard.press(.j, .maskCommand)
+                    try await TranslationCard.waitShows(
+                        short, hako, "it is translated", timeout: .seconds(120))
+                    try await pause(.seconds(4), while: "Chrome says more of its page")
+                    if name == "first" {
+                        try await Keyboard.press(.escape)
+                        try await TranslationCard.waitClosed(hako, "closed")
+                    }
+                }
+                try await show("chat-replace", mode)
+                try await TranslationCard.press("置き換える", in: hako)
+                try await wait(for: "the card is small", in: hako) {
+                    TranslationCard.frame(of: hako).map { $0.width < 200 } ?? false
+                }
+                try await show("chat-undo", mode)
+                try await TranslationCard.press("取り消す", in: hako)
+                try await TranslationCard.waitClosed(hako, "closed")
+                try await show("chat-back", mode)
+                try await Keyboard.press(.a, .maskCommand)
+                // It takes nothing from then on.
+                try await Keyboard.press(.escape)
+                try await Keyboard.press(.j, .maskCommand)
+                try await TranslationCard.waitShows(
+                    short, hako, "it is translated", timeout: .seconds(120))
+                try await TranslationCard.press("置き換える", in: hako)
+                try await wait(for: "it failed", in: hako, timeout: .seconds(20)) {
+                    TranslationCard.texts(in: hako).contains("置き換えに失敗しました。")
+                }
+                try await show("failed", mode)
+            }
+        }
+
         @Test func goesWithTheTextInChrome() async throws {
             try await with(.light, short) { hako in
-                let folder = FileManager.default.temporaryDirectory
-                    .appending(path: "hako-chrome-\(UUID().uuidString)")
-                try FileManager.default.createDirectory(
-                    at: folder, withIntermediateDirectories: true)
-                let file = folder.appending(path: "page.html")
-                try Data(page.utf8).write(to: file)
-                let chrome = Process()
-                chrome.executableURL = URL(
-                    filePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-                chrome.arguments = [
-                    "--user-data-dir=\(folder.path)/profile", "--no-first-run",
-                    "--no-default-browser-check", "--use-mock-keychain", file.absoluteString,
-                ]
-                chrome.standardOutput = FileHandle.nullDevice
-                chrome.standardError = FileHandle.nullDevice
-                try chrome.run()
+                let chrome = try await openChrome(page, hako)
                 defer { kill(chrome.processIdentifier, SIGKILL) }
-                let app = AXUIElementCreateApplication(chrome.processIdentifier)
-                try await wait(for: "the page", in: hako, seen: Evidence.onScreenWindows()) {
-                    AXUIElementSetAttributeValue(app, "AXFrontmost" as CFString, kCFBooleanTrue)
-                    return ScreenWindow.onScreen().contains { $0.title.hasPrefix("page-ready") }
-                }
                 try await pause(.seconds(4), while: "the page takes the keyboard")
                 try await Keyboard.type("s")
                 try await Keyboard.press(.j, .maskCommand)
@@ -170,6 +247,31 @@ extension Checks {
             }
         }
     }
+}
+
+private func openChrome(_ page: String, _ hako: Hako) async throws -> Process {
+    let folder = FileManager.default.temporaryDirectory
+        .appending(path: "hako-chrome-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(
+        at: folder, withIntermediateDirectories: true)
+    let file = folder.appending(path: "page.html")
+    try Data(page.utf8).write(to: file)
+    let chrome = Process()
+    chrome.executableURL = URL(
+        filePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    chrome.arguments = [
+        "--user-data-dir=\(folder.path)/profile", "--no-first-run",
+        "--no-default-browser-check", "--use-mock-keychain", file.absoluteString,
+    ]
+    chrome.standardOutput = FileHandle.nullDevice
+    chrome.standardError = FileHandle.nullDevice
+    try chrome.run()
+    let app = AXUIElementCreateApplication(chrome.processIdentifier)
+    try await wait(for: "the page", in: hako, seen: Evidence.onScreenWindows()) {
+        AXUIElementSetAttributeValue(app, "AXFrontmost" as CFString, kCFBooleanTrue)
+        return ScreenWindow.onScreen().contains { $0.title.hasPrefix("page-ready") }
+    }
+    return chrome
 }
 
 private func openText() async throws {
