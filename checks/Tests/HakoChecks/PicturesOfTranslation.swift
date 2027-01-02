@@ -38,7 +38,8 @@ extension Checks {
                     TranslationWindow.texts(in: hako).joined().contains("うまくいきます")
                 }
                 try await show("translated", mode)
-                try await TranslationWindow.press("翻訳先: 日本語", in: hako)
+                let window = try TranslationWindow.frame(of: hako)
+                try await Pointer.click(at: CGPoint(x: window.minX + 455, y: window.minY + 27))
                 try await show("languages", mode)
                 try await Keyboard.press(.escape)
                 try await Keyboard.press(.w, .maskCommand)
