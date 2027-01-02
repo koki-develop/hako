@@ -82,6 +82,8 @@
   --lit: color-mix(in srgb, var(--ink) 6%, transparent);
   /* The chosen row. */
   --chosen: color-mix(in srgb, var(--ink) 11%, transparent);
+  /* As that, under what deletes in a menu. */
+  --menu-danger: color-mix(in srgb, var(--danger) 10%, transparent);
   /* A grey button, under the pointer, and pressed: it answers the press before the act is over.
      What has no surface takes `--fill-lit` when pressed. */
   --fill: color-mix(in srgb, var(--ink) 9%, transparent);

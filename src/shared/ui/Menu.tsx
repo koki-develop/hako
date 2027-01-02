@@ -9,10 +9,12 @@ import {
   useState,
 } from "react";
 
-import { selectionStep, sideStep } from "../shared/keys/keys";
-import { menu as opens } from "../shared/motion/motion";
-import { usePressElsewhere } from "../shared/page/usePressElsewhere";
-import { DoneMark } from "./marks/marks";
+import { selectionStep, sideStep } from "../keys/keys";
+import { menu as opens } from "../motion/motion";
+import { usePressElsewhere } from "../page/usePressElsewhere";
+import { DoneMark } from "./DoneMark";
+
+import "./menu.css";
 
 type MenuProps = {
   label: string;

@@ -1,8 +1,8 @@
 import { useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import { above } from "../../shared/motion/motion";
+import { keepKeyboard } from "../../shared/page/keepKeyboard";
 import type { Command } from "../backend";
-import { keepKeyboard } from "../keyboard";
 import { rowOf } from "./useOffers";
 
 // How far it is from the box, and from the top of the window at least.

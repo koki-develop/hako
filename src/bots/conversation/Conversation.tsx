@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { BotMark } from "../../shared/ui/BotMark";
+import { HeldUp } from "../../shared/ui/Underway";
 import { Asking } from "../asking/Asking";
 import { wholeOf } from "../asking/asks";
 import { answersOf, type Asked, type Choosing } from "../asking/choosing";
@@ -37,7 +38,7 @@ import { type Coming, useComing } from "./useComing";
 import { type Below, useFollowing } from "./useFollowing";
 import { workOf } from "./work";
 import { WorkerLine } from "./WorkerLine";
-import { HeldUp, Working } from "./Working";
+import { Working } from "./Working";
 
 export type End = {
   // Goes to the end of it, or to what waits for an answer there.
@@ -417,7 +418,7 @@ type NowProps = Pick<ConversationProps, "talk" | "atWork" | "onOpenFile" | "onGo
 // What the Bot does now, waits for, or cannot go on without.
 function Now({ talk, atWork, writes, onOpenFile, onGoOn }: NowProps) {
   const { state } = talk;
-  if (state.type === "heldUp") return <HeldUp holdup={state.value} />;
+  if (state.type === "heldUp") return <HeldUp {...state.value} />;
   if (state.type === "failed") {
     return <Trouble trouble={state.value} onOpenFile={onOpenFile} onGoOn={onGoOn} />;
   }

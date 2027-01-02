@@ -1,0 +1,17 @@
+.working {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--quiet);
+  font-size: var(--text-control);
+  white-space: nowrap;
+}
+
+.working :is(span, time) {
+  flex: none;
+}
+
+/* It counts up. */
+.working > .so-far {
+  font-variant-numeric: tabular-nums;
+}

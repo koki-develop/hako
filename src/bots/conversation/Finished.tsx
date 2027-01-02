@@ -1,6 +1,6 @@
 import { RowButton } from "../../shared/ui/buttons";
+import { DoneMark } from "../../shared/ui/DoneMark";
 import type { Known } from "../backend";
-import { DoneMark } from "../marks/marks";
 import { Did } from "./Line";
 import { ofWorker } from "./past";
 import { workedFor } from "./work";

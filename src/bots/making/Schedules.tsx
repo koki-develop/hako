@@ -4,11 +4,11 @@ import { createPortal } from "react-dom";
 import { fold } from "../../shared/motion/motion";
 import { useComing } from "../../shared/motion/useComing";
 import { RowButton } from "../../shared/ui/buttons";
+import { Menu } from "../../shared/ui/Menu";
 import { Switch } from "../../shared/ui/Switch";
 import type { Schedule } from "../backend";
 import { Markdown } from "../conversation/Markdown";
 import { Chevron } from "../marks/marks";
-import { Menu } from "../Menu";
 
 // How much room the menu needs at the pointer.
 const MENU = { width: 158, height: 50 };

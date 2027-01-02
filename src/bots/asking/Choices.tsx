@@ -2,9 +2,10 @@ import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef } from "re
 
 import { isComposing } from "../../shared/keys/keys";
 import { PushButton, RowButton } from "../../shared/ui/buttons";
+import { DoneMark } from "../../shared/ui/DoneMark";
 import type { ChoiceQuestion } from "../backend";
 import { FieldCopy } from "../FieldCopy";
-import { Chevron, DoneMark } from "../marks/marks";
+import { Chevron } from "../marks/marks";
 import { choose, type Choosing, isAnswered, isDone, next, write } from "./choosing";
 import { goThrough, rowsOf } from "./frames";
 

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { BotMark } from "../shared/ui/BotMark";
+import { Menu } from "../shared/ui/Menu";
 import { Choices } from "./asking/Choices";
 import { begin } from "./asking/choosing";
 import { Form } from "./asking/Form";
@@ -18,7 +19,6 @@ import { Make } from "./making/Make";
 import { MarkPicker } from "./making/MarkPicker";
 import { Schedules } from "./making/Schedules";
 import type { Lively } from "./marks/lively";
-import { Menu } from "./Menu";
 import { Sidebar } from "./sidebar/Sidebar";
 
 import "../shared/style/values.css";

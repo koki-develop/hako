@@ -1,9 +1,9 @@
 import { type Ref, useState } from "react";
 
+import { keepKeyboard } from "../../shared/page/keepKeyboard";
 import { PushButton } from "../../shared/ui/buttons";
 import type { Changes, Note, Row, Schedule } from "../backend";
 import type { Box } from "../composer/Composer";
-import { keepKeyboard } from "../keyboard";
 import { CrossMark } from "../marks/marks";
 import { BotForm } from "./BotForm";
 import { Notes } from "./Notes";
