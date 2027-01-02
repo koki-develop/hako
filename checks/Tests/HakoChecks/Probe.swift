@@ -63,10 +63,10 @@ extension Checks {
                     try await withHako(
                         japanese, first: true, look: Self.look, start: .opened,
                         before: {
-                            try? run(
+                            _ = try? run(
                                 "/usr/bin/sudo",
                                 ["/bin/rm", "-rf", "/Library/Caches/com.apple.iconservices.store"])
-                            try? run(
+                            _ = try? run(
                                 "/usr/bin/sudo",
                                 ["/usr/bin/killall", "iconservicesd", "iconservicesagent"])
                             from = Frame.now()
