@@ -19,6 +19,7 @@ used_on_macos=("${without_documents[@]}"
   ':(exclude).github/scripts/check-bundle-again.sh'
   ':(exclude).github/scripts/check-casks-table.sh'
   ':(exclude).github/scripts/check-delete-stale-branches.sh'
+  ':(exclude).github/scripts/check-emoji.sh'
   ':(exclude).github/scripts/check-find-app.sh'
   ':(exclude).github/scripts/check-load.sh'
   ':(exclude).github/scripts/check-macos-plan.sh'

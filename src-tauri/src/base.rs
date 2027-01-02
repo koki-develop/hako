@@ -6,5 +6,6 @@ pub mod items;
 pub mod launcher;
 pub mod opening;
 pub mod permissions;
+pub mod taking;
 pub mod toast;
 pub mod windows;

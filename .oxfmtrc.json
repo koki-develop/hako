@@ -1,4 +1,9 @@
 {
   "sortImports": true,
-  "ignorePatterns": ["*.hbs", "CHANGELOG.md", "src-tauri/casks/casks.json"]
+  "ignorePatterns": [
+    "*.hbs",
+    "CHANGELOG.md",
+    "src-tauri/casks/casks.json",
+    "src-tauri/emoji/emoji.json"
+  ]
 }

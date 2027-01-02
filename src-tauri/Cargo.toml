@@ -223,6 +223,12 @@ objc2-core-foundation = { version = "=0.3.2", default-features = false, features
   "CFUserNotification",
   "block2",
 ] }
+objc2-core-text = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "CTFont",
+  "CTLine",
+  "CTStringAttributes",
+] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
   "std",
   "CGColorSpace",

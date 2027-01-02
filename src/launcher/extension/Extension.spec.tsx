@@ -6,6 +6,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { heard } from "../../shared/page/testing";
 import type { Came, ExtensionAction, ExtensionRow } from "../backend";
 import { Screens } from "../Screens";
+import { menu, menuRows, screenRows, typeInActions } from "../testing";
 
 type Call = { command: string; args: Record<string, unknown> };
 
@@ -136,8 +137,8 @@ async function press(key: string, held: object = {}) {
   await pass(0);
 }
 
-const rows = () => screen.queryAllByRole("option").map((option) => heard(option)?.trim());
-const selected = () => heard(screen.queryByRole("option", { selected: true }))?.trim();
+const rows = () => screenRows().map((option) => heard(option)?.trim());
+const selected = () => heard(screenRows().find((row) => row.ariaSelected === "true"))?.trim();
 const said = () => document.querySelector(".extension:not([hidden]) .nothing-found")?.textContent;
 const isBusy = () => document.querySelector(".busy") !== null;
 const argsOf = (command: string) =>
@@ -289,7 +290,7 @@ test("opens the address of the selected row on Enter, and of the one clicked", a
   await press("ArrowDown");
   await press("Enter");
   await press("Enter", { repeat: true });
-  fireEvent.click(screen.getAllByRole("option")[0]);
+  fireEvent.click(screenRows()[0]);
   expect(argsOf("open_from_extension")).toEqual([
     { name: "npm", address: "https://b.example/" },
     { name: "npm", address: "https://a.example/" },
@@ -303,7 +304,7 @@ test("does nothing with a row that has no action", async () => {
   await press("Enter");
   await press("k", { metaKey: true });
   fireEvent.click(screen.getByRole("option"));
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(menu()).toBeNull();
   expect(calls.map(({ command }) => command)).not.toContain("open_from_extension");
 });
 
@@ -311,7 +312,7 @@ test("lists the actions of a row on Command+K, the first with Enter", async () =
   answers = () => list(row("a", open("https://a.example/"), copy("a")));
   await opened();
   await press("k", { metaKey: true });
-  const items = screen.getAllByRole("menuitem");
+  const items = menuRows();
   expect(items.map((item) => item.querySelector(".action-name")?.textContent)).toEqual([
     "開く",
     "名前をコピー",
@@ -320,12 +321,24 @@ test("lists the actions of a row on Command+K, the first with Enter", async () =
   expect(items[1].querySelector(".action-key")).toBeNull();
 
   await press("Escape");
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(menu()).toBeNull();
   expect(document.activeElement).toBe(input());
   await press("k", { metaKey: true });
   await press("ArrowDown");
   await press("Enter");
   expect(argsOf("take_answer")).toEqual([{ answer: "a", how: "copy" }]);
+});
+
+test("its actions are found by the names the extension gives them", async () => {
+  answers = () => list(row("a", open("https://a.example/"), copy("a")));
+  await opened();
+  await press("k", { metaKey: true });
+  await typeInActions("名前");
+  expect(menuRows()).toHaveLength(1);
+  await press("Enter");
+  expect(argsOf("take_answer")).toEqual([{ answer: "a", how: "copy" }]);
+  expect(argsOf("open_from_extension")).toEqual([]);
+  expect(input().value).toBe("");
 });
 
 test("runs what an action says once, however often Enter is pressed", async () => {
@@ -473,13 +486,13 @@ test("closes the actions as another list opens, and selects the row that was cli
   answers = () => list(row("a", ...actions), row("b", ...actions));
   acts = () => slow.answer;
   await opened();
-  fireEvent.click(screen.getAllByRole("option")[1]);
+  fireEvent.click(screenRows()[1]);
   await press("k", { metaKey: true });
-  expect(screen.queryByRole("menu")).not.toBeNull();
+  expect(menu()).not.toBeNull();
   await slow.come();
   await press("Escape");
   expect(selected()).toBe("b");
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(menu()).toBeNull();
   expect(document.activeElement).toBe(input());
 });
 
@@ -500,7 +513,7 @@ test("is under the clipboard history as the items are, and searches for what is 
   await tell("launcher-covered");
   const covered = () => document.querySelector(".extension")?.hasAttribute("data-covered");
   expect(covered()).toBe(true);
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(menu()).toBeNull();
   expect(document.querySelector(".extension .caret-line")).not.toBeNull();
   expect(input().hasAttribute("aria-activedescendant")).toBe(false);
 

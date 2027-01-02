@@ -3,6 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
+import { menuRows, screenInput, typeInActions } from "../testing";
 import { Over } from "./Over";
 
 import style from "../clipboard/style.css?raw";
@@ -86,7 +87,7 @@ async function open(round = 7) {
 }
 
 function input(): HTMLInputElement {
-  return screen.getByRole<HTMLInputElement>("combobox");
+  return screenInput();
 }
 
 function press(init: KeyboardEventInit): boolean {
@@ -140,10 +141,16 @@ test("offers no paste of the text alone, which Shift+Enter does not do either", 
   await settle();
   await act(async () => void press({ key: "k", metaKey: true }));
 
-  const offered = screen.queryAllByRole("menuitem").map((item) => item.textContent);
+  const offered = menuRows().map((item) => item.textContent);
   expect(offered.some((name) => name?.startsWith("貼り付け"))).toBe(true);
   expect(offered.some((name) => name?.startsWith("書式なしで貼り付け"))).toBe(false);
   expect(callsOf("take_clip")).toEqual([]);
+
+  await typeInActions("copy");
+  fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+  await settle();
+  expect(callsOf("take_clip").map(({ args }) => args.how)).toEqual(["copy"]);
+  expect(input().value).toBe("");
 });
 
 test("asks once to close on Escape, however long it is held", async () => {

@@ -11,13 +11,13 @@ use crate::base::items::{self, Item, Listed, Outcome, Source};
 use crate::base::permissions::Permission;
 #[cfg(feature = "bots")]
 use crate::features::bots;
-use crate::features::clipboard;
-use crate::features::switcher;
+use crate::features::{clipboard, emoji, switcher};
 
 const KIND: &str = "command";
 
 /// The keys of those that have a hotkey.
 pub const CLIPBOARD_HISTORY: &str = "clipboard-history";
+pub const EMOJI: &str = "emoji";
 pub const SWITCH_WINDOWS: &str = "switch-windows";
 
 /// Where each of them is, which the launcher shows after its name.
@@ -58,6 +58,19 @@ const COMMANDS: &[Command] = &[
         opens: true,
         // The launcher, which the user is in, turns to it.
         run: |app| on_main_thread(app, clipboard::screen::open_from_launcher),
+    },
+    Command {
+        key: EMOJI,
+        name: "絵文字と記号",
+        full_name: "絵文字と記号",
+        other_names: &["えもじときごう", "Emoji & Symbols"],
+        icon: "/emoji.svg",
+        // What it pastes takes one, which it asks for then: without it, it can copy.
+        needed: &[],
+        ai: false,
+        is_there: || true,
+        opens: true,
+        run: |app| on_main_thread(app, emoji::screen::open_from_launcher),
     },
     Command {
         key: SWITCH_WINDOWS,
@@ -265,6 +278,7 @@ mod tests {
             shown,
             [
                 ("クリップボード履歴", Some("Hako")),
+                ("絵文字と記号", Some("Hako")),
                 ("ウィンドウを切り替える", Some("Hako")),
                 ("設定", Some("Hako")),
                 ("ログの書き出し", Some("Hako")),

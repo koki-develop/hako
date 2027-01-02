@@ -30,6 +30,7 @@ beforeEach(() => {
     launchAtLogin: false,
     aiFeatures: false,
     keepClipsFor: "month",
+    emojiTone: "none",
   };
   read = () => kept;
   change = (wanted) => {

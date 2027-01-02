@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.38.0](https://github.com/koki-develop/hako/compare/v0.37.1...v0.38.0) (2027-01-02)
+
+
+### 新機能
+
+* ⌘K の一覧を文字で絞り込めるようにする ([#438](https://github.com/koki-develop/hako/issues/438)) ([cfa6ed6](https://github.com/koki-develop/hako/commit/cfa6ed672f7fa89f8510475f758ceb4ce6f579f5))
+* 絵文字と記号を探して貼り付けられるようにする ([#427](https://github.com/koki-develop/hako/issues/427)) ([0b27162](https://github.com/koki-develop/hako/commit/0b27162a71f2108156e2eb744174aa1cd5a6671a))
+
+
+### 修正
+
+* Bot の質問の通知を出していなければ、終了時に片付けを待たない ([#423](https://github.com/koki-develop/hako/issues/423)) ([cafc1ac](https://github.com/koki-develop/hako/commit/cafc1acfff92d400bf5c659d1032ef5ae8fd5edb))
+* Bots で /code-review などのスキルの返事が、表示されなかったり開き直すと消えたりするのを直す ([#429](https://github.com/koki-develop/hako/issues/429)) ([3bd48d7](https://github.com/koki-develop/hako/commit/3bd48d7279f011e9bd521798027704d60d5aba96))
+* Bots で /code-review などのスキルを止めても、送った文が会話に残る ([#432](https://github.com/koki-develop/hako/issues/432)) ([210d54d](https://github.com/koki-develop/hako/commit/210d54d03beb6feb8d0f346dd96b6cb840e9a6dc))
+* Mac が混んでいても、設定などのウィンドウが遅れずに開く ([#422](https://github.com/koki-develop/hako/issues/422)) ([fe81ea2](https://github.com/koki-develop/hako/commit/fe81ea2cc96df25c885d80389058bd8c5d514770))
+* ウィンドウを開いた直後に中身が一瞬消えないようにする ([#439](https://github.com/koki-develop/hako/issues/439)) ([b816b09](https://github.com/koki-develop/hako/commit/b816b098bd79895df68c320ad5000034a7e6f3be))
+* エラーの文言を「〜に失敗しました」にそろえる ([#437](https://github.com/koki-develop/hako/issues/437)) ([109e65c](https://github.com/koki-develop/hako/commit/109e65c059e76cf5fd912a0534072768d5dc251d))
+* 絵文字の検索で、思い浮かべるものが先頭に出るようにする ([#433](https://github.com/koki-develop/hako/issues/433)) ([8a04f4e](https://github.com/koki-develop/hako/commit/8a04f4eafa26bb83095e98110f03d9e7b4c81a89))
+
 ## [0.37.1](https://github.com/koki-develop/hako/compare/v0.37.0...v0.37.1) (2027-01-01)
 
 

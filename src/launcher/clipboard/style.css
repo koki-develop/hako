@@ -41,18 +41,6 @@
   padding-right: 0;
 }
 
-.nothing {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0;
-  color: var(--quiet);
-  font-size: var(--text-body);
-  pointer-events: none;
-}
-
 .selected {
   display: flex;
   flex: 1;

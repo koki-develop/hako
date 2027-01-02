@@ -49,8 +49,8 @@ impl Trouble {
     /// There is no Claude Code to run.
     pub fn no_claude_code() -> Trouble {
         Trouble {
-            says: "Claude Code をダウンロードできませんでした。".into(),
-            short: "ダウンロードできませんでした。".into(),
+            says: "Claude Code のダウンロードに失敗しました。".into(),
+            short: "ダウンロードに失敗しました。".into(),
             goes_on: AGAIN,
             ..Trouble::default()
         }
@@ -58,8 +58,8 @@ impl Trouble {
 
     pub fn not_started(why: String) -> Trouble {
         Trouble {
-            says: "Claude Code を起動できませんでした。".into(),
-            short: "起動できませんでした。".into(),
+            says: "Claude Code の起動に失敗しました。".into(),
+            short: "起動に失敗しました。".into(),
             why: said(why),
             goes_on: AGAIN,
             ..Trouble::default()
@@ -120,7 +120,7 @@ impl Trouble {
 
     pub fn no_conversation(why: String) -> Trouble {
         Trouble {
-            says: "会話の履歴を読み込めませんでした。".into(),
+            says: "会話の履歴の読み込みに失敗しました。".into(),
             why: said(why),
             goes_on: AGAIN,
             ..Trouble::default()
@@ -154,8 +154,8 @@ impl Trouble {
             return Trouble::used_up();
         }
         Trouble {
-            says: "コンテキストを圧縮できませんでした。".into(),
-            short: "コンテキストを圧縮できませんでした。".into(),
+            says: "コンテキストの圧縮に失敗しました。".into(),
+            short: "コンテキストの圧縮に失敗しました。".into(),
             why: said(why.into()),
             ..Trouble::default()
         }

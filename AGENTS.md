@@ -6,7 +6,7 @@ Everyday tools in one box for macOS. Hako lives in the menu bar, and a hotkey, O
 
 Read the `AGENTS.md` of a folder before changing anything in it: not every agent loads it by itself.
 
-- `src-tauri/`: the Rust code, the database, the record, the licenses. `src-tauri/AGENTS.md`, and those of `icons/`, `signing/` and `casks/` in it. Where new code goes there, and what may use what: `ARCHITECTURE.md`
+- `src-tauri/`: the Rust code, the database, the record, the licenses. `src-tauri/AGENTS.md`, and those of `icons/`, `signing/`, `casks/` and `emoji/` in it. Where new code goes there, and what may use what: `ARCHITECTURE.md`
 - `src/`: the pages. `src/AGENTS.md`
 - `site/`: the web page, in plain HTML and CSS. What goes into main is published at once, and as no version
 - `checks/`: Swift tests that drive the built app on a Mac. `checks/AGENTS.md`
@@ -16,8 +16,8 @@ Read the `AGENTS.md` of a folder before changing anything in it: not every agent
 
 - The launcher takes the keyboard without bringing Hako to the front, and hiding it gives the keyboard back to the app that had it.
 - A window shows once its page has drawn what it has to show, and the launcher never shows the text it was hidden with. When a page never draws, each window has its own way: one shows after some seconds, another never. The launcher waits for its page to be ready, and for each source of items that does not say otherwise (`is_waited_for`), however long that takes: one that never gets ready keeps it from ever showing.
-- How the pages, the menu and the dialogs look and ask is in `src/DESIGN.md`, and the words of their short Japanese are in `src/AGENTS.md`. Read both before you change any.
-- Neither the record nor `hako.db` holds what the user typed or the content they work with. The clipboard history holds what was copied, passwords too, so it is encrypted.
+- How the pages, the menu and the dialogs look and ask is in `src/DESIGN.md`, and their words in `src/AGENTS.md`. Read both before you change any.
+- Neither the record nor `hako.db` holds what the user typed or the content they work with, but for the emoji they took, how often and when last. The clipboard history holds what was copied, passwords too, so it is encrypted.
 - What a new feature can do is found in the launcher too. Quitting Hako and starting it at login are not.
 - No fallback, setting or option that nobody asked for.
 - The `README.md` says how to use Hako, not how it works inside.
@@ -46,7 +46,7 @@ CC_aarch64_apple_darwin=true AR_aarch64_apple_darwin=true cargo clippy --target 
 
 ## Commits and pull requests
 
-- Run `mise trust && mise bootstrap` in a new clone before the first commit (`npm i -g @jdxcode/mise` without mise). It installs the tools, the dependencies and the git hooks, without which git commits unchecked and says nothing. The hooks lint for macOS too, so add its target first (see Commands).
+- Run `mise trust && mise bootstrap` in a new clone before the first commit (`npm i -g @jdxcode/mise` without mise). It installs the tools, dependencies and git hooks, without which git commits unchecked and says nothing. The hooks lint for macOS too, so add its target first.
 - Never go around the hooks (`lefthook.yml`). Where mise is not activated in the shell, go through it: `mise exec -- git commit …`, `mise exec -- git push …`, and `mise exec -- rustup target add …`, which otherwise adds to another Rust.
 - Commits and the titles of pull requests follow Conventional Commits. The title becomes the commit on main, which release-please makes the version and `CHANGELOG.md` from: do not edit either by hand.
 - Write the title and body of a pull request in Japanese, as `.github/pull_request_template.md` says, also to merge one of Renovate's.

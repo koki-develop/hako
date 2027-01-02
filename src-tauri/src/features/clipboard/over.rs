@@ -9,8 +9,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::{AppHandle, Emitter, Manager, Webview, WebviewWindow, WebviewWindowBuilder};
 
-use super::{screen, take};
-use crate::base::{launcher, windows};
+use super::screen;
+use crate::base::{launcher, taking, windows};
 use crate::support::panel::{Left, Panel};
 use crate::support::placement;
 pub use showing::{Pressed, Way, way};
@@ -117,7 +117,7 @@ pub fn covers(app: &AppHandle) -> Option<u64> {
 /// has drawn it, and until then the launcher is as it always is. A page that never
 /// answers shows nothing. On the main thread.
 pub fn open(app: &AppHandle) {
-    take::stop(app);
+    taking::stop(app);
     let round = launcher::round_beside(app);
     let listens = showing(app).open(round);
     screen::turn_to(app, round);
@@ -197,7 +197,7 @@ fn end(app: &AppHandle) -> Was {
     if was == Was::Closed {
         return was;
     }
-    take::stop(app);
+    taking::stop(app);
     if let Err(error) = PANEL.hide() {
         log::error!("failed to hide the history over the launcher: {error}");
     }

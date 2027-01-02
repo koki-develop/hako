@@ -22,6 +22,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use tauri::utils::config::WindowConfig;
+use tauri::webview::{PageLoadEvent, PageLoadPayload};
 use tauri::{
     AppHandle, LogicalPosition, LogicalSize, Manager, Webview, WebviewWindow, WebviewWindowBuilder,
     Window, WindowEvent,
@@ -39,6 +40,11 @@ use stood::{Among, Frame};
 /// shows as it is. The first page of a Hako just installed is the slowest there
 /// is: it took 3.4 s on a Mac of CI, and up to 2.1 s on the next starts.
 const PAGE_WAIT: Duration = Duration::from_secs(10);
+
+/// How long the page of a window that was shown is kept running while nobody sees it: behind
+/// other apps, in the Dock, or with the display asleep. On a busy Mac that was short of
+/// memory, a window was on the screen after 2.1 s.
+const SEEN_WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 pub struct State {
@@ -90,6 +96,18 @@ pub fn reopen(app: &AppHandle, label: &str, stood: &Stood) {
     }
 }
 
+/// Keeps the page of a window running until the window is seen. macOS would have it come after
+/// everything else that a busy Mac does before that.
+pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload) {
+    let (app, label) = (webview.app_handle(), webview.label());
+    if matches!(payload.event(), PageLoadEvent::Started)
+        && with_opening(app, label, |opening| opening.is_preparing())
+        && let Err(error) = keep_running(webview)
+    {
+        log::error!("failed to keep the page of {label} running: {error}");
+    }
+}
+
 /// The page of the window has what to show, or knows that it cannot have it. It
 /// has not drawn it yet: shown now, the window could show what the page drew
 /// before.
@@ -106,7 +124,7 @@ pub fn window_ready(window: WebviewWindow) {
     let handle = app.clone();
     let drawn = move || {
         if let Some(among) = with_opening(&handle, &label, |opening| opening.page_drawn(number)) {
-            show_among(&handle, &label, among);
+            show_first(&handle, &label, among);
         }
     };
     if let Err(error) = once_drawn(&window, drawn) {
@@ -135,7 +153,7 @@ fn make_and_wait(app: &AppHandle, label: &str, window: u64, frame: Option<Frame>
                     "the page of {label} did not draw within {} ms, so its window shows as it is",
                     PAGE_WAIT.as_millis()
                 );
-                show_among(&waited, &label, among);
+                show_first(&waited, &label, among);
             }
         });
         if let Err(error) = asked {
@@ -201,6 +219,17 @@ pub fn bring_forward(app: &AppHandle, label: &str) {
 
 fn show(app: &AppHandle, label: &str) {
     show_among(app, label, Among::InFront);
+}
+
+/// Shows a window that was out of sight until now. Its page needs no keeping any more once it
+/// is seen.
+fn show_first(app: &AppHandle, label: &str, among: Among) {
+    show_among(app, label, among);
+    if let Some(window) = app.get_webview_window(label)
+        && let Err(error) = platform::let_go_once_seen(&window, SEEN_WAIT)
+    {
+        log::error!("failed to let the page of {label} go: {error}");
+    }
 }
 
 fn show_among(app: &AppHandle, label: &str, among: Among) {

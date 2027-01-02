@@ -5,6 +5,7 @@
 mod platform;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -38,6 +39,10 @@ pub fn of_words(bot: &str) -> String {
 /// The ID of the notice of what the Bot, or a worker of it, waits for an answer to.
 pub fn of_question(bot: &str, question: &str) -> String {
     format!("{ASKS}/{bot}/{question}")
+}
+
+fn is_of_a_question(id: &str) -> bool {
+    id.split('/').next() == Some(ASKS)
 }
 
 /// The Bot that the notice with this ID is of.
@@ -89,15 +94,18 @@ struct New {
 pub struct Notices {
     tasks: Sender<Task>,
     new: Arc<Mutex<New>>,
+    /// Whether one of a question can be there that this Hako was to have the answer to.
+    may_ask: AtomicBool,
 }
 
 impl Notices {
     /// Of this Mac.
     ///
     /// Those of the questions that the Hako before asked are removed, as no answer goes to
-    /// that, unless this one took over what it had.
-    pub fn start(took_over: bool) -> Notices {
-        let (notices, tasks) = Notices::new();
+    /// that, unless this one took over what it had. `may_ask` says whether that could have
+    /// one that waits for an answer.
+    pub fn start(took_over: bool, may_ask: bool) -> Notices {
+        let (notices, tasks) = Notices::new(may_ask);
         if !took_over {
             notices.have_done(Task::RemoveQuestions);
         }
@@ -106,11 +114,12 @@ impl Notices {
         notices
     }
 
-    fn new() -> (Notices, Receiver<Task>) {
+    fn new(may_ask: bool) -> (Notices, Receiver<Task>) {
         let (tasks, asked) = mpsc::channel();
         let notices = Notices {
             tasks,
             new: Arc::default(),
+            may_ask: may_ask.into(),
         };
         (notices, asked)
     }
@@ -125,6 +134,9 @@ impl Notices {
         let mut new = self.new.lock().unwrap_or_else(PoisonError::into_inner);
         self.have_done(match told {
             Told::New(notice) => {
+                if is_of_a_question(&notice.id) {
+                    self.may_ask.store(true, Ordering::Relaxed);
+                }
                 new.last += 1;
                 let number = new.last;
                 new.numbers.insert(notice.id.clone(), number);
@@ -154,10 +166,13 @@ impl Notices {
     }
 
     /// Hako quits, and nobody can answer a question any more. What was said stays.
+    ///
+    /// It waits for macOS only when one of a question can be there, as a busy Mac takes long
+    /// to answer.
     pub fn end(&self) {
         let (tell, told) = mpsc::channel();
         self.have_done(Task::End(tell));
-        if told.recv_timeout(END).is_err() {
+        if self.may_ask.load(Ordering::Relaxed) && told.recv_timeout(END).is_err() {
             log::error!("the notices of the questions were not gone in time");
         }
     }
@@ -171,7 +186,7 @@ impl Notices {
 fn work(center: &impl Center, tasks: impl IntoIterator<Item = Task>, new: &Mutex<New>) {
     let remove_questions = || {
         let mut ids = center.all();
-        ids.retain(|id| id.starts_with(&format!("{ASKS}/")));
+        ids.retain(|id| is_of_a_question(id));
         center.remove(&ids);
     };
     for task in tasks {
@@ -210,6 +225,7 @@ fn work(center: &impl Center, tasks: impl IntoIterator<Item = Task>, new: &Mutex
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use std::time::Instant;
 
     /// A macOS where something can come `meanwhile`, as it is asked whether Hako may.
     struct Fake<'a> {
@@ -275,7 +291,7 @@ mod tests {
     #[test]
     fn shows_one_for_what_a_bot_said_and_one_for_each_question() {
         let mac = Fake::new(true);
-        let (notices, tasks) = Notices::new();
+        let (notices, tasks) = Notices::new(false);
         for told in [
             new(of_words("a"), "1"),
             new(of_words("b"), "2"),
@@ -294,7 +310,7 @@ mod tests {
     #[test]
     fn shows_what_came_after_the_user_saw_the_one_before() {
         let mac = Fake::new(true);
-        let (notices, tasks) = Notices::new();
+        let (notices, tasks) = Notices::new(false);
         // It gets to all of them only then.
         notices.tell(new(of_words("a"), "1"));
         notices.tell(Told::Over(vec![of_words("a")]));
@@ -307,7 +323,7 @@ mod tests {
     #[test]
     fn shows_nothing_when_it_may_not() {
         let mac = Fake::new(false);
-        let (notices, tasks) = Notices::new();
+        let (notices, tasks) = Notices::new(false);
         notices.tell(new(of_words("a"), "1"));
         work(&mac, tasks.try_iter(), &notices.new);
         assert!(mac.shown.borrow().is_empty());
@@ -315,7 +331,7 @@ mod tests {
 
     #[test]
     fn shows_nothing_that_was_seen_meanwhile() {
-        let (notices, tasks) = Notices::new();
+        let (notices, tasks) = Notices::new(false);
         let seen = || notices.tell(Told::Over(vec![of_words("a")]));
         let mac = Fake {
             meanwhile: &seen,
@@ -334,7 +350,7 @@ mod tests {
             mac.there.replace(notices.collect());
         };
         there(&[(of_words("a"), "1"), (of_question("a", "q"), "2")]);
-        let (notices, tasks) = Notices::new();
+        let (notices, tasks) = Notices::new(false);
         notices.have_done(Task::RemoveQuestions);
         work(&mac, tasks.try_iter(), &notices.new);
         assert_eq!(mac.there(), ["1"]);
@@ -345,6 +361,27 @@ mod tests {
         work(&mac, tasks.try_iter(), &notices.new);
         assert_eq!(told.recv(), Ok(()));
         assert_eq!(mac.there(), ["4"]);
+    }
+
+    #[test]
+    fn quitting_waits_only_where_a_question_can_be_there() {
+        let words = || new(of_words("a"), "1");
+        let question = || new(of_question("a", "q"), "2");
+        for (may_ask, told, waits) in [
+            (false, vec![], false),
+            (false, vec![words()], false),
+            (false, vec![words(), question()], true),
+            (true, vec![], true),
+        ] {
+            // Nobody does any of it, as on a Mac that takes too long.
+            let (notices, _tasks) = Notices::new(may_ask);
+            for told in told {
+                notices.tell(told);
+            }
+            let began = Instant::now();
+            notices.end();
+            assert_eq!(began.elapsed() >= END, waits);
+        }
     }
 
     #[test]

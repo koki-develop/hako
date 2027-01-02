@@ -233,7 +233,7 @@ extension Checks {
                 try await press("OK", hako)
 
                 server.offer(.nothing)
-                try await ask(hako, isTold: "アップデートを確認できません", "[OK]")
+                try await ask(hako, isTold: "アップデートの確認に失敗しました", "[OK]")
                 try await press("OK", hako)
 
                 server.offer(.newer)
@@ -400,7 +400,7 @@ private func failToUpdate(_ hako: Hako, to version: String, marked: Bool = false
         try await chooseUpdate(hako, version)
         // A download that stalls is given up after 30 seconds.
         try await waitAlert(
-            hako, "アップデートできませんでした", "Hako は今のバージョンのまま使えます。", "[OK]", timeout: .seconds(60))
+            hako, "アップデートに失敗しました", "Hako は今のバージョンのまま使えます。", "[OK]", timeout: .seconds(60))
     }
     try checkMoved(looks, marked: marked)
     try check(

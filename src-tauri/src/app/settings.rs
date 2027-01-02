@@ -10,6 +10,7 @@ use crate::base::ai;
 use crate::base::hotkey;
 use crate::base::windows;
 use crate::features::clipboard::period::{self, Period};
+use crate::features::emoji::tone::{self, Tone};
 use crate::support::system;
 
 /// The label `tauri.conf.json` gives the window of the settings.
@@ -32,6 +33,8 @@ pub struct Settings {
     ai_features: Option<bool>,
     /// How long the clipboard history is kept. `clipboard/screen.rs` changes it.
     keep_clips_for: Period,
+    /// The color of the skin of the emoji that have one.
+    emoji_tone: Tone,
 }
 
 /// What to change: the settings it names, and no other.
@@ -39,6 +42,7 @@ pub struct Settings {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Change {
     launch_at_login: Option<bool>,
+    emoji_tone: Option<Tone>,
 }
 
 /// Where the settings are kept.
@@ -47,6 +51,8 @@ trait Kept {
     fn launches_at_login(&self) -> bool;
     fn has_ai_on(&self) -> Option<bool>;
     fn keeps_clips_for(&self) -> Period;
+    fn emoji_tone(&self) -> Tone;
+    fn set_emoji_tone(&self, tone: Tone) -> Result<(), String>;
     /// Gives what macOS says of it then, which may not be what was asked.
     fn set_launch_at_login(&self, on: bool) -> Result<Status, String>;
 }
@@ -66,6 +72,14 @@ impl Kept for AppHandle {
 
     fn keeps_clips_for(&self) -> Period {
         period::read()
+    }
+
+    fn emoji_tone(&self) -> Tone {
+        tone::read()
+    }
+
+    fn set_emoji_tone(&self, tone: Tone) -> Result<(), String> {
+        tone::write(tone)
     }
 
     fn set_launch_at_login(&self, on: bool) -> Result<Status, String> {
@@ -91,6 +105,7 @@ fn read(kept: &impl Kept) -> Settings {
         launch_at_login: kept.launches_at_login(),
         ai_features: kept.has_ai_on(),
         keep_clips_for: kept.keeps_clips_for(),
+        emoji_tone: kept.emoji_tone(),
     }
 }
 
@@ -100,6 +115,11 @@ fn apply(kept: &impl Kept, change: &Change) -> Result<(), String> {
             .set_launch_at_login(on)
             .map_err(|error| format!("failed to change whether Hako starts at login: {error}"))?;
         log::info!("set Hako to start at login: {on}, and macOS has it {status:?}");
+    }
+    if let Some(tone) = change.emoji_tone {
+        kept.set_emoji_tone(tone)
+            .map_err(|error| format!("failed to change the skin tone of the emoji: {error}"))?;
+        log::info!("set the skin tone of the emoji");
     }
     Ok(())
 }
@@ -139,6 +159,7 @@ mod tests {
     struct Memory {
         launch_at_login: RefCell<bool>,
         set: RefCell<Vec<bool>>,
+        emoji_tone: RefCell<Tone>,
         fails: bool,
     }
 
@@ -161,6 +182,15 @@ mod tests {
 
         fn keeps_clips_for(&self) -> Period {
             Period::ThreeMonths
+        }
+
+        fn emoji_tone(&self) -> Tone {
+            *self.emoji_tone.borrow()
+        }
+
+        fn set_emoji_tone(&self, tone: Tone) -> Result<(), String> {
+            *self.emoji_tone.borrow_mut() = tone;
+            Ok(())
         }
 
         fn set_launch_at_login(&self, on: bool) -> Result<Status, String> {
@@ -188,6 +218,7 @@ mod tests {
                 "launchAtLogin": false,
                 "aiFeatures": true,
                 "keepClipsFor": "threeMonths",
+                "emojiTone": "none",
             })
         );
     }
@@ -199,6 +230,8 @@ mod tests {
         assert!(read(&kept).launch_at_login);
         apply(&kept, &change(r#"{"launchAtLogin": false}"#)).expect("changed");
         assert!(!read(&kept).launch_at_login);
+        apply(&kept, &change(r#"{"emojiTone": "mediumLight"}"#)).expect("changed");
+        assert_eq!(read(&kept).emoji_tone, Tone::MediumLight);
     }
 
     #[test]

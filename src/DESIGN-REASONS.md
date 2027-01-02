@@ -23,6 +23,7 @@ The parts there are, and what each is for. Take one of these before you make ano
 | turn on or off                                       | a switch, strong when on, which acts at once                                                                                                    |
 | choose one or some of a few that are all shown       | the marks of `bots/asking/Choices.tsx`                                                                                                          |
 | choose one of many in what is asked                  | the menu of macOS, with the edge of a field (`bots/asking/Form.tsx`)                                                                            |
+| choose one of many by how it looks                   | the grid of `launcher/emoji/`, with the name of the one that is selected in words below                                                         |
 | show which row or thing is chosen                    | `--chosen` in a list, a ✓ in a menu, a dark line around a picture                                                                               |
 | show what is decided on: a command, a plan, a URL    | a grey surface with a faint line, below the question (`bots/asking/Asking.tsx`)                                                                 |
 | ask before something is lost                         | `Question.tsx`                                                                                                                                  |
@@ -56,7 +57,7 @@ Others go by the same: Raycast has the name of the main action white and the nex
 ## Shade
 
 - Dark is what can be opened or is decided by, and quiet what only goes with it, such as a line under one of several options. In the list of the Bots a worker, which opens, is dark, and the last words of a Bot are quiet. The note under a question is dark: it says what is lost.
-- Under the list of the launcher only what Return does is dark and bold, as it happens next.
+- Under the list of the launcher only what Return does is dark and bold, as it happens next. The name of the selected emoji there is dark too: it is what Return pastes.
 - A link in a sentence has an underline, as bold there would look like a heading.
 
 ## Black, white and blue
@@ -160,7 +161,7 @@ The edge against what is around it and what is in it, the lower of the two:
 
 Not chosen: 18%, which looked calmer and is 1.5:1, 30%, at most 2.5:1, and 52%, which is 2.7:1 in the chosen row.
 
-The box to write to a Bot in, the form of a Bot and the search of the launcher have no such edge. Each is a surface of its own that is there for nothing but writing, has words in it that say so, and has the keyboard when it opens. The model and the effort below the box are buttons that open a menu, with ∨ to say it.
+The box to write to a Bot in, the form of a Bot, the search of the launcher and that of its actions have no such edge. Each is a surface of its own that is there for nothing but writing, has words in it that say so, and has the keyboard when it opens. The model and the effort below the box are buttons that open a menu, with ∨ to say it.
 
 ## What a Bot asks
 
@@ -170,7 +171,7 @@ The box to write to a Bot in, the form of a Bot and the search of the launcher h
 
 ## The question before something is lost
 
-- The settings and the window of the Bots ask it over the page, in one way (`question.css`), so that the place to press and what the red button means are learnt once. The launcher has no page to ask over: there it is asked in the list of actions, or on a screen of its own as for uninstalling, where the keys are.
+- The settings and the window of the Bots ask it over the page, in one way (`question.css`), so that the place to press and what the red button means are learnt once. The launcher has no page to ask over: there it is asked in the place of the list of actions, or on a screen of its own as for uninstalling, where the keys are.
 - What is asked and the note under it are one thing, 4px apart. The answer is another, 24px away.
 - The text starts at the left and the answers are at the bottom right, as when an app is uninstalled, an extension is installed or a Bot asks: the eye goes down from the question to the act, which is the last thing it meets. Not chosen: all of it centred, with two buttons of half the width. They are easier to hit, but only this question would then be answered in another place. An Enter or a click too many is not kept away by the place, but by no button being chosen at first.
 - 380px with 24px inside holds 25 letters of 13px in a line, which is the longest note there is.

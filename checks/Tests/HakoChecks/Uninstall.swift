@@ -268,7 +268,7 @@ extension Checks {
                         seen: "words: \(Accessibility.words(in: hako))"
                     ) {
                         Accessibility.words(in: hako).contains {
-                            $0.hasPrefix("Obsidian の") && $0.hasSuffix("項目をゴミ箱に入れられませんでした")
+                            $0.hasPrefix("Obsidian の") && $0.hasSuffix("項目をゴミ箱に入れるのに失敗しました")
                         }
                     }
                     try check(

@@ -119,6 +119,13 @@ extension Checks {
                             for: "the record says \(line)", in: hako, lines: line)
                     }
                 }
+                let letGo = "the page of settings is no longer kept running"
+                try await Record.wait(
+                    for: "the page of the settings is let go", in: hako, lines: letGo)
+                try check(
+                    try Record.lines(after: "showed the window of settings")
+                        .contains { $0.contains(letGo) },
+                    "the page of the settings is let go once they are seen")
                 try await holds(
                     "the settings stay, without the launcher", in: hako, for: .seconds(1)
                 ) {
@@ -210,7 +217,7 @@ extension Checks {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
                 try await waitFocused("Hako の設定", hako, "the settings show")
-                let categories = ["一般", "アプリ", "クリップボード履歴", "ウィンドウ"]
+                let categories = ["一般", "アプリ", "クリップボード履歴", "絵文字と記号", "ウィンドウ"]
                 for name in categories + ["GitHub", "ログイン時に起動"] {
                     try await Keyboard.press(.tab)
                     try await waitFocused(name, hako, "Tab is pressed")
@@ -233,7 +240,7 @@ extension Checks {
                 }
                 for name in [
                     "AI 機能", "ランチャーを開く \(Pressed.controlOptionK.name)", "ログイン時に起動", "GitHub",
-                    "ウィンドウ", "クリップボード履歴",
+                    "ウィンドウ", "絵文字と記号", "クリップボード履歴",
                 ] {
                     try await Keyboard.press(.tab, .maskShift)
                     try await waitFocused(name, hako, "Shift+Tab is pressed")
@@ -241,7 +248,7 @@ extension Checks {
                 try await Keyboard.press(.space)
                 try await SettingsWindow.waitShown(
                     .clipboardHistory, hako, "Space is pressed on it")
-                for name in ["ウィンドウ", "GitHub"] {
+                for name in ["絵文字と記号", "ウィンドウ", "GitHub"] {
                     try await Keyboard.press(.tab)
                     try await waitFocused(name, hako, "Tab is pressed")
                 }
@@ -531,6 +538,11 @@ private func firstSetting(
         return (
             try SettingsWindow.textFrame("履歴を開く", in: hako),
             try SettingsWindow.hotkeyFrame(.clipboardHistory, in: hako).insetBy(dx: 8, dy: 5)
+        )
+    case .emoji:
+        return (
+            try SettingsWindow.textFrame("絵文字と記号を開く", in: hako),
+            try SettingsWindow.hotkeyFrame(.emoji, in: hako).insetBy(dx: 8, dy: 5)
         )
     case .windows:
         return (

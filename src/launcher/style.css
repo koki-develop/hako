@@ -34,6 +34,13 @@ body,
   user-select: none;
 }
 
+/* `hidden` can still be scrolled, which WebKit does to show an input that has the keyboard where the
+   window ends before it: the actions below the launcher, for a frame until the window has room for
+   them. */
+#root {
+  overflow: clip;
+}
+
 .launcher {
   position: relative;
   display: flex;
@@ -90,6 +97,19 @@ body,
   color: var(--quiet);
   font-size: var(--text-body);
   line-height: var(--row-height);
+}
+
+/* The same in a screen that stays as tall: in the middle of it. */
+.nothing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  color: var(--quiet);
+  font-size: var(--text-body);
+  pointer-events: none;
 }
 
 .hit {

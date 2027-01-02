@@ -353,6 +353,14 @@ pub struct Conversation {
     said: Said,
     /// The ID of what came of a command whose name is yet to come.
     printed: Option<String>,
+    /// What a skill with an agent of its own answered, until the turn is over: Claude Code
+    /// says it before what the user said.
+    answer: Option<Item>,
+    /// Whether what was said last is a command of Claude Code itself, and no skill.
+    is_command: bool,
+    /// Whether what the user says next ran a skill with an agent of its own: it comes as it
+    /// was typed, and only what comes before it tells that it is no text for Claude.
+    runs: bool,
     /// Since when Claude Code makes the conversation shorter.
     compacting: Option<String>,
     /// How it did that, until the summary comes.
@@ -1013,6 +1021,9 @@ impl Conversation {
         mut line: Line,
         changes: &mut Vec<Change>,
     ) -> serde_json::Result<()> {
+        if let Some(by) = &line.parent_tool_use_id {
+            self.runs |= by.starts_with(RUN);
+        }
         if line.sidechain || line.parent_tool_use_id.is_some() {
             return Ok(());
         }
@@ -1043,11 +1054,13 @@ impl Conversation {
                     let parts = command(name, arguments, images.unwrap_or_default());
                     let what = What::Said { parts };
                     self.add(line.submitted, line.timestamp, what, changes);
-                } else if line.is_of_command() {
-                    let text = between(&text, "local-command-stdout")
-                        .or_else(|| between(&text, "local-command-stderr"))
-                        .unwrap_or_default();
-                    self.printed(&line, text, changes);
+                } else {
+                    let text = output(&text);
+                    if line.is_of_command() {
+                        self.printed(&line, &text, changes);
+                    } else {
+                        self.answered(answer(&line, &text), changes);
+                    }
                 }
             }
             ("result", _) => {
@@ -1055,14 +1068,8 @@ impl Conversation {
                 // waited together from Claude and the last did not come.
                 self.said = Said::default();
                 self.is_over = true;
-                // What a skill with an agent of its own says is nowhere else.
-                if line.local_command.as_deref() == Some("custom") {
-                    let text = line.result.take().unwrap_or_default().0;
-                    if !text.trim().is_empty() {
-                        let what = What::Answer { text, cut: false };
-                        self.add(line.uuid, line.timestamp, what, changes);
-                    }
-                }
+                let answer = self.answer.take();
+                self.answered(answer, changes);
             }
             ("attachment", _) => {
                 let Some(said) = line.attachment else {
@@ -1131,6 +1138,9 @@ impl Conversation {
                 return;
             }
         }
+        // A skill has another tag first, or comes as it was typed.
+        self.is_command = content.text().starts_with("<command-name>");
+        let runs = mem::replace(&mut self.runs, line.meta && content.text().starts_with(RAN));
         // Also what no person says, such as that a command is done that was left running.
         if line.origin.is_some() {
             self.halts(changes);
@@ -1184,7 +1194,8 @@ impl Conversation {
             }
         }
         self.begins(By::User);
-        self.said(line, content, changes);
+        // What is kept has the same prompt as what it was told before it.
+        self.said(line, content, runs && !is_next, changes);
     }
 
     /// Texts that waited together are kept as one, as the ones of the user are.
@@ -1235,7 +1246,8 @@ impl Conversation {
         }
     }
 
-    fn said(&mut self, line: &Line, content: Content, changes: &mut Vec<Change>) {
+    /// The user said it, which ran a skill with an agent of its own if it `runs`.
+    fn said(&mut self, line: &Line, content: Content, runs: bool, changes: &mut Vec<Change>) {
         let id = line.uuid.as_ref();
         if id.is_some_and(|id| self.ids.contains(id) && !self.sent.contains(id)) {
             // What it printed is after it already.
@@ -1290,7 +1302,13 @@ impl Conversation {
         };
 
         let has_images = !images.is_empty();
-        let parts = parts(&text, images);
+        let runs = runs && text.starts_with('/');
+        let parts = if runs {
+            let (name, arguments) = name_of(&text);
+            command(name, arguments, images)
+        } else {
+            parts(&text, images)
+        };
         let name = match parts.first() {
             Some(Part::Command(name)) => {
                 self.read_one(|waited| waited.split_whitespace().next() == Some(name));
@@ -1301,7 +1319,9 @@ impl Conversation {
                 None
             }
         };
-        self.skill = id.filter(|_| name.is_some() && !has_images).cloned();
+        self.skill = id
+            .filter(|_| name.is_some() && !runs && !has_images)
+            .cloned();
         let is_first = self.items.iter().all(|item| Some(&item.id) == id);
         // What a command printed is said before its name, and kept after it.
         let before = self.printed.take_if(|_| name.is_some());
@@ -1313,7 +1333,7 @@ impl Conversation {
             before,
             changes,
         );
-        if name.as_deref() == Some("/clear") && !is_first {
+        if name.as_deref() == Some("/clear") && !runs && !is_first {
             let id = id.map(|id| format!("{id}/cleared"));
             self.add(id, at, What::Cleared, changes);
             self.schedules = false;
@@ -1343,6 +1363,8 @@ impl Conversation {
                 if is_new && line.command.is_some() {
                     self.printed = line.uuid;
                 }
+            } else if line.source.is_some() {
+                self.answer = answer(&line, &text);
             }
             // Any other is there for Claude alone.
             return Ok(());
@@ -1490,11 +1512,9 @@ impl Conversation {
         }
     }
 
-    /// A command of Claude Code itself printed something. The line breaks at the
-    /// end are there only in what is kept. False when there is no new item: it was
-    /// nothing, or Claude Code says it again, as it does after `/compact`.
+    /// A command of Claude Code itself printed something. False when there is no new
+    /// item: it was nothing, or Claude Code says it again, as it does after `/compact`.
     fn printed(&mut self, line: &Line, text: &str, changes: &mut Vec<Change>) -> bool {
-        let text = text.trim_end();
         let count = self.items.len();
         if !text.is_empty() {
             let command = line.command.as_ref().and_then(|run| run.command.as_deref());
@@ -1507,6 +1527,14 @@ impl Conversation {
             self.add(line.uuid.clone(), line.timestamp.clone(), what, changes);
         }
         self.items.len() > count
+    }
+
+    /// A skill with an agent of its own answered. That the user stopped a command of Claude
+    /// Code itself comes in the same form, and is not shown.
+    fn answered(&mut self, answer: Option<Item>, changes: &mut Vec<Change>) {
+        if let Some(Item { id, at, what }) = answer.filter(|_| !self.is_command) {
+            self.add(Some(id), at, what, changes);
+        }
     }
 
     /// The images in what the user said with this ID.
@@ -1839,6 +1867,13 @@ const INTERRUPTED: [&str; 2] = [
     "[Request interrupted by user for tool use]",
 ];
 
+/// What the lines of a skill with an agent of its own start with, as the tool that they are of,
+/// when the user ran it. They come right before what the user said, once it is over.
+const RUN: &str = "forked-command-";
+
+/// What Claude Code tells Claude in what it keeps, right before each thing that the user ran.
+const RAN: &str = "<local-command-caveat>";
+
 /// What is before the reason when a hook has Claude not answer to what was said.
 const HALTED: &str = "Operation stopped by hook: ";
 
@@ -1917,7 +1952,7 @@ fn parts(text: &str, images: Vec<Image>) -> Vec<Part> {
 
 /// The same for what the user typed, which has no tags yet.
 fn typed(text: &str, images: Vec<Image>) -> Vec<Part> {
-    let (name, arguments) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    let (name, arguments) = name_of(text);
     let is_command = name.strip_prefix('/').is_some_and(|name| {
         let is_in_names = |char: char| char.is_ascii_alphanumeric() || "-_:".contains(char);
         !name.is_empty() && name.chars().all(is_in_names)
@@ -1927,6 +1962,11 @@ fn typed(text: &str, images: Vec<Image>) -> Vec<Part> {
     } else {
         said::parts(text, images)
     }
+}
+
+/// The name of a command as it was typed, and what comes after it.
+fn name_of(text: &str) -> (&str, &str) {
+    text.split_once(char::is_whitespace).unwrap_or((text, ""))
 }
 
 fn command(name: &str, arguments: &str, images: Vec<Image>) -> Vec<Part> {
@@ -1950,6 +1990,28 @@ pub fn image_in(line: &[u8], before: usize) -> Option<String> {
     let said = line.message.and_then(|message| message.content().ok());
     let content = said.or(prompt)?;
     content.images().nth(before)
+}
+
+/// What came of a command, in what is kept of it, as Claude Code says it: what is kept has
+/// its own tags escaped in there, and the spaces around it.
+fn output(kept: &str) -> String {
+    let text = between(kept, "local-command-stdout")
+        .or_else(|| between(kept, "local-command-stderr"))
+        .unwrap_or_default();
+    let text = text.replace("&lt;", "<").replace("&gt;", ">");
+    text.replace("&amp;", "&").trim().into()
+}
+
+/// What a skill with an agent of its own answered, if it is anything. Claude Code says and
+/// keeps it with the same ID, as if a command had printed it.
+fn answer(line: &Line, text: &str) -> Option<Item> {
+    let id = line.uuid.clone().filter(|_| !text.is_empty())?;
+    let text = text.into();
+    Some(Item {
+        id,
+        at: line.timestamp.clone(),
+        what: What::Answer { text, cut: false },
+    })
 }
 
 fn between<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
@@ -2156,6 +2218,8 @@ mod tests {
             ("queue.live", &["queue.kept"]),
             ("clear.live", &["clear-1.kept", "clear-2.kept"]),
             ("compact.live", &["compact.kept"]),
+            ("skill.live", &["skill.kept"]),
+            ("stopped.live", &["stopped.kept"]),
         ] {
             let (conversation, page) = said(lines);
             let kept = kept(files);
@@ -2439,7 +2503,9 @@ mod tests {
     /// too, however far that got.
     #[test]
     fn stays_as_it_is_when_a_line_that_was_kept_comes_again() {
-        for name in ["work", "asks", "plan", "queue", "compact", "worker"] {
+        for name in [
+            "work", "asks", "plan", "queue", "compact", "skill", "stopped", "worker",
+        ] {
             let read = |kind| std::fs::read_to_string(fixture(&format!("{name}.{kind}"))).unwrap();
             let (file, lines) = (read("kept"), read("live"));
             let file: Vec<_> = file.lines().collect();
@@ -2680,15 +2746,15 @@ mod tests {
             shown,
             [
                 "> [/compact]",
-                r#"! コンテキストを圧縮できませんでした。 Some("No messages to compact")"#,
+                r#"! コンテキストの圧縮に失敗しました。 Some("No messages to compact")"#,
                 "> まえ",
                 "> [/compact] 名前を残して",
                 "compacted Some(4219)",
                 "> [/compact]",
-                r#"! コンテキストを圧縮できませんでした。 Some("Not enough messages to compact.")"#,
+                r#"! コンテキストの圧縮に失敗しました。 Some("Not enough messages to compact.")"#,
                 "> つづき",
                 "> [/compact]",
-                r#"! コンテキストを圧縮できませんでした。 Some("API Error: 400 bad thing")"#,
+                r#"! コンテキストの圧縮に失敗しました。 Some("API Error: 400 bad thing")"#,
                 // The plan is used up, and then what was paid for besides.
                 "> [/compact]",
                 "! Claude のプランの上限に達しました。 None",
@@ -2709,7 +2775,7 @@ mod tests {
                 "> 続く",
                 "> BIG 1",
                 "> 止まる",
-                r#"! コンテキストを圧縮できませんでした。 Some("API Error: 400 bad thing")"#,
+                r#"! コンテキストの圧縮に失敗しました。 Some("API Error: 400 bad thing")"#,
                 "> 上限",
                 "! Claude のプランの上限に達しました。 None",
                 "> 長すぎる",
@@ -3000,13 +3066,74 @@ mod tests {
     }
 
     #[test]
-    fn shows_what_a_command_printed_when_it_failed_and_what_a_skill_said() {
+    fn shows_what_a_command_printed_when_it_failed() {
         let failed = r#"{"type":"system","subtype":"local_command","uuid":"1","commandRun":{"command":"context"},"commandOutcome":{"kind":"failed"},"content":"<local-command-stderr>a</local-command-stderr>"}"#;
-        let result = |command| {
-            format!(r#"{{"type":"result","uuid":"2","local_command":"{command}","result":"b"}}"#)
-        };
-        let (_, page) = followed([failed, &result("context"), &result("custom")]);
-        assert_eq!(words(&page), ["printed a", "b"]);
+        let result = r#"{"type":"result","uuid":"2","local_command":"context","result":"b"}"#;
+        let (_, page) = followed([failed, result]);
+        assert_eq!(words(&page), ["printed a"]);
+    }
+
+    /// One of the user, one that comes with Claude Code, one with the name of a command that
+    /// Claude Code has too, and one whose agent is not there. Each answer is there once, and so
+    /// is what a command printed between them.
+    #[test]
+    fn shows_what_skills_with_an_agent_of_their_own_answered() {
+        let shown = [
+            "> [/look] 1",
+            "2件です。||- `",
+            "> [/code-review]",
+            "fine",
+            "> [/context]",
+            "printed ## Context Usage",
+            "> [/usage]",
+            "printed Estimated cost:        $0.0000",
+            "> [/bg] 2",
+            "2件です。||- `",
+            "> [/config]",
+            "printed Usage: /config key=value [key=value ...]",
+            "> [/plain] b",
+            "fine",
+            "> [/nobody]",
+            "NOTE: the ",
+            "> 次",
+            "fine",
+        ];
+        for page in [said("skill.live").1, kept(&["skill.kept"]).items] {
+            assert_eq!(words(&page), shown);
+            let text = "2件です。\n\n- `<system-reminder>` & `<b>`\n- b".into();
+            assert_eq!(page[1].what, What::Answer { text, cut: false });
+        }
+    }
+
+    /// The user stopped the first skill. What starts with a slash and runs nothing is a text,
+    /// and the other skill is one of the user that is called as a command that clears.
+    #[test]
+    fn has_the_name_of_a_skill_with_an_agent_of_its_own_apart_from_a_text() {
+        let shown = [
+            "> [/slow] 1",
+            "> /Users を見て",
+            "fine",
+            "> /tmp/a を見て",
+            "fine",
+            "> [/clear] 1",
+            "fine",
+            "> 次",
+            "fine",
+        ];
+        for page in [said("stopped.live").1, kept(&["stopped.kept"]).items] {
+            assert_eq!(words(&page), shown);
+        }
+    }
+
+    #[test]
+    fn shows_what_a_skill_answered_after_a_command_of_claude_code() {
+        let reply = r#"{"type":"system","subtype":"local_command","uuid":"3","content":"<local-command-stdout>b</local-command-stdout>"}"#;
+        let compact = say("1", AT, r#""<command-name>/compact</command-name>""#);
+        let skill = say("2", AT, r#""/skill""#);
+        let (_, page) = followed([compact.as_str(), reply]);
+        assert_eq!(words(&page), ["> [/compact]"]);
+        let (_, page) = followed([compact.as_str(), &skill, reply]);
+        assert_eq!(words(&page), ["> [/compact]", "> /skill", "b"]);
     }
 
     #[test]

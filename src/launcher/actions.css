@@ -1,29 +1,101 @@
-/* The list of actions over a screen, above the button that opens it. It is nearly opaque, as what
-   is under it is text too. The launcher counts on it being 204px high at most (list.ts): over six
-   rows it then covers the last 4px of the first. An extension can give a row more than fit in that,
-   which scroll. Without room for all of it, it goes outside the window, which does not grow for
-   it. */
-.actions {
+/* Where the actions are over a screen, above the button that opens them (ActionsPlace.tsx). What is
+   in it starts at its top, and what is higher than it goes beyond that. Without room for all of it,
+   it goes outside the window, which does not grow for it. */
+.actions-place {
+  --between-actions: color-mix(in srgb, CanvasText 14%, transparent);
+
   position: absolute;
   right: 8px;
   bottom: 38px;
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box;
   width: 268px;
-  max-height: 204px;
-  padding: 6px;
-  overflow-y: auto;
+  pointer-events: none;
+}
+
+/* Below the launcher and not in it, on nothing. */
+.launcher[data-actions="below"] > .actions-place {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+
+/* The input has the keyboard before there is anything to show. It is in the window until that has
+   room for more. */
+.launcher > .actions-place[data-pending] {
+  top: 0;
+  bottom: auto;
+  opacity: 0;
+}
+
+/* The actions, a question or the choice of a hotkey. It is nearly opaque, as what is under it is
+   text too. */
+.actions {
+  box-sizing: border-box;
+  overflow: hidden;
   border-radius: var(--radius-float);
   outline: 0;
   background: color-mix(in srgb, var(--menu) 97%, transparent);
   box-shadow: var(--shadow-menu);
+  pointer-events: auto;
 }
 
-/* Below the launcher and not in it, on nothing. macOS draws the shadow there, of the launcher and
-   the actions alike: with one drawn here as well, the edge of its shape shows as a line. */
-.launcher[data-actions="below"] > .actions {
-  top: calc(100% + 8px);
-  bottom: auto;
+/* macOS draws the shadow there, of the launcher and the actions alike: with one drawn here as well,
+   the edge of its shape shows as a line. */
+.launcher[data-actions="below"] .actions {
   box-shadow: var(--edge-float);
+}
+
+.actions-place[data-pending] > .actions {
+  pointer-events: none;
+}
+
+/* No line around it, as around the search of the launcher (DESIGN-REASONS.md, "Edges"). */
+.actions-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 39px;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--between-actions);
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-control);
+}
+
+.actions-input::placeholder {
+  color: var(--quiet-over);
+  opacity: 1;
+}
+
+/* The launcher counts on it being 204px high at most, and 243px with the input (list.ts): over
+   seven rows they then cover the last 3px of the first. An extension can give a row more than fit
+   in that, which scroll. */
+.actions-list {
+  position: relative;
+  box-sizing: border-box;
+  max-height: 204px;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+/* More is below (`FADE` in Actions.tsx). */
+.actions-list[data-more] {
+  mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
+}
+
+.actions-nothing {
+  display: flex;
+  align-items: center;
+  height: var(--control);
+  margin: 0;
+  padding: 6px 16px;
+  color: var(--quiet-over);
+  font-size: var(--text-control);
 }
 
 .actions-question {
@@ -57,7 +129,7 @@
   right: 10px;
   left: 10px;
   height: 1px;
-  background: color-mix(in srgb, CanvasText 14%, transparent);
+  background: var(--between-actions);
   content: "";
 }
 
@@ -139,4 +211,10 @@ button.action {
 
 .action[data-danger][data-selected]:active {
   background: var(--danger-fill-pressed);
+}
+
+@media (prefers-contrast: more) {
+  .actions-place {
+    --between-actions: color-mix(in srgb, CanvasText 55%, transparent);
+  }
 }

@@ -1,6 +1,6 @@
 {
   "name": "hako",
-  "version": "0.37.1",
+  "version": "0.38.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,6 +10,7 @@
     "tauri": "tauri",
     "licenses": "src-tauri/licenses/generate.sh",
     "casks": "bun src-tauri/casks/generate.ts",
+    "emoji": "bun install --cwd src-tauri/emoji --frozen-lockfile && bun src-tauri/emoji/generate.ts",
     "hako-bots": "src-tauri/bots/make.sh",
     "lint": "oxlint --deny-warnings",
     "doctor": "react-doctor --no-telemetry",
@@ -51,6 +52,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "eslint-plugin-es-x": "10.1.0",
     "jsdom": "31.3.0",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",

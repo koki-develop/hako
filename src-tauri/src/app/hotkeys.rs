@@ -7,7 +7,7 @@ use crate::app::commands;
 use crate::base::hotkey::Action;
 use crate::base::hotkey::key::{self, Hotkey};
 use crate::features::window_management::{self, Place};
-use crate::features::{clipboard, switcher};
+use crate::features::{clipboard, emoji, switcher};
 
 /// Those that this macOS has what they need for.
 pub fn all_there() -> Vec<Action> {
@@ -27,6 +27,16 @@ fn all() -> Vec<Action> {
             pressed: Box::new(|app, _| {
                 log::info!("the hotkey of the clipboard history was pressed");
                 clipboard::screen::toggle(app);
+            }),
+        },
+        Action {
+            name: "emoji",
+            setting: "emojiHotkey",
+            first: Hotkey::CONTROL_COMMAND_SPACE,
+            item: Some(commands::id(commands::EMOJI)),
+            pressed: Box::new(|app, _| {
+                log::info!("the hotkey of the emoji was pressed");
+                emoji::screen::toggle(app);
             }),
         },
         // Lists the windows to go to one, for as long as its modifiers are held.
@@ -87,6 +97,7 @@ mod tests {
             names,
             [
                 ("clipboardHistory", "clipboardHistoryHotkey"),
+                ("emoji", "emojiHotkey"),
                 ("switcher", "switcherHotkey"),
                 ("leftHalf", "leftHalfHotkey"),
                 ("rightHalf", "rightHalfHotkey"),
@@ -112,6 +123,7 @@ mod tests {
             ids.iter().map(Option::as_deref).collect::<Vec<_>>(),
             [
                 Some("command:clipboard-history"),
+                Some("command:emoji"),
                 Some("command:switch-windows"),
                 Some("window:leftHalf"),
                 Some("window:rightHalf"),
@@ -133,7 +145,16 @@ mod tests {
             .collect();
         assert_eq!(
             first,
-            ["⇧ ⌘ V", "⌥ ⇥", "⌃ ⌥ ←", "⌃ ⌥ →", "⌃ ⌥ ↑", "⌃ ⌥ ↓", "⌃ ⌥ ↩"]
+            [
+                "⇧ ⌘ V",
+                "⌃ ⌘ Space",
+                "⌥ ⇥",
+                "⌃ ⌥ ←",
+                "⌃ ⌥ →",
+                "⌃ ⌥ ↑",
+                "⌃ ⌥ ↓",
+                "⌃ ⌥ ↩"
+            ]
         );
     }
 }

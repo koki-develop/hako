@@ -24,6 +24,7 @@ beforeEach(() => {
     launchAtLogin: false,
     aiFeatures: false,
     keepClipsFor: "month",
+    emojiTone: "none",
   };
   asked = [];
   keepFor = () => 0;

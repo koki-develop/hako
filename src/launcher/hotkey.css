@@ -1,4 +1,8 @@
 /* Choosing the hotkey of an app, in the place of its actions (actions.css). */
+.hotkey-choice {
+  padding: 6px;
+}
+
 .hotkey-title {
   display: flex;
   gap: 10px;

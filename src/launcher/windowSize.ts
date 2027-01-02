@@ -17,16 +17,20 @@ const REDRAWS = 40;
 export function sizeOf(root: HTMLElement): WindowSize {
   const height = Math.ceil(root.getBoundingClientRect().height);
   // Those that go out of sight are not in the way of the next ones.
-  const actions = root.querySelector<HTMLElement>(
-    '[data-actions="below"] > .actions:not([data-gone])',
+  const place = root.querySelector<HTMLElement>(
+    '[data-actions="below"] > .actions-place:not([data-gone])',
   );
-  const below = actions ? Math.ceil(bottomOf(actions)) + EDGE - height : 0;
-  return { height, below };
+  if (!place) return { height, below: 0 };
+  // What is in it can go beyond it.
+  const inIt = place.querySelector<HTMLElement>(".actions")!;
+  const bottom = Math.max(bottomOf(place), bottomOf(inIt));
+  return { height, below: Math.ceil(bottom) + EDGE - height };
 }
 
 // Sizes the window to what a screen shows. `last` is the size it was last given. The room below
 // the launcher stays until what was there is out of sight, or it would be cut off. The answer is
-// over once the window has the size.
+// over once the window has the size. With `anew`, what is below is drawn otherwise in as much room,
+// and macOS is to draw its shadow of it again.
 export function useFit(
   root: RefObject<HTMLElement | null>,
   last: RefObject<WindowSize>,
@@ -40,31 +44,35 @@ export function useFit(
       isOver.current = true;
     };
   }, []);
-  return useCallback((): Promise<void> => {
-    const size = sizeOf(root.current!);
-    const had = last.current;
-    const isLess = size.below < had.below;
-    const now = isLess ? { ...size, below: had.below } : size;
-    last.current = isShown() ? now : size;
-    if (!isShown()) return Promise.resolve();
-    const isOther = now.height !== had.height || now.below !== had.below;
-    const sized = isOther ? resizeLauncher(now) : Promise.resolve();
-    if (now.below === 0) return sized;
+  return useCallback(
+    (anew = false): Promise<void> => {
+      const size = sizeOf(root.current!);
+      const had = last.current;
+      const isLess = size.below < had.below;
+      const now = isLess ? { ...size, below: had.below } : size;
+      last.current = isShown() ? now : size;
+      if (!isShown()) return Promise.resolve();
+      const isOther = now.height !== had.height || now.below !== had.below;
+      const isDrawn = isOther || (anew && now.below > 0);
+      const sized = isDrawn ? resizeLauncher(now) : Promise.resolve();
+      if (now.below === 0) return sized;
 
-    // The screen that takes its place has a size of its own.
-    const isLast = () => last.current === now && !isOver.current && isShown();
-    const settles = async () => {
-      // What React took out is put back only after all of it is done.
-      await sized;
-      while (isMoving() && isLast()) {
-        await Promise.race([whenStill(), new Promise((resolve) => setTimeout(resolve, REDRAWS))]);
-        // Once more at the end, unless it gets smaller then.
-        if (isLast() && (isMoving() || !isLess)) await resizeLauncher(now);
-      }
-      if (!isLess || last.current !== now) return;
-      last.current = size;
-      if (!isOver.current && isShown()) await resizeLauncher(size);
-    };
-    return settles();
-  }, [root, last, isShown]);
+      // The screen that takes its place has a size of its own.
+      const isLast = () => last.current === now && !isOver.current && isShown();
+      const settles = async () => {
+        // What React took out is put back only after all of it is done.
+        await sized;
+        while (isMoving() && isLast()) {
+          await Promise.race([whenStill(), new Promise((resolve) => setTimeout(resolve, REDRAWS))]);
+          // Once more at the end, unless it gets smaller then.
+          if (isLast() && (isMoving() || !isLess)) await resizeLauncher(now);
+        }
+        if (!isLess || last.current !== now) return;
+        last.current = size;
+        if (!isOver.current && isShown()) await resizeLauncher(size);
+      };
+      return settles();
+    },
+    [root, last, isShown],
+  );
 }

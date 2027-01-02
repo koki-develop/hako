@@ -5,6 +5,7 @@ import { inWords } from "./hotkey";
 const names: Record<Action, string> = {
   launcher: "ランチャー",
   clipboardHistory: "クリップボード履歴",
+  emoji: "絵文字と記号",
   switcher: "ウィンドウの切り替え",
   leftHalf: "左半分",
   rightHalf: "右半分",

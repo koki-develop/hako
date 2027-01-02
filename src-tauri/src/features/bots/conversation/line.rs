@@ -29,7 +29,7 @@ pub struct Line {
     /// with what was said next.
     pub timestamp: Option<String>,
 
-    /// Of the work of another agent, that Claude started.
+    /// Of the work of another agent, that Claude or a skill of the user started.
     #[serde(rename = "isSidechain", default)]
     pub sidechain: bool,
     pub parent_tool_use_id: Option<String>,
@@ -59,9 +59,10 @@ pub struct Line {
     /// How it ended when it did not go well. Alone when there is no such command here.
     #[serde(rename = "local_command_outcome", alias = "commandOutcome")]
     pub outcome: Option<IgnoredAny>,
-    /// The same at the end of a turn, with what came out.
-    pub local_command: Option<String>,
-    pub result: Option<Text>,
+    /// What came of a command as it is kept, when Claude Code says it. It is there for what a
+    /// skill with an agent of its own answered too, which has neither of the above.
+    #[serde(rename = "local_command_source")]
+    pub source: Option<IgnoredAny>,
     /// The ID of what the user said, when it was such a command.
     #[serde(rename = "submitUuid")]
     pub submitted: Option<String>,

@@ -33,7 +33,7 @@ import { EntryActions } from "./EntryActions";
 import { EntryRow } from "./EntryRow";
 import { Footer } from "./Footer";
 import { isModifier, isPressed, OPEN_ACTIONS, WITH_COMMAND } from "./keys";
-import { placeOfActions } from "./list";
+import { placeOfActions, seen } from "./list";
 import { Listbox } from "./Listbox";
 import { NothingFound } from "./NothingFound";
 import {
@@ -47,7 +47,7 @@ import {
 } from "./results";
 import { SearchInput } from "./SearchInput";
 import { useCovered } from "./useCovered";
-import { hasActions, useEntryActions } from "./useEntryActions";
+import { hasActions, isListed, useEntryActions } from "./useEntryActions";
 import { useKeepFocus } from "./useKeepFocus";
 import { usePointerMoved } from "./usePointerMoved";
 import { useReady } from "./useReady";
@@ -86,9 +86,9 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const [composed, setComposed] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { listRef, see } = useScrolled(results, setResults, showing);
+  const { listRef, see } = useScrolled(results, setResults, seen<Results>, showing);
   const selected = selectedEntry(results);
-  const { open, isOpening, isLooking, openFor, act, close, leave } = useEntryActions(selected);
+  const { open, isLooking, openFor, act, close, leave } = useEntryActions(selected);
   const { take, stop, forget } = useTaking();
   // The query the latest search asked about, read when the items change.
   const queryRef = useRef("");
@@ -193,7 +193,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     };
   }, [search, empty, shown]);
 
-  useKeepFocus(inputRef, showing);
+  useKeepFocus(showing);
 
   const focusInput = useCallback(() => inputRef.current?.focus(), []);
   // The keyboard is in the input again once the page turned back to this screen, and
@@ -250,9 +250,8 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     const step = selectionStep(event);
     const opens = isPressed(event, OPEN_ACTIONS);
 
-    // These are meant for the actions, which are about to open, or for the screen the
-    // page turns to.
-    if ((isOpening() || turning.current) && (event.key === "Enter" || opens || step !== 0)) {
+    // These are meant for the screen the page turns to.
+    if (turning.current && (event.key === "Enter" || opens || step !== 0)) {
       event.preventDefault();
       return;
     }
@@ -296,7 +295,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       hidden={!showing}
       data-covered={covered}
       data-pointer={pointerMoved ? "" : undefined}
-      data-actions={open && placeOfActions(results.view)}
+      data-actions={isListed(open) ? placeOfActions(results.view) : undefined}
     >
       <SearchInput
         ref={inputRef}
@@ -344,7 +343,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         <Keys
           entry={selected}
           visible={read}
-          open={open !== undefined}
+          open={isListed(open)}
           onEnter={run}
           onToggle={(entry) => (open ? leaveActions() : openActions(entry))}
         />

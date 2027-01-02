@@ -221,7 +221,8 @@ test("what changes its shade under the pointer has one for a press too", () => {
     "./bots/style.css .queue li:is(:hover, :focus-within)",
     // As the row of a Bot above.
     './bots/style.css .schedule > :first-child:hover, .schedule[data-menu="true"] > :first-child',
-    // The launcher is gone, or shows something else, as soon as a row is clicked.
+    // The launcher is gone, or shows something else, as soon as one of these is clicked.
+    './launcher/emoji/style.css .launcher[data-pointer]:not([data-actions]) .emoji-cell:not([aria-selected="true"]):hover',
     './launcher/style.css .launcher[data-pointer]:not([data-actions]) .hit:not([aria-selected="true"]):hover',
     // A rule for each of the two.
     './settings/style.css .hotkey-field:hover .hotkey:enabled:not([data-choosing="true"]), .app:not([data-missing]):hover .hotkey:not([data-choosing="true"])',

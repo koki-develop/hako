@@ -1,15 +1,29 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useChoosing } from "../shared/keys/useChoosing";
-import type { How } from "../shared/page/backend";
-import { type Action, Actions } from "./Actions";
+import type { AppId, How } from "../shared/page/backend";
+import type { Action } from "./ActionRow";
+import { Actions } from "./Actions";
 import { hotkeyOfItem, type ItemHotkey } from "./backend";
 import { ChooseHotkey } from "./ChooseHotkey";
 
+const SET_HOTKEY = {
+  name: "ホットキーを設定…",
+  also: ["ほっときーをせってい", "Set Hotkey"],
+};
+const CHANGE_HOTKEY = {
+  name: "ホットキーを変更…",
+  also: ["ほっときーをへんこう", "Change Hotkey"],
+};
+
 type Props = {
-  // What the app is called.
+  // The id of the item, and what it is called.
+  id: string;
   name: string;
-  hotkey: ItemHotkey;
+  // Nothing when it can have none.
+  hotkey: ItemHotkey | null;
+  // Whether what can be done is not known yet, and nothing of it is there.
+  pending: boolean;
   // What else can be done with it, listed before its hotkey and after.
   before: Action[];
   after: Action[];
@@ -18,15 +32,17 @@ type Props = {
   onClose: () => void;
   // Has the keyboard go back to the search while the hotkey chosen is shown.
   onChosen: () => void;
-  // Is told each time they are drawn at another height.
-  onResize: () => void;
+  // Is told each time they are drawn otherwise, `anew` also where they take as much room.
+  onResize: (anew: boolean) => void;
 };
 
 // What can be done with an app, its hotkey among it, which is chosen in the place of
 // the list.
-export function HotkeyActions({ name, hotkey: { id, hotkey }, ...props }: Props) {
+export function HotkeyActions({ id, name, hotkey: first, pending, ...props }: Props) {
   const { before, after, isFree, onClose, onChosen, onResize } = props;
-  const [now, setNow] = useState(hotkey);
+  // What it became since.
+  const [became, setBecame] = useState<string | null>();
+  const now = became === undefined ? (first?.hotkey ?? null) : became;
   const [step, setStep] = useState<"list" | "choosing" | "chosen">("list");
   // Whether the user came back to the list from the hotkey, which is selected then.
   const [back, setBack] = useState(false);
@@ -36,9 +52,10 @@ export function HotkeyActions({ name, hotkey: { id, hotkey }, ...props }: Props)
 
   const update = useCallback(async () => {
     const found = await hotkeyOfItem(id);
-    if (found) setNow(found.hotkey);
+    if (found) setBecame(found.hotkey);
   }, [id]);
-  const { inUse, start, replace, remove } = useChoosing(id, update);
+  // Only an app can have a hotkey, and no other is asked about.
+  const { inUse, start, replace, remove } = useChoosing(id as AppId, update);
 
   useEffect(() => {
     here.current = true;
@@ -46,7 +63,9 @@ export function HotkeyActions({ name, hotkey: { id, hotkey }, ...props }: Props)
       here.current = false;
     };
   }, []);
-  useLayoutEffect(onResize, [onResize, step, inUse]);
+  // The window goes by what is drawn.
+  // react-doctor-disable-next-line react-doctor/no-prop-callback-in-effect
+  useLayoutEffect(() => onResize(true), [onResize, step, inUse]);
 
   async function choose() {
     if (!isFree()) return;
@@ -64,16 +83,17 @@ export function HotkeyActions({ name, hotkey: { id, hotkey }, ...props }: Props)
 
   if (step === "list") {
     const own = {
-      name: now === null ? "ホットキーを設定…" : "ホットキーを変更…",
+      ...(now === null ? SET_HOTKEY : CHANGE_HOTKEY),
       apart: true,
       run: () => void choose(),
     };
     return (
       <Actions
-        actions={[...before, own, ...after]}
+        actions={[...before, ...(first ? [own] : []), ...after]}
+        pending={pending}
         first={back ? before.length : 0}
-        onBack={onClose}
         onClose={onClose}
+        onResize={onResize}
       />
     );
   }

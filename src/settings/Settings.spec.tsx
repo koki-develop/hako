@@ -57,7 +57,13 @@ beforeEach(() => {
 });
 
 function values(launchAtLogin: boolean): Values {
-  return { hotkeys: firstHotkeys, launchAtLogin, aiFeatures: false, keepClipsFor: "month" };
+  return {
+    hotkeys: firstHotkeys,
+    launchAtLogin,
+    aiFeatures: false,
+    keepClipsFor: "month",
+    emojiTone: "none",
+  };
 }
 
 async function settle() {
@@ -281,6 +287,7 @@ test("the keyboard reaches everything there is to press, in the order it is read
     "一般",
     "アプリ",
     "クリップボード履歴",
+    "絵文字と記号",
     "ウィンドウ",
     "GitHub",
     "switch",

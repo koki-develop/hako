@@ -439,6 +439,31 @@ fn the_next_hako_starts_what_was_about_to_start() {
     assert_eq!(hako.state_of(&id), stopped());
 }
 
+/// An update does not wait for the user to try again, and they can do that in the next Hako.
+#[test]
+fn the_next_hako_has_the_first_text_when_there_was_no_claude_code() {
+    let hako = outside(&[], Err("offline".into()));
+    let id = hako.bot.id.clone();
+    hako.open();
+    let failed = State::Failed(Trouble::no_claude_code());
+    while hako.told() != Told::Now(failed.clone()) {}
+    assert!(hako.say("やあ"));
+    while hako.told() != Told::Now(failed.clone()) {}
+    assert!(!hako.talks.is_any_busy());
+
+    let hako = next(hako, |_| Ok(Got::at("/claude")));
+    assert_eq!(hako.state_of(&id), failed);
+    hako.open();
+    let Told::Opened { items, queue, .. } = hako.told() else {
+        panic!();
+    };
+    assert_eq!((texts(&items), queue), (vec!["やあ"], Vec::new()));
+    hako.asks_nothing();
+    hako.talks.go_on(&id).unwrap();
+    hako.start();
+    assert_eq!(hako.sent().1, "やあ");
+}
+
 /// The window opens with it again.
 #[test]
 fn the_next_hako_has_the_worker_whose_conversation_was_open() {

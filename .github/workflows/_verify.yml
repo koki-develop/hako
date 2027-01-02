@@ -70,7 +70,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-          # The commit before too, for check-casks-table.sh.
+          # The commit before too, for check-casks-table.sh and check-emoji.sh.
           fetch-depth: 2
       - uses: $/.github/actions/setup
       - run: ghasec --online --format github-actions
@@ -91,6 +91,7 @@ jobs:
       - run: .github/scripts/check-passed-in-pull-request.sh
       - run: .github/scripts/check-passed-before-release.sh
       - run: .github/scripts/check-casks-table.sh
+      - run: .github/scripts/check-emoji.sh
       - run: .github/scripts/check-macos-plan.sh
       - run: .github/scripts/check-main-ci.sh
       - run: .github/scripts/check-unique-names.sh
@@ -164,13 +165,13 @@ jobs:
       # Only release.yml passes the key to notarize with.
       APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
 
-  # What needs macOS but not the app: clippy and the Rust tests, and the Swift
-  # checks of the app, which compile only on macOS. They are built once, before
-  # there is an app to check with them, for the Macs that check it. The version
-  # of Xcode they are built with is pinned, as macos-latest moves to new ones.
-  # check-update needs the Swift checks even when the Rust tests are not to run.
-  test:
-    if: inputs.macos && (inputs.check-app || inputs.check-package || inputs.caches)
+  # The Swift checks of the app, which compile only on macOS. They are built once,
+  # before there is an app to check with them, for the Macs that check it. The
+  # version of Xcode they are built with is pinned, as macos-latest moves to new
+  # ones. They have a job of their own beside the Rust tests, which take longer:
+  # no check waits for those, and running those again runs no check again.
+  build-checks:
+    if: inputs.macos && (inputs.check-app || inputs.check-package)
     permissions:
       contents: read
     runs-on: macos-latest
@@ -179,14 +180,11 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - if: inputs.check-app || inputs.check-package
-        run: swift build --package-path checks -c release --build-tests
+      - run: swift build --package-path checks -c release --build-tests
         env:
           DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      - if: inputs.check-app || inputs.check-package
-        run: tar -czf hako-checks.tar.gz -C checks .build
+      - run: tar -czf hako-checks.tar.gz -C checks .build
       - uses: actions/upload-artifact@v7.0.2
-        if: inputs.check-app || inputs.check-package
         with:
           name: hako-checks
           path: hako-checks.tar.gz
@@ -197,15 +195,24 @@ jobs:
           overwrite: true
           # As long as the jobs of a run can be run again.
           retention-days: 30
+
+  # clippy and the Rust tests, for the code that only macOS compiles. The cache of
+  # the crates goes by the id of this job, which check-rust.yml reads it by too.
+  test:
+    if: inputs.macos && (inputs.check-app || inputs.caches)
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: $/.github/actions/setup
-        if: inputs.check-app || inputs.caches
       - uses: $/.github/actions/rust-cache
-        if: inputs.check-app || inputs.caches
-      - if: inputs.check-app || inputs.caches
-        run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
-      - if: inputs.check-app || inputs.caches
-        run: cargo test
+      - run: cargo test
         working-directory: src-tauri
       - if: inputs.claude-code
         run: cargo test ai::claude_code -- --ignored
@@ -255,11 +262,10 @@ jobs:
 
   # The checks that start the app and drive it, shared among several Macs that
   # run at the same time: each takes its part of the tests (check-app.sh), so
-  # that together they run them all. They wait for test only because it
-  # builds these tests, so they go on when its Rust tests failed.
+  # that together they run them all.
   check:
-    if: ${{ !cancelled() && inputs.check-app && needs.app.result == 'success' }}
-    needs: [app, test]
+    if: inputs.check-app
+    needs: [app, build-checks]
     name: check (${{ matrix.shard }}/${{ strategy.job-total }})
     permissions:
       contents: read
@@ -269,7 +275,8 @@ jobs:
       # The others go on when one fails, so that what they check is known.
       fail-fast: false
       # With check-update these are the five Macs that the account runs at once: one
-      # waits while package still has a Mac, for 2 minutes or so.
+      # waits while package still has a Mac, for 2 minutes or so, and another while
+      # test does.
       matrix:
         shard: [1, 2, 3, 4]
     env:
@@ -288,7 +295,8 @@ jobs:
           path: built
       - name: Check the app by starting it and pressing its keys
         run: .github/scripts/check-app.sh dmg/*.dmg "$SHARD" "$SHARDS"
-        timeout-minutes: 20
+        # It takes 18 minutes or so, and 22 on the slowest Macs.
+        timeout-minutes: 25
         env:
           HAKO_CHECKS_BUILT: built/hako-checks.tar.gz
           SHARD: ${{ matrix.shard }}
@@ -308,9 +316,8 @@ jobs:
   # would carry, and checks what it does when that fails, or runs the checks the
   # caller names alone.
   check-update:
-    # It waits for test as check does, for what it builds.
-    if: ${{ !cancelled() && inputs.check-package && needs.app.result == 'success' }}
-    needs: [app, test]
+    if: inputs.check-package
+    needs: [app, build-checks]
     permissions:
       contents: read
     runs-on: macos-latest

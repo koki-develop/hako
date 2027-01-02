@@ -3,7 +3,10 @@ import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "re
 import { isComposing, selectionStep } from "../../shared/keys/keys";
 import { ENTER, type Shortcut } from "../../shared/keys/shortcuts";
 import { usePointAt } from "../../shared/page/usePointAt";
-import { type Action, Actions } from "../Actions";
+import type { Action } from "../ActionRow";
+import { Actions } from "../Actions";
+import { ActionsPlace } from "../ActionsPlace";
+import { ActionsQuestion } from "../ActionsQuestion";
 import { Back } from "../Back";
 import {
   type Clip,
@@ -16,7 +19,9 @@ import {
 } from "../backend";
 import { Footer } from "../Footer";
 import { isModifier, isPressed, OPEN_ACTIONS, WITH_COMMAND } from "../keys";
+import { seen } from "../list";
 import { Listbox } from "../Listbox";
+import { COPY, PASTE } from "../matching";
 import { SearchInput } from "../SearchInput";
 import { useAnnounce } from "../useAnnounce";
 import { useKeepFocus } from "../useKeepFocus";
@@ -35,14 +40,15 @@ import "./style.css";
 const LIST_ID = "clips";
 const DELETE: Shortcut = { key: "x" };
 // What takes a clip out of the history, in the order the actions list it.
-const TAKES: { how: How; name: string; shortcut: Shortcut }[] = [
-  { how: "paste", name: "貼り付け", shortcut: ENTER },
+const TAKES: { how: How; name: string; also: string[]; shortcut: Shortcut }[] = [
+  { how: "paste", name: "貼り付け", also: PASTE, shortcut: ENTER },
   {
     how: "pasteTextAlone",
     name: "書式なしで貼り付け",
+    also: ["しょしきなしではりつけ", "Paste Without Formatting"],
     shortcut: { key: "enter", held: "shift" },
   },
-  { how: "copy", name: "コピー", shortcut: WITH_COMMAND },
+  { how: "copy", name: "コピー", also: COPY, shortcut: WITH_COMMAND },
 ];
 // Where what is pasted goes: the app the user came from, or the input of the launcher
 // under the history, which takes a text without its styles anyway.
@@ -94,7 +100,7 @@ export function Clipboard({
   const [open, setOpen] = useState<Open>();
   const inputRef = useRef<HTMLInputElement>(null);
   const wholeRef = useRef<HTMLDivElement>(null);
-  const { listRef, see } = useScrolled(listed, setListed);
+  const { listRef, see } = useScrolled(listed, setListed, seen<Listed>);
   const { pointerMoved, settle } = usePointerMoved();
   // The query the latest search asked about, read when the history changes.
   const queryRef = useRef("");
@@ -131,7 +137,7 @@ export function Clipboard({
     if (changes !== first.changes) void search(queryRef.current);
   }, [changes, first, search]);
 
-  useKeepFocus(inputRef, true);
+  useKeepFocus(true);
 
   const selected = selectedClip(listed);
   const whole = useWhole(listed, first);
@@ -175,26 +181,27 @@ export function Clipboard({
   }
 
   function actionsOf(open: Open): Action[] {
-    if (open.of === "all") {
-      return [
-        { name: "すべて削除", danger: true, run: removeAll },
-        { name: "キャンセル", run: () => setOpen({ ...open, of: "clip" }) },
-      ];
-    }
     const { clip, styled } = open;
     const takes = TAKES_INTO[into].filter(({ how }) => how !== "pasteTextAlone" || styled);
     return [
-      ...takes.map(({ how, name, shortcut }) => ({
-        name,
-        shortcut,
+      ...takes.map(({ how, ...action }) => ({
+        ...action,
         run: () => {
           close();
           void take(() => takeClip(clip.id, how));
         },
       })),
-      { name: "削除", shortcut: DELETE, danger: true, apart: true, run: () => removeClip(clip) },
+      {
+        name: "削除",
+        also: ["さくじょ", "Delete"],
+        shortcut: DELETE,
+        danger: true,
+        apart: true,
+        run: () => removeClip(clip),
+      },
       {
         name: "すべて削除…",
+        also: ["すべてさくじょ", "Delete All"],
         danger: true,
         run: () => setOpen({ ...open, of: "all", total: totalOf(listed.answer) }),
       },
@@ -339,15 +346,21 @@ export function Clipboard({
           </>
         )}
         {open && (
-          <Actions
-            key={open.of}
-            actions={actionsOf(open)}
-            question={
-              open.of === "all" ? `${open.total} 件の履歴をすべて削除しますか？` : undefined
-            }
-            onBack={() => (open.of === "all" ? setOpen({ ...open, of: "clip" }) : close())}
-            onClose={close}
-          />
+          <ActionsPlace>
+            {open.of === "all" ? (
+              <ActionsQuestion
+                question={`${open.total} 件の履歴をすべて削除しますか？`}
+                answers={[
+                  { name: "すべて削除", danger: true, run: removeAll },
+                  { name: "キャンセル", run: () => setOpen({ ...open, of: "clip" }) },
+                ]}
+                onBack={() => setOpen({ ...open, of: "clip" })}
+                onClose={close}
+              />
+            ) : (
+              <Actions actions={actionsOf(open)} onClose={close} />
+            )}
+          </ActionsPlace>
         )}
       </div>
     </div>
@@ -365,7 +378,7 @@ function scrollByPage(scroller: HTMLElement, pages: 1 | -1) {
 }
 
 function nothingToShow(answer: Clips): string | undefined {
-  if (answer.state === "failed") return "履歴を開けません";
+  if (answer.state === "failed") return "履歴の読み込みに失敗しました";
   if (answer.state === "reading" || answer.clips.length > 0) return undefined;
   return answer.total === 0 ? "履歴はありません" : "見つかりません";
 }

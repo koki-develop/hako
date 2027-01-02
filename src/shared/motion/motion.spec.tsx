@@ -13,6 +13,7 @@ import {
   menu,
   isThere,
   settle,
+  takesPlace,
   whenStill,
 } from "./motion";
 import { moves } from "./testing";
@@ -270,9 +271,24 @@ test("it opens once in development, where React tries each effect twice", async 
   expect(page.going()).toHaveLength(1);
 });
 
-test("one list of actions takes the place of another in the same frame", async () => {
-  render(<Over opens={actions} />);
+test("the actions take the place of each other in the same frame, and go with it", async () => {
+  function Place() {
+    const [open, set] = useState<string | null>(null);
+    setOpen = set;
+    return open && <Frame open={open} />;
+  }
+  function Frame({ open }: { open: string }) {
+    const ref = useRef<HTMLElement>(null);
+    useLayoutEffect(() => actions(ref.current!), []);
+    return (
+      <main ref={ref}>
+        <Box key={open} name={open} opens={takesPlace} />
+      </main>
+    );
+  }
+  render(<Place />);
   await show(() => setOpen("a"));
+  expect(page.coming()).toEqual([screen.getByRole("main")]);
   await page.ends();
 
   await show(() => setOpen("b"));
@@ -281,8 +297,11 @@ test("one list of actions takes the place of another in the same frame", async (
   expect(frame.el).toBe(screen.getByRole("menu"));
   expect(Object.keys(frame.frames)).toContain("height");
 
+  await page.ends();
   await show(() => setOpen(null));
-  expect(page.going()).toHaveLength(1);
+  expect(page.going().map(({ textContent }) => textContent)).toEqual(["b"]);
+  await page.ends();
+  expect(document.querySelector("main")).toBeNull();
 });
 
 test("what covers a page goes over all of it", async () => {

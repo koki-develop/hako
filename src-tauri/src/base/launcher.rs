@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use tauri::webview::{PageLoadEvent, PageLoadPayload};
 use tauri::{AppHandle, Emitter, Manager, Theme, Webview, WebviewWindow, Window, WindowEvent};
 
-use crate::base::{hotkey, items, toast, windows};
+use crate::base::{hotkey, items, taking, toast, windows};
 use crate::support::panel::{Left, Panel};
 use crate::support::placement::{self, Frame, Point};
 use crate::support::{displays, system};
@@ -75,10 +75,6 @@ const LEAVE_WAIT: Duration = Duration::from_secs(1);
 
 /// A feature with something to show in the launcher. All of it is on the main thread.
 pub trait Part: Send + Sync {
-    /// The launcher was hidden, or its page is about to turn: what the user began there is
-    /// over.
-    fn left(&self, _app: &AppHandle) {}
-
     /// The page is about to turn to a screen, as the turn `round`: the feature gets ready what
     /// it shows there, or lets go of what it showed before.
     fn turns(&self, app: &AppHandle, to: Screen, round: u64);
@@ -235,6 +231,21 @@ pub fn show(app: &AppHandle, screen: Screen) {
 pub fn show_from_items(app: &AppHandle, screen: Screen) {
     if let Some(visible) = is_visible() {
         let asked = turns(app).show_from_items(screen, visible);
+        act(app, asked);
+    }
+}
+
+/// Shows the launcher with the screen, in the place of what it shows now: the user goes back
+/// from it to the items when they came from there. What is over the launcher closes.
+pub fn show_in_place(app: &AppHandle, screen: Screen) {
+    let ready = readiness(app).is_ready();
+    if !ready {
+        show(app, screen);
+        return;
+    }
+    app.state::<State>().over.close(app);
+    if let Some(visible) = is_visible() {
+        let asked = turns(app).show_in_place(screen, visible);
         act(app, asked);
     }
 }
@@ -784,9 +795,7 @@ impl Steps for AppHandle {
     }
 
     fn leave_the_screen(&self) {
-        for part in &self.state::<State>().parts {
-            part.left(self);
-        }
+        taking::stop(self);
     }
 
     fn turn_back(&self) -> Option<Turn> {

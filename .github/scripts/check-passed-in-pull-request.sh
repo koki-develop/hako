@@ -74,7 +74,7 @@ GH
 chmod +x bin/gh
 
 # The jobs of a run of CI on a pull request that is ready for review.
-names=(decide "verify / lint" "verify / swift-format" "verify / app / build" "verify / app / build-old" "verify / test"
+names=(decide "verify / lint" "verify / swift-format" "verify / app / build" "verify / app / build-old" "verify / build-checks" "verify / test"
   "verify / app / sign" "verify / package" "verify / check (1/4)" "verify / check (2/4)" "verify / check (3/4)" "verify / check (4/4)" "verify / check-update" report)
 
 # usage: attempt <run> <attempt> <conclusion of each job, the last for the rest too>...
@@ -193,10 +193,11 @@ expect_not "a run on a file that is merged as a document" "no run of #7 passed"
 differs 'chmod +x src/main.ts'
 expect_not "a run on a file that is merged as not executable" "no run of #7 passed"
 
-# When a test fails, the jobs that need it are skipped, until it is run again.
+# When the build of the Swift checks fails, the jobs that need it are skipped,
+# until it is run again.
 start
 run 1 "$same" success
-attempt 1 1 success success success success success failure success success skipped skipped skipped skipped skipped success
+attempt 1 1 success success success success success failure success success success skipped skipped skipped skipped skipped success
 attempt 1 2 success
 expect_passed "a run that passed when its failed jobs were run again" 1
 
