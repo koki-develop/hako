@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import HakoDriver
 import Testing
 
@@ -84,6 +85,25 @@ extension Checks {
             }
         }
 
+        @Test(arguments: [MacLook.Mode.light, .dark])
+        func ofATextWithNoRoomBelow(mode: MacLook.Mode) async throws {
+            let longer = Array(repeating: long, count: 3).joined(separator: "\n\n")
+            try await with(mode, longer) { hako in
+                try await TextEdit.openDocument(rtf: rtf, holding: whole)
+                try await TextEdit.place(CGRect(x: 60, y: 50, width: 520, height: 620))
+                try TextEdit.select(body[0...13].joined(separator: "\n"))
+                try await Keyboard.press(.j, .maskCommand)
+                try await wait(
+                    for: "it is translated", in: hako, timeout: .seconds(120),
+                    seen: "\(TranslationCard.texts(in: hako))"
+                ) {
+                    TranslationCard.texts(in: hako).joined().components(separatedBy: "原因をなくしました")
+                        .count == 4
+                }
+                try await show("beside", mode)
+            }
+        }
+
         @Test func goesWithTheTextInTextEdit() async throws {
             try await with(.light, short) { hako in
                 try await openText()
@@ -103,21 +123,21 @@ extension Checks {
                     at: folder, withIntermediateDirectories: true)
                 let file = folder.appending(path: "page.html")
                 try Data(page.utf8).write(to: file)
-                let open = Process()
-                open.executableURL = URL(filePath: "/usr/bin/open")
-                open.arguments = [
-                    "-n", "-b", "com.google.Chrome", "--args",
+                let chrome = Process()
+                chrome.executableURL = URL(
+                    filePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+                chrome.arguments = [
                     "--user-data-dir=\(folder.path)/profile", "--no-first-run",
                     "--no-default-browser-check", "--use-mock-keychain", file.absoluteString,
                 ]
-                try open.run()
-                defer {
-                    for app in NSRunningApplication.runningApplications(
-                        withBundleIdentifier: "com.google.Chrome")
-                    { kill(app.processIdentifier, SIGKILL) }
-                }
+                chrome.standardOutput = FileHandle.nullDevice
+                chrome.standardError = FileHandle.nullDevice
+                try chrome.run()
+                defer { kill(chrome.processIdentifier, SIGKILL) }
+                let app = AXUIElementCreateApplication(chrome.processIdentifier)
                 try await wait(for: "the page", in: hako, seen: Evidence.onScreenWindows()) {
-                    ScreenWindow.onScreen().contains { $0.title.hasPrefix("page-ready") }
+                    AXUIElementSetAttributeValue(app, "AXFrontmost" as CFString, kCFBooleanTrue)
+                    return ScreenWindow.onScreen().contains { $0.title.hasPrefix("page-ready") }
                 }
                 try await pause(.seconds(4), while: "the page takes the keyboard")
                 try await Keyboard.type("s")
