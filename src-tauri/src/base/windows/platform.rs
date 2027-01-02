@@ -164,6 +164,7 @@ mod imp {
 #[cfg(target_os = "macos")]
 #[allow(clippy::all, clippy::pedantic, clippy::disallowed_methods)]
 pub mod probe {
+    use std::ffi::c_void;
     use std::fmt::Write;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -194,6 +195,44 @@ pub mod probe {
         }
     }
 
+    #[link(name = "IOSurface", kind = "framework")]
+    unsafe extern "C" {
+        fn IOSurfaceGetTypeID() -> usize;
+        fn IOSurfaceSetPurgeable(surface: *const c_void, new: u32, old: *mut u32) -> i32;
+        fn IOSurfaceLookupFromMachPort(port: u32) -> *const c_void;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFGetTypeID(what: *const c_void) -> usize;
+        fn CFCopyTypeIDDescription(id: usize) -> *const NSString;
+        fn CFRelease(what: *const c_void);
+    }
+
+    /// What a layer shows, and whether macOS may throw it away: 0 it may not, 1 it may,
+    /// 2 it has.
+    unsafe fn surface(contents: *const c_void) -> (String, u32) {
+        let mut old = 9_u32;
+        unsafe {
+            let id = CFGetTypeID(contents);
+            let name = (*CFCopyTypeIDDescription(id)).to_string();
+            if id == IOSurfaceGetTypeID() {
+                IOSurfaceSetPurgeable(contents, 3, &raw mut old);
+            } else if name.contains("MachPort") {
+                let found = libc::dlsym(libc::RTLD_DEFAULT, c"CAMachPortGetPort".as_ptr());
+                if !found.is_null() {
+                    let port: unsafe extern "C" fn(*const c_void) -> u32 =
+                        std::mem::transmute(found);
+                    let surface = IOSurfaceLookupFromMachPort(port(contents));
+                    if !surface.is_null() {
+                        IOSurfaceSetPurgeable(surface, 3, &raw mut old);
+                        CFRelease(surface);
+                    }
+                }
+            }
+            (name, old)
+        }
+    }
+
     unsafe fn walk(
         layer: *mut AnyObject,
         depth: usize,
@@ -210,13 +249,7 @@ pub mod probe {
         seen.0 += 1;
         if !contents.is_null() {
             seen.1 += 1;
-            let what: &AnyObject = unsafe { &*contents };
-            let class = what.class().name().to_string_lossy().into_owned();
-            let mut old = 9_u32;
-            if class.contains("IOSurface") {
-                let _: i32 =
-                    unsafe { msg_send![what, setPurgeable: 3_u32, oldState: &raw mut old] };
-            }
+            let (class, old) = unsafe { surface(contents.cast()) };
             let _ = write!(out, " [{class} purgeable {old}]");
         }
         if name.contains("Host") {
@@ -279,7 +312,7 @@ pub mod probe {
     })()"#;
 
     pub fn install(window: &WebviewWindow) {
-        if way() != 2 {
+        if way() < 2 {
             return;
         }
         let _ = window.eval(INSTALL);
@@ -290,12 +323,12 @@ pub mod probe {
         let (app, label) = (app.clone(), label.to_owned());
         let told = Arc::new(Mutex::new(Vec::<String>::new()));
         log::info!("PROBE way {} show {:.3}", way(), now());
-        if way() != 2 {
+        if way() < 2 {
             return;
         }
         std::thread::spawn(move || {
             let last = Arc::new(Mutex::new((String::new(), 0.0_f64)));
-            for _ in 0..260 {
+            for _ in 0..80 {
                 let (told, last, app2, label) =
                     (told.clone(), last.clone(), app.clone(), label.clone());
                 let asked = now();
@@ -321,7 +354,7 @@ pub mod probe {
                         }
                     });
                 });
-                std::thread::sleep(Duration::from_millis(15));
+                std::thread::sleep(Duration::from_millis(100));
             }
             let _ = app.clone().run_on_main_thread(move || {
                 for line in told.lock().unwrap().iter() {

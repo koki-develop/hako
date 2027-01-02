@@ -67,6 +67,16 @@ extension Checks {
             try await welcome(round, way: 2, busy: round % 2 == 0)
         }
 
+        /// Short of memory, with the window shown 3 s after its page has drawn: let go at
+        /// once (3), when it shows as today (4), and when it is seen (5).
+        @Test("the welcome short of memory", arguments: 1...18)
+        func short(_ round: Int) async throws {
+            if round == 1 { try await squeeze() }
+            say("VM " + output("/usr/bin/vm_stat", []))
+            try await welcome(round, way: 3 + round % 3, busy: false)
+            say("VM " + output("/usr/bin/vm_stat", []))
+        }
+
         func welcome(_ round: Int, way: Int, busy: Bool) async throws {
             let name = "welcome \(round) way\(way) \(busy ? "busy" : "idle")"
             var hogs: [Process] = []
@@ -84,7 +94,7 @@ extension Checks {
                         }
                     ) { hako in
                         try await WelcomeWindow.waitInFront(hako, "the window shows")
-                        try await pause(.seconds(way == 2 ? 5 : 2), while: "the window settles")
+                        try await pause(.seconds(way >= 2 ? 6 : 2), while: "the window settles")
                         frame = try WelcomeWindow.frame(of: hako)
                         try await film.end(showing: frame)
                     }
@@ -216,6 +226,20 @@ extension Checks {
             }
         }
     }
+}
+
+/// Takes most of the memory for good, with what cannot be made smaller.
+private func squeeze() async throws {
+    let hog = Process()
+    hog.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    hog.arguments = [
+        "python3", "-c",
+        "import os,time\nb=[os.urandom(1<<20) for _ in range(5200)]\nwhile True:\n  [x[0] for x in b]; time.sleep(1)",
+    ]
+    hog.standardOutput = FileHandle.nullDevice
+    hog.standardError = FileHandle.nullDevice
+    try hog.run()
+    try await pause(.seconds(45), while: "the memory fills")
 }
 
 /// Takes all processors, twice over.

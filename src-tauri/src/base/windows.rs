@@ -221,10 +221,33 @@ fn show(app: &AppHandle, label: &str) {
 /// Shows a window that was out of sight until now. Its page needs no keeping any more.
 fn show_first(app: &AppHandle, label: &str, among: Among) {
     #[cfg(target_os = "macos")]
-    platform::probe::watch(app, label);
+    {
+        platform::probe::watch(app, label);
+        let way = platform::probe::way();
+        if way >= 3 {
+            if way == 3
+                && let Some(window) = app.get_webview_window(label)
+            {
+                let _ = let_go(&window);
+            }
+            let (app, label) = (app.clone(), label.to_owned());
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(3));
+                let on = app.clone();
+                let _ = app.run_on_main_thread(move || show_then(&on, &label, among));
+            });
+            return;
+        }
+    }
+    show_then(app, label, among);
+}
+
+fn show_then(app: &AppHandle, label: &str, among: Among) {
+    #[cfg(target_os = "macos")]
+    log::info!("PROBE show {:.3}", platform::probe::now());
     show_among(app, label, among);
     #[cfg(target_os = "macos")]
-    if platform::probe::way() == 1 {
+    if platform::probe::way() == 1 || platform::probe::way() == 5 {
         if let Some(window) = app.get_webview_window(label) {
             let go = platform::let_go_script();
             let _ = window.eval(format!(
