@@ -1,6 +1,8 @@
 //! What only macOS can do for the windows: tell when a page has drawn, keep a page running
 //! before anyone has seen it, and hide the buttons it draws.
 
+use std::time::Duration;
+
 use tauri::WebviewWindow;
 
 pub use imp::{hide_buttons, keep_running, once_drawn};
@@ -17,6 +19,30 @@ pub fn let_go(window: &WebviewWindow) -> tauri::Result<()> {
 /// What lets the page go when it runs there.
 pub fn let_go_script() -> String {
     format!("dispatchEvent(new Event({LET_GO:?}))")
+}
+
+/// Lets the page go once the user sees its window, or after `limit` when nobody has by then.
+///
+/// A window comes on the screen up to 2 s after macOS was asked to show it. WebKit throws away
+/// what a page has drawn that nobody sees and that is not kept running: let go before that,
+/// the page has nothing on it for a moment while it draws everything again.
+pub fn let_go_once_seen(window: &WebviewWindow, limit: Duration) -> tauri::Result<()> {
+    window.eval(let_go_once_seen_script(limit))
+}
+
+/// What lets the page go once it is seen when it runs there.
+pub fn let_go_once_seen_script(limit: Duration) -> String {
+    format!(
+        "{{
+            const letGo = () => {let_go};
+            if (document.hidden) {{
+                document.addEventListener('visibilitychange', letGo, {{ once: true }});
+                setTimeout(letGo, {limit});
+            }} else letGo();
+        }}",
+        let_go = let_go_script(),
+        limit = limit.as_millis(),
+    )
 }
 
 // `tests/kept_running.rs` keeps pages of its own running.
@@ -81,7 +107,7 @@ pub mod imp {
         Ok(())
     }
 
-    /// Keeps the page that has just begun to load running until `let_go`, or until it
+    /// Keeps the page that has just begun to load running until it is let go, or until it
     /// is gone.
     ///
     /// WebKit takes a page that nobody has seen yet for one in the background: within
