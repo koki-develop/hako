@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Foundation
 import HakoDriver
 import Testing
@@ -103,37 +104,43 @@ extension Checks {
             }
             let reader = try sandboxedReader()
             let board = NSPasteboard.general
+            let lazily = Lazily()
             let putters: [(String, (URL) -> Bool)] = [
                 ("a url", { board.writeObjects([$0 as NSURL]) }),
+                ("carbon", { carbon([("public.file-url", Data($0.absoluteString.utf8))]) }),
                 (
-                    "item string",
+                    "lazy",
                     {
+                        lazily.place = $0
                         let item = NSPasteboardItem()
-                        return item.setString($0.absoluteString, forType: .fileURL)
+                        return item.setDataProvider(lazily, forTypes: [.fileURL])
                             && board.writeObjects([item])
                     }
                 ),
                 (
-                    "item data",
+                    "public url",
                     {
                         let item = NSPasteboardItem()
-                        return item.setData(Data($0.absoluteString.utf8), forType: .fileURL)
+                        return item.setString($0.absoluteString, forType: .URL)
                             && board.writeObjects([item])
                     }
                 ),
                 (
-                    "declared string",
+                    "private name",
                     {
-                        board.declareTypes([.fileURL], owner: nil)
-                        return board.setString($0.absoluteString, forType: .fileURL)
+                        let item = NSPasteboardItem()
+                        return item.setString(
+                            $0.absoluteString, forType: NSPasteboard.PasteboardType("me.koki.place")
+                        )
+                            && board.writeObjects([item])
                     }
                 ),
                 (
-                    "names",
+                    "text",
                     {
-                        let type = NSPasteboard.PasteboardType("NSFilenamesPboardType")
-                        board.declareTypes([type], owner: nil)
-                        return board.setPropertyList([$0.path], forType: type)
+                        let item = NSPasteboardItem()
+                        return item.setString($0.absoluteString, forType: .string)
+                            && board.writeObjects([item])
                     }
                 ),
             ]
@@ -209,6 +216,30 @@ private func fill() throws -> [Process] {
         hog.standardOutput = FileHandle.nullDevice
         try hog.run()
         return hog
+    }
+}
+
+private final class Lazily: NSObject, NSPasteboardItemDataProvider, @unchecked Sendable {
+    var place: URL?
+    func pasteboard(
+        _ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+        provideDataForType type: NSPasteboard.PasteboardType
+    ) {
+        say("LAZY asked for \(type.rawValue)")
+        if let place { item.setString(place.absoluteString, forType: type) }
+    }
+}
+
+private func carbon(_ forms: [(String, Data)]) -> Bool {
+    var made: Pasteboard?
+    guard PasteboardCreate("com.apple.pasteboard.clipboard" as CFString, &made) == noErr,
+        let board = made, PasteboardClear(board) == noErr
+    else { return false }
+    _ = PasteboardSynchronize(board)
+    return forms.allSatisfy { form, data in
+        PasteboardPutItemFlavor(
+            board, UnsafeMutableRawPointer(bitPattern: 1)!, form as CFString, data as CFData,
+            PasteboardFlavorFlags(rawValue: 0)) == noErr
     }
 }
 
