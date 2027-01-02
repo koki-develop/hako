@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import HakoDriver
 import Testing
@@ -7,6 +8,48 @@ import Testing
 extension Checks {
     @Suite struct Probe {
         static let look = MacLook(.dark, .white, reduceMotion: false)
+
+        /// Which access Hako asks macOS for when it puts an app on the clipboard again:
+        /// `probe/ext.d` traces it, and what the test process does last is known to ask.
+        @Test("an app copied again")
+        func appCopied() async throws {
+            let apps = FileManager.default.homeDirectoryForCurrentUser
+                .appending(path: "Applications")
+            try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
+            let app = apps.appending(path: "ProbeCopied.app")
+            try? FileManager.default.removeItem(at: app)
+            try run("/bin/cp", ["-R", "/System/Applications/Chess.app", app.path])
+            defer { try? FileManager.default.removeItem(at: app) }
+            let to = FileManager.default.temporaryDirectory
+                .appending(path: "probe-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
+            try await withHistory { hako in
+                mark("the test process copies the app")
+                try await copy { [app as NSURL] }
+                mark("something else is copied")
+                try await copy("text-copied")
+                try run("/usr/bin/open", [to.path])
+                try await wait(for: "the Finder shows the folder") { Desktop.finderWindows() > 0 }
+                try Desktop.activateFinder()
+                try await wait(for: "the Finder is in front") { Desktop.isInFront("Finder") }
+                try await openHistory(hako, count: 2)
+                try await Keyboard.press(.down)
+                try await pause(.seconds(1))
+                mark("Command+Enter copies the app again")
+                try await Keyboard.chord(.enter, .maskCommand)
+                try await pause(.seconds(3))
+                try await openHistory(hako, count: 2)
+                mark("Enter pastes the app in the Finder")
+                try await Keyboard.press(.enter)
+                try await pause(.seconds(8))
+                let there = try FileManager.default.contentsOfDirectory(atPath: to.path)
+                mark("the folder has \(there)")
+                mark("the test process opens the app by its URL")
+                NSWorkspace.shared.open(app)
+                try await pause(.seconds(4))
+                _ = try? run("/usr/bin/pkill", ["-x", "Chess"])
+            }
+        }
 
         @Test("the welcome", arguments: 1...24)
         func first(_ round: Int) async throws {
@@ -107,4 +150,8 @@ private func tell(_ unsorted: [ShowLook], _ name: String) {
 private func notMeasured(_ name: String, _ error: any Error) {
     let what = String("\(error)".prefix(300))
     say("PROBE \(name) NOT MEASURED \(what)")
+}
+
+private func mark(_ what: String) {
+    say("MARK \(String(format: "%.3f", Date().timeIntervalSince1970)) \(what)")
 }

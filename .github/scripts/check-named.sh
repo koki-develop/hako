@@ -82,7 +82,19 @@ run_rounds() {
 
 use_app "$dmg"
 restart_finder
+if [[ "$names" == *appCopied* ]]; then
+  sudo sh -c 'dtrace -s probe/ext.d >/tmp/ext.out 2>/tmp/ext.err' &
+  sleep 8
+fi
 icon_style_last run_rounds "${mine[@]}"
+if [[ "$names" == *appCopied* ]]; then
+  sudo pkill -INT dtrace || true
+  sleep 3
+  echo "=== asked for, an app or by Hako"
+  grep -E '\.app|hako ' /tmp/ext.out | grep -v UserClient | tail -n 200
+  echo "=== all: $(wc -l </tmp/ext.out)"
+  sort /tmp/ext.err | uniq -c | head -5
+fi
 echo
 printf '%s\n' "${results[@]}"
 ((failed == 0)) || fail "$failed of ${#results[@]} rounds failed"
