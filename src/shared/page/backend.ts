@@ -43,7 +43,8 @@ export type Action =
 export type AppId = `app:${string}`;
 
 // What the hotkeys read as, such as "⌥ Space", or null for an action without one.
-// macOS before 26 has no way to switch between windows, so its action is not there.
+// macOS before 26 has no way to switch between windows, so its action is not there, and a
+// build without the Bots has none of theirs.
 export type Hotkeys = Record<Exclude<Action, "switcher" | "bots">, string | null> & {
   switcher?: string | null;
   bots?: string | null;

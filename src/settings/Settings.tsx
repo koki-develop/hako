@@ -35,8 +35,11 @@ function Settings() {
         .catch(() => {});
     const listening = onSettingsPage(() => void turn());
     // None is missed in between.
-    void listening.then(turn).then(() => setPaged(true));
-    return () => void listening.then((stop) => stop());
+    void listening
+      .catch(() => {})
+      .then(turn)
+      .then(() => setPaged(true));
+    return () => void listening.then((stop) => stop()).catch(() => {});
   }, []);
 
   // The window is out of sight until then, so it never shows half filled, nor a page before the

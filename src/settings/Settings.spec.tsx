@@ -15,6 +15,7 @@ import "./style.css";
 type Call = { command: string; args: Record<string, unknown> };
 
 let calls: Call[];
+let listens: boolean;
 // The page Rust wants shown, which it says once.
 let page: string | null;
 let take: () => string | null | Promise<string | null>;
@@ -30,6 +31,7 @@ let choose: (onInUse: (inUse: InUse) => void) => Promise<Ended>;
 
 beforeEach(() => {
   calls = [];
+  listens = true;
   page = null;
   take = () => {
     const taken = page;
@@ -52,6 +54,7 @@ beforeEach(() => {
     async (command, args) => {
       calls.push({ command, args: args as Record<string, unknown> });
       if (command === "plugin:app|version") return version();
+      if (command === "plugin:event|listen" && !listens) throw new Error("no");
       if (command === "read_settings") return read();
       if (command === "take_settings_page") return take();
       if (command === "change_settings")
@@ -173,6 +176,13 @@ test("turns to the page asked for while it is open, and stays there", async () =
 
 test("shows the first page when it cannot be told of one", async () => {
   take = () => Promise.reject(new Error("no"));
+  await start();
+  expect(shown()).toBe("一般");
+  expect(callsOf("window_ready")).toHaveLength(1);
+});
+
+test("shows the first page when it cannot listen for one", async () => {
+  listens = false;
   await start();
   expect(shown()).toBe("一般");
   expect(callsOf("window_ready")).toHaveLength(1);

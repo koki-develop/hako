@@ -54,7 +54,7 @@ export function HotkeyActions({ id, name, hotkey: first, pending, ...props }: Pr
     const found = await hotkeyOfItem(id);
     if (found) setBecame(found.hotkey);
   }, [id]);
-  // Without one there is no row to choose it from, so the id of the item is asked about never.
+  // Without one there is no row to choose it from, and nothing is asked about the id.
   const of = first?.id ?? (id as ItemHotkey["id"]);
   const { inUse, start, replace, remove } = useChoosing(of, update);
 

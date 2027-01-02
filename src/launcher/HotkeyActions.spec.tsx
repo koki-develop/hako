@@ -8,6 +8,7 @@ import type { How, InUse } from "../shared/page/backend";
 import { heard, seen } from "../shared/page/testing";
 import Launcher from "./Launcher";
 import {
+  actionsInput,
   alone,
   chosenAction,
   itemOf,
@@ -415,4 +416,31 @@ test("has nothing but what Enter does where there is no hotkey to choose", async
   await start();
   await openActions();
   expect(items()).toEqual(["開く ↵"]);
+});
+
+test.each(["せってい", "open settings"])("the settings are found by %s", async (text) => {
+  listed = { [clips]: "クリップボード履歴" };
+  actions = ["openSettings"];
+  hotkeys = { [clips]: "⇧ ⌘ V" };
+  await start();
+  await openActions();
+  fireEvent.change(actionsInput()!, { target: { value: text } });
+  await settle();
+  expect(items()).toContain("設定を開く ↵");
+});
+
+test("what Hako does takes its hotkey from another, but not from the launcher", async () => {
+  listed = { [bots]: "Bots" };
+  actions = [];
+  hotkeys = { [bots]: null };
+  await start();
+  await openActions();
+  await press({ key: "ArrowDown" });
+  await press({ key: "Enter" });
+
+  refuse({ hotkey: "⌥ Space", by: "launcher", app: null, replaceable: false });
+  expect(seen(used())).toBe("⌥ Space はランチャーで使用中");
+  refuse({ hotkey: "⇧ ⌘ V", by: "clipboardHistory", app: null, replaceable: true });
+  expect(seen(used())).toContain("⇧ ⌘ V はクリップボード履歴で使用中");
+  expect(seen(dialog())).toContain("置き換える");
 });

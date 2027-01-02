@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import type { InUse } from "../page/backend";
+import type { Action, InUse } from "../page/backend";
 import { usedBy } from "./actions";
 
 function said(by: Pick<InUse, "by" | "app">): string {
@@ -9,6 +9,16 @@ function said(by: Pick<InUse, "by" | "app">): string {
 
 test("an action is said by its name", () => {
   expect(said({ by: "launcher", app: null })).toBe("⌥ S はランチャーで使用中");
+});
+
+test.each<[Action, string]>([
+  ["bots", "⌥ S は Bots で使用中"],
+  ["settings", "⌥ S は Hako の設定で使用中"],
+  ["log", "⌥ S はログの書き出しで使用中"],
+  ["restart", "⌥ S は Hako の再起動で使用中"],
+  ["checkForUpdates", "⌥ S はアップデートの確認で使用中"],
+])("what Hako does is said by a noun: %s", (by, text) => {
+  expect(said({ by, app: null })).toBe(text);
 });
 
 test.each([

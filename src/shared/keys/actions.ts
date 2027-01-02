@@ -46,8 +46,8 @@ export function pressInWords(hotkey: string): string {
 
 // The title of choosing the hotkey of an action, or of an app by its name, which is apart from the
 // rest.
-export function hotkeyOf(of: Action | AppId, app: string): [string, string] {
-  const name = isAction(of) ? names[of] : app;
+export function hotkeyOf(of: Action | AppId, item: string): [string, string] {
+  const name = isAction(of) ? names[of] : item;
   return [name, `${spaceAfter(name)}のホットキー`];
 }
 

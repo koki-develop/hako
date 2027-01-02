@@ -81,10 +81,12 @@ fn all() -> Vec<Action> {
             commands::id(commands::SETTINGS),
             settings::open,
         ),
-        does("log", "logHotkey", commands::id(commands::LOG), |app| {
-            // It says itself when it fails.
-            let _ = log_file::show_file(app);
-        }),
+        does(
+            "log",
+            "logHotkey",
+            commands::id(commands::LOG),
+            log_file::show_file_by_hotkey,
+        ),
         does(
             "restart",
             "restartHotkey",
@@ -103,7 +105,7 @@ fn all() -> Vec<Action> {
     ]
 }
 
-/// Does what the item of the launcher with the id does, which takes the launcher to show.
+/// Does the same as the item of the launcher with the id, also while the launcher does not show.
 /// It has no hotkey until the user gives it one.
 fn does(name: &'static str, setting: &'static str, item: String, does: fn(&AppHandle)) -> Action {
     Action {
@@ -198,9 +200,12 @@ mod tests {
                 Some("update:ask"),
             ]
         );
-        for id in ids.into_iter().flatten() {
+        for id in ids.iter().flatten() {
             // It is listed when it can be done, as `offers.rs` checks.
-            assert!(listed.contains(&id) || id == updates::ask_id(), "{id}");
+            assert!(listed.contains(id) || *id == updates::ask_id(), "{id}");
+        }
+        for id in listed {
+            assert!(ids.contains(&Some(id.clone())), "{id} can have no hotkey");
         }
     }
 

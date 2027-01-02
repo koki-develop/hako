@@ -44,11 +44,11 @@ export function ChooseHotkey(props: Props) {
   const titleId = useId();
   const saysId = useId();
   const folds = useComing(fold);
-  const [app, rest] = hotkeyOf(of, name);
+  const [title, rest] = hotkeyOf(of, name);
   const now = hotkey ? inWords(hotkey) : "なし";
   usePressElsewhere(ref, onClose);
   // The name comes first, as VoiceOver may cut the start.
-  useAnnounce(chosen ? `${app}${rest} ${now}` : inUse ? usedByInWords(inUse) : undefined);
+  useAnnounce(chosen ? `${title}${rest} ${now}` : inUse ? usedByInWords(inUse) : undefined);
 
   // Without a scroll, as for the input of the actions (Actions.tsx).
   useLayoutEffect(() => {
@@ -91,7 +91,7 @@ export function ChooseHotkey(props: Props) {
     >
       <p className="hotkey-title">
         <span id={titleId} className="hotkey-of">
-          <span className="hotkey-app">{app}</span>
+          <span className="hotkey-of">{title}</span>
           <span>{rest}</span>
         </span>
         {!chosen && hotkey && (

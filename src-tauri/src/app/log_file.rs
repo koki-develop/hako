@@ -34,6 +34,15 @@ pub fn show_file(app: &AppHandle) -> Outcome {
     outcome
 }
 
+/// Makes the file from the hotkey, whatever is in front. The Finder takes the place of the
+/// launcher too, where that shows.
+pub fn show_file_by_hotkey(app: &AppHandle) {
+    hand_on(app, |app, shown| match shown {
+        Ok(()) => launcher::give_way(app),
+        Err(_) => launcher::hide(app),
+    });
+}
+
 /// Makes the file from the settings, which stay as they are.
 #[tauri::command]
 pub fn show_log_file(app: AppHandle) {

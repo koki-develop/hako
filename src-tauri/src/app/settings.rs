@@ -114,8 +114,8 @@ impl State {
     }
 }
 
-/// Opens the window of the settings, or brings it forward when it is open. This
-/// is the one way in, whatever the user pressed, and [`open_at`].
+/// Opens the window of the settings, or brings it forward when it is open. Whatever the
+/// user pressed comes here, or to [`open_at`].
 pub fn open(app: &AppHandle) {
     app.state::<State>().set(None);
     show(app);

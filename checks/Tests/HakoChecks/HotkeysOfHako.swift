@@ -103,10 +103,8 @@ extension Checks {
         func updates() async throws {
             let pressed = Self.pressed
             try await withHakoOverTextEdit(japanese) { hako in
-                // What there is to find is not up to the check, nor whether it is found.
-                hako.expectedErrors.append("failed to look for a newer Hako")
                 try await choose(
-                    pressed, for: "アップデートを確認", named: "アップデートの確認", typing: "update",
+                    pressed, for: "アップデートを確認", named: "アップデートの確認", typing: "check for hako updates",
                     enter: "実行", hako)
                 try await pressed.press()
                 let told = { (try? Desktop.alerts()) ?? "" }
@@ -114,6 +112,30 @@ extension Checks {
                     ["最新です", "があります", "失敗しました"].contains(where: told().contains)
                 }
                 try await press(told().contains("があります") ? "あとで" : "OK", hako)
+            }
+        }
+
+        @Test("the hotkey of the log makes the file and shows it in the Finder, from another app")
+        func log() async throws {
+            let pressed = Self.pressed
+            try Downloads.clear()
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await choose(pressed, for: "ログの書き出し", typing: "log", enter: "実行", hako)
+                try await pressed.press()
+                _ = try await Checks.LogFile().waitFile(hako)
+            }
+            try Downloads.clear()
+        }
+
+        @Test("the hotkey that restarts Hako does, from another app")
+        func restart() async throws {
+            let pressed = Self.pressed
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await choose(
+                    pressed, for: "Hako を再起動", named: "Hako の再起動", typing: "restart",
+                    enter: "実行", hako)
+                try await pressed.press()
+                try await hako.waitReplaced("the hotkey restarts Hako")
             }
         }
 

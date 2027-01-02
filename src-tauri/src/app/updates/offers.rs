@@ -132,6 +132,10 @@ pub fn ask_by_hotkey(app: &AppHandle) {
         keyboard::wait_for_enter_to_be_up(|| true);
         let handle = app.clone();
         on_main_thread(&app, move || {
+            // As where nothing can be pressed in the menu bar: nothing is done, and nothing hidden.
+            if !handle.state::<super::State>().lock().shown().can_ask {
+                return;
+            }
             launcher::hide(&handle);
             super::ask(&handle);
         });
