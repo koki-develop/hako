@@ -4,8 +4,6 @@
 mod imp {
     use std::ffi::c_void;
     use std::ptr::NonNull;
-    use std::thread;
-    use std::time::{Duration, Instant};
 
     use objc2_app_kit::{NSRunningApplication, NSWorkspace};
     use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
@@ -19,9 +17,6 @@ mod imp {
     use crate::support::keyboard;
     use crate::support::placement::{Frame, Point};
     use crate::support::system::accessibility::{self, Element, FOCUSED_WINDOW};
-
-    /// How long the keyboard has to be back in the app from the card.
-    const KEYS_ARE_BACK_WITHIN: Duration = Duration::from_millis(400);
 
     /// How long an app has for each answer, in seconds.
     const WAIT: f32 = 1.0;
@@ -231,29 +226,36 @@ mod imp {
             let Some(part) = &mut self.part else {
                 return Replaced::Not;
             };
-            // The card can have had the keyboard, and the app gets it back.
-            let asked = Instant::now();
-            while keys_go_elsewhere(self.process) && asked.elapsed() < KEYS_ARE_BACK_WITHIN {
-                thread::sleep(KEYS_ARE_BACK_WITHIN / 20);
-            }
-            if keyboard::is_secured()
-                || keys_go_elsewhere(self.process)
-                || !matches!(part.look(&self.app), Look::At(Some(_)))
-            {
-                return Replaced::Gone;
-            }
-            let before = text_of(&part.element, VALUE);
+            let (app, process) = (&self.app, self.process);
+            let field = frame(&part.element);
+            let before = || part.is_to_be_replaced(app, process);
             let is_there =
-                || text_of(&part.element, VALUE).is_some_and(|now| before.as_ref() != Some(&now));
-            match borrowed::paste(&self.hako, self.process, with, is_there) {
-                Some(true) => {}
-                Some(false) => return Replaced::Not,
-                // Hako quits, or the user copies something right now.
-                None => return Replaced::Gone,
+                |before: &String| text_of(&part.element, VALUE).is_some_and(|now| now != *before);
+            match borrowed::paste(&self.hako, process, with, before, is_there) {
+                Some(Ok(true)) => {}
+                Some(Err(why)) => return why,
+                // Without an answer, the user copies something right now.
+                Some(Ok(false)) | None => return Replaced::Not,
             }
             part.is_replaced = true;
             let caret = part.place.and_then(|place| bounds(&part.element, place));
-            Replaced::With(caret.filter(|caret| caret.height > 1.0))
+            let went_up = field
+                .zip(frame(&part.element))
+                .map_or(0.0, |(before, now)| (before.y - now.y).max(0.0));
+            Replaced::With {
+                end: caret.filter(|caret| caret.height > 1.0),
+                went_up,
+            }
+        }
+
+        fn take_back(&mut self) {
+            let is_there = self
+                .part
+                .as_ref()
+                .is_some_and(|part| part.is_replaced && part.has_keyboard(&self.app, self.process));
+            if !is_there || !borrowed::take_back(&self.hako, self.process) {
+                log::info!("a translation is not taken back, as its field lost the keyboard");
+            }
         }
     }
 
@@ -279,6 +281,26 @@ mod imp {
                 is_field,
                 is_replaced: false,
             }
+        }
+
+        /// Whether the keys are for it. An app can have several fields with something selected.
+        fn has_keyboard(&self, app: &Element, process: i32) -> bool {
+            !keyboard::is_secured()
+                && !keys_go_elsewhere(process)
+                && part_of(app, FOCUSED).as_ref() == Some(&self.element)
+        }
+
+        /// Gives all that the field has, when what is pasted would be in the place of the text.
+        fn is_to_be_replaced(&self, app: &Element, process: i32) -> Result<String, Replaced> {
+            match self.look(app) {
+                Look::Gone => return Err(Replaced::Gone),
+                Look::At(None) => return Err(Replaced::Not),
+                Look::At(Some(_)) | Look::Untold => {}
+            }
+            if !self.has_keyboard(app, process) {
+                return Err(Replaced::Not);
+            }
+            text_of(&self.element, VALUE).ok_or(Replaced::Not)
         }
 
         fn look(&self, app: &Element) -> Look {
@@ -567,11 +589,18 @@ mod imp {
         }
 
         fn replace(&mut self, with: &str) -> Replaced {
-            match borrowed::paste(&self.hako, self.process, with, || true) {
-                Some(true) => Replaced::With(None),
-                Some(false) => Replaced::Not,
-                None => Replaced::Gone,
+            match borrowed::paste(&self.hako, self.process, with, || Ok(()), |()| true) {
+                Some(Ok(true)) => Replaced::With {
+                    end: None,
+                    went_up: 0.0,
+                },
+                Some(Err(why)) => why,
+                Some(Ok(false)) | None => Replaced::Not,
             }
+        }
+
+        fn take_back(&mut self) {
+            borrowed::take_back(&self.hako, self.process);
         }
 
         fn scrolls_at(&self, _point: Point) -> bool {

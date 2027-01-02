@@ -191,6 +191,33 @@ extension Checks {
             }
         }
 
+        /// The card is on the first field still, and what it has is not for the other.
+        @Test func leavesAnotherFieldAsItIs() async throws {
+            try await withModel(on: true, after: 3) { hako in
+                let page = """
+                    <title>\(text) / other</title><textarea id=t>\(text)</textarea><textarea id=o>other</textarea>
+                    <script>t.select(); oninput = () => { document.title = `${t.value} / ${o.value}` }</script>
+                    """
+                try await Browser.open(html: page, ready: "\(text) / other")
+                defer { try? Browser.quit() }
+                try await Keyboard.press(.a, .maskCommand)
+                try await Keyboard.press(.j, .maskCommand)
+                try await wait(for: "the card shows", in: hako, timeout: .seconds(60)) {
+                    TranslationCard.frame(of: hako) != nil
+                }
+                try await Keyboard.press(.tab)
+                try await TranslationCard.waitShows(
+                    answer, hako, "it is translated", timeout: .seconds(120))
+                try await TranslationCard.press("置き換える", in: hako)
+                try await wait(
+                    for: "the card says so", in: hako, seen: "\(TranslationCard.texts(in: hako))"
+                ) { TranslationCard.texts(in: hako).contains("置き換えに失敗しました。") }
+                try await holds("both fields are as they were", in: hako, for: .seconds(1)) {
+                    ScreenWindow.onScreen().contains { $0.title == "\(text) / other" }
+                }
+            }
+        }
+
         private func replaceAndTakeBack(
             _ hako: Hako, _ app: String, waitToHold: (String, String) async throws -> Void
         ) async throws {
@@ -239,8 +266,10 @@ extension Checks {
     }
 }
 
-private func withModel(on: Bool, _ body: (Hako) async throws -> Void) async throws {
-    let server = try ModelServer(saying: answer)
+private func withModel(
+    on: Bool, after delay: Double = 0, _ body: (Hako) async throws -> Void
+) async throws {
+    let server = try ModelServer(saying: answer, after: delay)
     try await server.start()
     defer { server.stop() }
     let start = { try AiFeatures.write(on: on) }

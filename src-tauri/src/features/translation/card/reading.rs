@@ -60,8 +60,12 @@ pub enum Told {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub enum Replaced {
-    /// The other one is there, and ends in the frame, where the app tells.
-    With(Option<Frame>),
+    /// The other one is there, and ends in the frame, where the app tells. Its field begins
+    /// that much higher than before: that of a chat grows up.
+    With {
+        end: Option<Frame>,
+        went_up: f64,
+    },
     Not,
     /// Something else is selected by then, and nothing was pasted.
     Gone,
@@ -77,6 +81,7 @@ enum Ask {
     /// The wheel was turned at the point, by that many points.
     Turned(Point, f64),
     Replace(String),
+    TakeBack,
 }
 
 /// The app in front, whose text a card is on.
@@ -102,6 +107,9 @@ trait App {
     /// Puts another text in the place of what is selected. What is looked at from then on is
     /// the field that it is in.
     fn replace(&mut self, with: &str) -> Replaced;
+
+    /// Has the app undo that, if the keys are still for the field.
+    fn take_back(&mut self);
 }
 
 /// What became of the text.
@@ -154,6 +162,11 @@ impl Reader {
 
     pub fn replace(&self, with: String) {
         self.ask(Ask::Replace(with));
+    }
+
+    /// The last that is asked of it.
+    pub fn take_back(&self) {
+        self.ask(Ask::TakeBack);
     }
 
     fn ask(&self, ask: Ask) {
@@ -221,10 +234,14 @@ fn follow(app: &mut impl App, asked: &Receiver<Ask>, tell: &impl Fn(Told)) {
                 match replaced {
                     Replaced::Gone => return,
                     Replaced::Not => continue,
-                    Replaced::With(_) => {}
+                    Replaced::With { .. } => {}
                 }
                 is_replaced = true;
                 going = Going::default();
+            }
+            Some(Ask::TakeBack) => {
+                app.take_back();
+                return;
             }
             // The user is done with the button that takes it back.
             Some(Ask::Typed) if is_replaced => {
@@ -352,6 +369,8 @@ mod tests {
         looks: Vec<Look>,
         in_field: Option<bool>,
         has_keyboard: bool,
+        replaced: Replaced,
+        is_taken_back: bool,
     }
 
     impl App for Fake {
@@ -384,7 +403,11 @@ mod tests {
         }
 
         fn replace(&mut self, _with: &str) -> Replaced {
-            Replaced::With(Some(AT))
+            self.replaced
+        }
+
+        fn take_back(&mut self) {
+            self.is_taken_back = true;
         }
     }
 
@@ -399,24 +422,33 @@ mod tests {
         looks: &[Look],
         asks: Vec<Ask>,
     ) -> Vec<Told> {
+        told_by(&mut fake(has_keyboard, in_field, looks), asks)
+    }
+
+    fn fake(has_keyboard: bool, in_field: Option<bool>, looks: &[Look]) -> Fake {
+        Fake {
+            // The first look is at once.
+            looks: [&[THERE], looks].concat(),
+            in_field,
+            has_keyboard,
+            replaced: Replaced::Not,
+            is_taken_back: false,
+        }
+    }
+
+    fn told_by(app: &mut Fake, asks: Vec<Ask>) -> Vec<Told> {
         let (ask, asked) = channel();
         for one in asks {
             ask.send(one).unwrap();
         }
         let told = RefCell::<Vec<Told>>::default();
         let left = Cell::new(Some(ask));
-        let mut app = Fake {
-            // The first look is at once.
-            looks: [&[THERE], looks].concat(),
-            in_field,
-            has_keyboard,
-        };
         let tell = |one| {
             // All was asked already.
             left.take();
             told.borrow_mut().push(one);
         };
-        follow(&mut app, &asked, &tell);
+        follow(app, &asked, &tell);
         let mut told = told.into_inner();
         assert!(matches!(told.remove(0), Told::Found(Some(_))));
         told
@@ -476,21 +508,62 @@ mod tests {
         );
     }
 
+    fn replace() -> Ask {
+        Ask::Replace("Bis morgen.".into())
+    }
+
+    /// An app in which the text is replaced, and the other one is where each look finds it.
+    fn replacing(replaced: Replaced, looks: &[Look]) -> Fake {
+        Fake {
+            replaced,
+            ..fake(true, Some(true), looks)
+        }
+    }
+
+    const REPLACED: Replaced = Replaced::With {
+        end: Some(AT),
+        went_up: 0.0,
+    };
+
     #[test]
     fn goes_by_the_field_once_another_text_is_there_until_a_key_is_pressed() {
-        let replace = || Ask::Replace("Bis morgen.".into());
+        let mut app = replacing(REPLACED, &[THERE, THERE, moved()]);
         assert_eq!(
-            told_of(
-                true,
-                Some(true),
-                &[THERE, THERE, moved()],
-                vec![Ask::Typed, replace(), Ask::Typed]
-            ),
+            told_by(&mut app, vec![Ask::Typed, replace(), Ask::Typed]),
             [
                 Told::InField(true),
-                Told::Replaced(Replaced::With(Some(AT))),
+                Told::Replaced(REPLACED),
                 Told::Text(Text::Gone)
             ]
+        );
+        assert!(!app.is_taken_back);
+    }
+
+    #[test]
+    fn has_the_app_take_it_back_and_ends() {
+        let mut app = replacing(REPLACED, &[THERE]);
+        assert_eq!(
+            told_by(&mut app, vec![replace(), Ask::TakeBack]),
+            [Told::InField(true), Told::Replaced(REPLACED)]
+        );
+        assert!(app.is_taken_back);
+    }
+
+    #[test]
+    fn stays_on_the_text_that_is_not_replaced_and_ends_once_something_else_is_selected() {
+        let mut app = replacing(Replaced::Not, &[THERE, Look::Gone]);
+        assert_eq!(
+            told_by(&mut app, vec![replace(), Ask::Typed, Ask::Typed]),
+            [
+                Told::InField(true),
+                Told::Replaced(Replaced::Not),
+                Told::Text(Text::Gone)
+            ]
+        );
+        let mut app = replacing(Replaced::Gone, &[]);
+        assert_eq!(
+            told_by(&mut app, vec![replace(), Ask::Typed]),
+            [Told::InField(true), Told::Replaced(Replaced::Gone)]
         );
     }
 

@@ -139,6 +139,13 @@ impl Hotkey {
         ..Hotkey::ESCAPE
     };
 
+    /// The same key on a keypad.
+    #[cfg(feature = "claude-code")]
+    pub const ENTER: Hotkey = Hotkey {
+        key: ENTER,
+        ..Hotkey::ESCAPE
+    };
+
     pub const fn control_option(key: u16) -> Hotkey {
         Hotkey {
             key,

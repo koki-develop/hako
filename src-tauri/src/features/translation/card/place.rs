@@ -4,7 +4,8 @@
 //! The place is chosen once, before the translation is there, and stays on its side of the
 //! text from then on: a card that jumps is lost to the eye. So it goes by how long the
 //! translation is going to be, as far as the text tells, and one that gets longer than the
-//! room there scrolls within the card.
+//! room there scrolls within the card. Only once the translation is in the place of the text,
+//! what is left of the card goes to where that ends.
 
 use crate::support::placement::{Frame, Point};
 
@@ -36,6 +37,8 @@ const NARROWEST: f64 = 320.0;
 const WIDEST: f64 = 632.0;
 /// How wide it is beside the text.
 const WIDTH_BESIDE: f64 = 352.0;
+/// Room for the button that takes the translation back, which is all of the card then.
+const WIDTH_OF_THE_BUTTON: f64 = 140.0;
 /// How much higher than the text it begins beside it, for the first lines to be level.
 const ABOVE_THE_FIRST_LINE: f64 = 13.0;
 
@@ -57,7 +60,9 @@ pub struct Place {
     from: f64,
     /// How high the card can get.
     room: f64,
-    /// Where the display ends.
+    /// Where the display ends, but for what stays free.
+    left: f64,
+    right: f64,
     bottom: f64,
 }
 
@@ -88,6 +93,8 @@ impl Place {
             width,
             from: text_bottom + GAP,
             room: bottom - text_bottom - GAP,
+            left,
+            right,
             bottom,
         };
         let above = Place {
@@ -114,7 +121,7 @@ impl Place {
                 width: WIDTH_BESIDE,
                 from,
                 room: bottom - from,
-                bottom,
+                ..below
             };
         }
 
@@ -160,10 +167,12 @@ impl Place {
     }
 
     /// For the button that takes it back, once another text that begins at `x` and ends at
-    /// `end` is in the place of the one the card was on.
-    pub fn after(&self, x: f64, end: f64) -> Place {
+    /// `end` is in the place of the one the card was on, and its field begins `went_up`
+    /// higher.
+    pub fn after(&self, x: f64, end: f64, went_up: f64) -> Place {
+        let x = x.min(self.right - WIDTH_OF_THE_BUTTON).max(self.left);
         let from = match self.side {
-            Side::Above => self.from,
+            Side::Above => self.from - went_up,
             Side::Below | Side::Beside => (end + GAP).min(self.bottom - LINE - GAP),
         };
         Place { x, from, ..*self }
@@ -307,5 +316,24 @@ mod tests {
     fn is_wide_enough_for_its_buttons_on_one_word() {
         let card = Place::new(at(500.0, 300.0, 40.0, 20.0), "word", DISPLAY);
         assert_eq!(card.frame(80.0).width, 320.0);
+    }
+
+    #[test]
+    fn goes_to_the_end_of_the_text_that_is_in_the_place_of_the_other() {
+        let below = Place::new(at(300.0, 200.0, 500.0, 44.0), SHORT, DISPLAY);
+        let button = below.after(300.0, 288.0, 0.0).frame(40.0);
+        assert_eq!((button.x, button.y), (300.0, 298.0));
+        // Its field is as high as the display, or begins past its edge.
+        let button = below.after(-80.0, 2000.0, 0.0).frame(40.0);
+        assert!(button.x >= 8.0 && button.y + button.height <= 825.0);
+        assert!(below.after(1400.0, 288.0, 0.0).frame(40.0).x <= 1292.0);
+    }
+
+    #[test]
+    fn stays_above_a_field_that_grows_up() {
+        let above = Place::new(at(300.0, 780.0, 500.0, 20.0), SHORT, DISPLAY);
+        assert!(above.grows_up());
+        let button = above.after(300.0, 800.0, 24.0).frame(40.0);
+        assert_eq!(button.y + button.height, 770.0 - 24.0);
     }
 }

@@ -104,7 +104,8 @@ struct Up {
     showing: Showing,
     /// Where the text was at first.
     at: Frame,
-    /// Where the card was at first, and how far the text went since.
+    /// Where the card was at first, or once the text was replaced, and how far the text went
+    /// since.
     place: Place,
     by: Point,
     size: Option<Size>,
@@ -141,7 +142,7 @@ impl Up {
     }
 
     fn was_replaced(&mut self, replaced: Replaced) -> Option<Do> {
-        let Replaced::With(end) = replaced else {
+        let Replaced::With { end, went_up } = replaced else {
             self.replacing.ended(false);
             self.tell_offer();
             return (replaced == Replaced::Gone).then_some(Do::Close);
@@ -151,10 +152,10 @@ impl Up {
             y: self.at.y + self.by.y,
             ..self.at
         });
-        self.place = self
-            .place
-            .moved(self.by)
-            .after(self.at.x + self.by.x, of.y + of.height);
+        self.place =
+            self.place
+                .moved(self.by)
+                .after(self.at.x + self.by.x, of.y + of.height, went_up);
         self.by = Point::default();
         self.replacing.ended(true);
         self.tell_offer();
@@ -269,7 +270,7 @@ fn heard(app: &AppHandle, number: u64, told: Told) {
         Told::Replaced(replaced) => {
             log::info!("replaced a text with its translation: {replaced:?}");
             let says = match replaced {
-                Replaced::With(_) => Some("置き換えました"),
+                Replaced::With { .. } => Some("置き換えました"),
                 Replaced::Not => Some("置き換えに失敗しました"),
                 Replaced::Gone => None,
             };
@@ -542,11 +543,15 @@ fn lend_keys(app: &AppHandle) {
         hotkey: Hotkey::ESCAPE,
         pressed: pressed_escape,
     };
-    let enter = Extra {
-        hotkey: Hotkey::RETURN,
+    let [enter, of_keypad] = [Hotkey::RETURN, Hotkey::ENTER].map(|hotkey| Extra {
+        hotkey,
         pressed: pressed_enter,
-    };
-    let keys = [(has_escape, escape), (has_enter, enter)];
+    });
+    let keys = [
+        (has_escape, escape),
+        (has_enter, enter),
+        (has_enter, of_keypad),
+    ];
     let keys = keys.into_iter().filter_map(|(has, key)| has.then_some(key));
     hotkey::lend(app, HOTKEY, keys.collect());
     if waits {
@@ -574,6 +579,8 @@ pub fn replace_with_translation(app: AppHandle) {
         return;
     };
     let mut now = now(&app);
+    // The page can have had it, and the rest of a long press is not for the app.
+    now.has_enter |= keyboard::is_enter_down();
     let Some(up) = &mut now.up else {
         return;
     };
@@ -581,9 +588,10 @@ pub fn replace_with_translation(app: AppHandle) {
         drop(now);
         close(&app);
     } else if up.replacing.begin() {
-        up.reader.replace(with);
         drop(now);
+        // The app is to have it once the text comes.
         give_up_keyboard();
+        ask_reader(&app, |reader| reader.replace(with));
     }
 }
 
@@ -594,9 +602,14 @@ pub fn take_back_translation(app: AppHandle) {
     if !is_done {
         return;
     }
+    give_up_keyboard();
+    ask_reader(&app, Reader::take_back);
     close(&app);
-    if let Err(error) = keyboard::press_with_command(keyboard::Z) {
-        log::error!("failed to have an app take a translation back: {error}");
+}
+
+fn ask_reader(app: &AppHandle, ask: impl FnOnce(&Reader)) {
+    if let Some(up) = &now(app).up {
+        ask(&up.reader);
     }
 }
 
