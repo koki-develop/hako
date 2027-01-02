@@ -6,6 +6,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import { seen } from "../../shared/page/testing";
 import type { Sight } from "../backend";
+import type { Offer } from "./backend";
 import { Card } from "./Card";
 
 const TEXT = "See you tomorrow, then. It is going to be late for all of us.";
@@ -26,6 +27,7 @@ const shown = (text: string, isWhole: boolean): Sight["shown"] => ({
 
 let calls: { command: string; args: Record<string, unknown> }[];
 let tell: (told: unknown) => void;
+let offer: (offer: Offer) => void;
 const watched = new Set<Element>();
 
 beforeEach(() => {
@@ -53,13 +55,17 @@ async function settle() {
   });
 }
 
-async function show(sight: Partial<Sight> = {}) {
+async function show(sight: Partial<Sight> = {}, offered: Offer = "nothing") {
   mockIPC(
     (command, args) => {
       calls.push({ command, args: args as Record<string, unknown> });
       if (command === "follow_translation") {
         tell = (args as { told: Channel<unknown> }).told.onmessage;
         return { text: TEXT, sight: { ...ON_ITS_WAY, ...sight } };
+      }
+      if (command === "follow_offer") {
+        offer = (args as { told: Channel<Offer> }).told.onmessage;
+        return offered;
       }
       if (command === "translation_card_sized") return true;
       if (command === "copy_translation") return true;
@@ -100,6 +106,41 @@ test("copies the translation once all of it is there", async () => {
       value: { ...ON_ITS_WAY, translating: null, shown: shown("では、また明日。", true) },
     }),
   );
+  fireEvent.click(copy());
+  expect(asked("copy_translation")).toBe(1);
+});
+
+test("puts the translation in the place of the text once all of it is there", async () => {
+  await show();
+  const replace = () => screen.queryByRole("button", { name: /^置き換える/ });
+  expect(replace()).toBeNull();
+  await act(async () => offer("replace"));
+  expect(replace()?.getAttribute("aria-disabled")).toBe("true");
+  const whole = { ...ON_ITS_WAY, translating: null, shown: shown("では、また明日。", true) };
+  await act(async () => tell({ type: "sight", value: whole }));
+  expect(replace()?.getAttribute("aria-disabled")).toBe("false");
+  expect(seen(replace()!)).toBe("置き換える ↵");
+  fireEvent.click(replace()!);
+  fireEvent.keyDown(screen.getByRole("region", { name: "訳文" }), { key: "Enter" });
+  expect(asked("replace_with_translation")).toBe(2);
+  // The button itself is pressed with it.
+  fireEvent.keyDown(copy(), { key: "Enter" });
+  expect(asked("replace_with_translation")).toBe(2);
+});
+
+test("has only a button to take it back left once it is replaced", async () => {
+  await show({ translating: null, shown: shown("では、また明日。", true) }, "replace");
+  await act(async () => offer("undo"));
+  expect(screen.queryByRole("region", { name: "訳文" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^取り消す/ }));
+  expect(asked("take_back_translation")).toBe(1);
+});
+
+test("keeps the translation when it did not get in the place of the text", async () => {
+  await show({ translating: null, shown: shown("では、また明日。", true) }, "replace");
+  await act(async () => offer("failed"));
+  expect(screen.getByText("置き換えに失敗しました。")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^置き換える/ })).toBeNull();
   fireEvent.click(copy());
   expect(asked("copy_translation")).toBe(1);
 });

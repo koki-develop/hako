@@ -9,9 +9,9 @@ pub mod platform;
 
 #[cfg(target_os = "macos")]
 pub use platform::is_secured;
-pub use platform::{modifiers, printed};
 #[cfg(feature = "claude-code")]
-pub use platform::{press, since_a_press};
+pub use platform::{is_enter_down, press, since_a_press};
+pub use platform::{modifiers, printed};
 
 /// How often Hako looks whether Enter is still down.
 const KEY_WAIT: Duration = Duration::from_millis(5);
@@ -42,6 +42,13 @@ pub struct Letter {
 pub const V: Letter = Letter {
     typed: "v",
     usual: 9,
+};
+
+/// Takes back with ⌘.
+#[cfg(feature = "claude-code")]
+pub const Z: Letter = Letter {
+    typed: "z",
+    usual: 6,
 };
 
 /// Copies with ⌘.

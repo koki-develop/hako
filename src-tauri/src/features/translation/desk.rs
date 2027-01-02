@@ -191,8 +191,16 @@ fn begin_if(app: &AppHandle, which: Which, begun: impl FnOnce(&mut Pad) -> Optio
     let begun = begun(&mut pad);
     desk.show(&pad);
     drop(pad);
+    changed(app, which);
     if let Some(begun) = begun {
         translate(app, which, begun);
+    }
+}
+
+/// It translates now, or does not any more.
+fn changed(app: &AppHandle, which: Which) {
+    if which == Which::Card {
+        card::translation_changed(app);
     }
 }
 
@@ -230,6 +238,7 @@ fn translate(app: &AppHandle, which: Which, begun: Begun) {
                 .or_else(trouble)
                 .filter(|_| which == Which::Card);
             drop(pad);
+            changed(app, which);
             if which == Which::Card {
                 card::waited(app);
             }
@@ -298,6 +307,8 @@ pub fn stop_translating(app: AppHandle, window: WebviewWindow) {
     let mut pad = desk.pad();
     pad.stop();
     desk.show(&pad);
+    drop(pad);
+    changed(&app, Which::of(&window));
 }
 
 /// The user chose what to translate into.

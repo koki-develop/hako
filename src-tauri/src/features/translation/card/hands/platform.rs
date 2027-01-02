@@ -136,7 +136,7 @@ mod imp {
         window.is_some_and(|window| PANEL.window().is_ok_and(|panel| panel == window))
     }
 
-    /// Whether Hako pressed the key itself, as to copy.
+    /// Whether Hako pressed the key itself, as to copy or to paste.
     fn is_from_hako(event: &NSEvent) -> bool {
         event.CGEvent().is_some_and(|event| {
             let from =
