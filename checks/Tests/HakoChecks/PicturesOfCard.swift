@@ -183,13 +183,31 @@ extension Checks {
                     short, hako, "it is translated", timeout: .seconds(120))
                 try await show("replace", mode)
                 try await Keyboard.press(.enter)
-                try await sayWhereTheCaretIs()
                 let replaced = whole.replacingOccurrences(of: paragraphs[0], with: short)
                 try await TextEdit.wait(toHold: replaced, in: hako, "it is replaced")
+                sayWhereTheCaretIs("TextEdit", try TextEdit.process())
                 try await show("undo", mode)
                 try await TranslationCard.press("取り消す", in: hako)
                 try await TextEdit.wait(toHold: whole, in: hako, "it is taken back")
                 try await show("back", mode)
+                guard mode == .light else { return }
+                try await Browser.open(html: chat, ready: "page-ready")
+                defer { try? Browser.quit() }
+                try await Keyboard.press(.a, .maskCommand)
+                try await Keyboard.press(.j, .maskCommand)
+                try await TranslationCard.waitShows(
+                    short, hako, "it is translated", timeout: .seconds(120))
+                print("CARET card", TranslationCard.frame(of: hako) ?? .zero)
+                try await Keyboard.press(.enter)
+                try await wait(for: "the card is small", in: hako) {
+                    TranslationCard.frame(of: hako).map { $0.width < 200 } ?? false
+                }
+                print("CARET button", TranslationCard.frame(of: hako) ?? .zero)
+                sayWhereTheCaretIs(
+                    "Safari",
+                    NSRunningApplication.runningApplications(
+                        withBundleIdentifier: "com.apple.Safari"
+                    ).first?.processIdentifier)
             }
         }
 
@@ -216,6 +234,7 @@ extension Checks {
                 try await wait(for: "the card is small", in: hako) {
                     TranslationCard.frame(of: hako).map { $0.width < 200 } ?? false
                 }
+                sayWhereTheCaretIs("Chrome", chrome.processIdentifier)
                 try await show("chat-undo", mode)
                 try await TranslationCard.press("取り消す", in: hako)
                 try await TranslationCard.waitClosed(hako, "closed")
@@ -250,9 +269,9 @@ extension Checks {
     }
 }
 
-/// Where TextEdit says the caret is, each time it says something else.
-private func sayWhereTheCaretIs() async throws {
-    guard let process = try TextEdit.process() else { return }
+/// What the app with the keyboard says of the caret and of what is before it.
+private func sayWhereTheCaretIs(_ name: String, _ process: pid_t?) {
+    guard let process else { return }
     let app = AXUIElementCreateApplication(process)
     func read(_ one: AXUIElement, _ what: String) -> AnyObject? {
         var value: AnyObject?
@@ -260,25 +279,33 @@ private func sayWhereTheCaretIs() async throws {
         return value
     }
     guard let field = read(app, "AXFocusedUIElement").map({ $0 as! AXUIElement }) else { return }
-    let started = ContinuousClock.now
-    var last = ""
-    while ContinuousClock.now - started < .seconds(3) {
-        let isThere = (read(field, "AXValue") as? String)?.contains(short) ?? false
-        var range = CFRange()
+    func bounds(_ what: String, _ range: AnyObject) -> CGRect {
+        var bounds: AnyObject?
         var at = CGRect.zero
-        if let selected = read(field, "AXSelectedTextRange") {
-            AXValueGetValue(selected as! AXValue, .cfRange, &range)
-            var bounds: AnyObject?
-            AXUIElementCopyParameterizedAttributeValue(
-                field, "AXBoundsForRange" as CFString, selected, &bounds)
-            if let bounds { AXValueGetValue(bounds as! AXValue, .cgRect, &at) }
-        }
-        let now = "\(isThere) \(range.location)+\(range.length) \(at)"
-        if now != last {
-            print("CARET", ContinuousClock.now - started, now)
-            last = now
-        }
-        try await Task.sleep(for: .milliseconds(3))
+        AXUIElementCopyParameterizedAttributeValue(field, what as CFString, range, &bounds)
+        if let bounds { AXValueGetValue(bounds as! AXValue, .cgRect, &at) }
+        return at
+    }
+    var range = CFRange()
+    if let selected = read(field, "AXSelectedTextRange") {
+        AXValueGetValue(selected as! AXValue, .cfRange, &range)
+    }
+    for (from, length) in [
+        (range.location, 0), (range.location - 1, 1), (range.location - 2, 2),
+        (range.location - 74, 74), (range.location - 40, 0), (range.location - 40, 1), (0, 0),
+        (0, 1),
+    ] {
+        var asked = CFRange(location: from, length: length)
+        guard let value = AXValueCreate(.cfRange, &asked) else { continue }
+        print("CARET \(name) \(from)+\(length)", bounds("AXBoundsForRange", value))
+    }
+    if let marker = read(field, "AXSelectedTextMarkerRange") {
+        print("CARET \(name) marker", bounds("AXBoundsForTextMarkerRange", marker))
+    }
+    for (what, type) in [("AXPosition", AXValueType.cgPoint), ("AXSize", .cgSize)] {
+        var point = CGPoint.zero
+        if let value = read(field, what) { AXValueGetValue(value as! AXValue, type, &point) }
+        print("CARET \(name) \(what)", point)
     }
 }
 
