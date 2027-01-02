@@ -112,9 +112,17 @@ func cpuOfMe() -> Double {
     u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1000
 }
 
+let awake = ProcessInfo.processInfo.beginActivity(
+  options: [.userInteractive, .latencyCritical], reason: "measuring")
 print("== \(name) \(isArea ? "(text field)" : "") pid \(pid) trusted \(AXIsProcessTrusted())")
 NSRunningApplication(processIdentifier: pid)?.activate()
 rest(1000)
+if name == "TextEdit", let text = asElement(get(app, "AXFocusedUIElement")) {
+  var range = CFRange(location: 900, length: 80)
+  AXUIElementSetAttributeValue(
+    text, "AXSelectedTextRange" as CFString, AXValueCreate(.cfRange, &range)!)
+  rest(300)
+}
 var found = find("as it is")
 if found == nil {
   for key in ["AXManualAccessibility", "AXEnhancedUserInterface"] {

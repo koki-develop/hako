@@ -16,35 +16,36 @@ measure() {
     pid="$(pgrep -xo "$process")" && break
     sleep 0.5
   done
-  sleep 4
+  sleep 9
   if [[ -z "$pid" ]]; then
     echo "== $name: not running"
   else
-    "$work/probe" "$pid" "$name" "$log" "$kind" "$family" || echo "== $name: the probe failed"
+    perl -e 'alarm 75; exec @ARGV' "$work/probe" "$pid" "$name" "$log" "$kind" "$family" || echo "== $name: the probe failed"
   fi
   killall "$process" 2>/dev/null
   sleep 2
 }
 
 seq -f 'Line %g. Most people open a new tool expecting it to work the way the last one did.' 1 400 >"$work/text.txt"
-open -a TextEdit "$work/text.txt"
-sleep 4
-osascript -e 'tell application "System Events" to tell process "TextEdit" to set value of attribute "AXSelectedTextRange" of text area 1 of scroll area 1 of window 1 to {900, 980}'
-measure TextEdit TextEdit text TextEdit.app
-
+# The browsers by their binaries: `open` never came back for a Chrome with arguments.
 for kind in text area; do
-  open -a Safari "$(url Safari "$kind")"
-  measure Safari Safari "$kind" Safari
-  open -na "Google Chrome" --args --no-first-run --no-default-browser-check "--user-data-dir=$work/chrome-$kind" "$(url Chrome "$kind")"
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --no-first-run --no-default-browser-check \
+    "--user-data-dir=$work/chrome-$kind" --use-mock-keychain "$(url Chrome "$kind")" >/dev/null 2>&1 &
   measure Chrome "Google Chrome" "$kind" "Google Chrome"
 done
-open -a Firefox "$(url Firefox text)"
-measure Firefox firefox text Firefox.app
 
 npm install --prefix "$work" --no-audit --no-fund electron@45.8.2 >/dev/null 2>&1
 for kind in text area; do
   PROBE_URL="$(url Electron "$kind")" "$work/node_modules/.bin/electron" electron.js >/dev/null 2>&1 &
   measure Electron Electron "$kind" Electron.app
 done
-screencapture -x "$work/last.png"
+
+mkdir "$work/firefox"
+/Applications/Firefox.app/Contents/MacOS/firefox -profile "$work/firefox" -no-remote "$(url Firefox text)" >/dev/null 2>&1 &
+measure Firefox firefox text Firefox.app
+
+open -a TextEdit "$work/text.txt"
+measure TextEdit TextEdit text TextEdit.app
+open -a Safari "$(url Safari area)"
+measure Safari Safari area Safari
 kill %1
