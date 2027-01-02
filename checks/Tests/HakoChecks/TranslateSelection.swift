@@ -12,6 +12,7 @@ extension Checks {
             try await withModel(on: true) { hako in
                 let announcements = try await Announcements.start(hako)
                 try await TextEdit.typeInEmptyDocument(text)
+                try await TextEdit.place(CGRect(x: 200, y: 120, width: 600, height: 500))
                 try await Keyboard.press(.a, .maskCommand)
                 try await Keyboard.press(.j, .maskCommand)
                 // Claude Code is downloaded first.
@@ -75,6 +76,37 @@ extension Checks {
             }
         }
 
+        /// Firefox says nothing of what is selected, and is asked to copy it.
+        @Test func putsTheClipboardBackAfterAnAppCopied() async throws {
+            let page = """
+                <title>page-ready</title><p id=p style="font-size:20px">\(text)</p><script>
+                onkeydown = (event) => {
+                    if (event.key === "s") getSelection().selectAllChildren(p);
+                };
+                </script>
+                """
+            try await withModel(on: true) { hako in
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString("copied before", forType: .string)
+                try await Firefox.open(html: page, ready: "page-ready")
+                defer { try? Firefox.quit() }
+                try await Keyboard.type("s")
+                // Someone who sees nothing yet presses again.
+                try await Keyboard.press(.j, .maskCommand)
+                try await Keyboard.press(.j, .maskCommand)
+                try await TranslationCard.waitShows(
+                    answer, hako, "the card has the translation", timeout: .seconds(120))
+                try await holds("what was copied before is there", in: hako, for: .seconds(2)) {
+                    NSPasteboard.general.string(forType: .string) == "copied before"
+                }
+                try check(TranslationCard.frame(of: hako) != nil, "the card did not stay")
+                try await Keyboard.press(.escape)
+                try await TranslationCard.waitClosed(hako, "Escape closes the card")
+                let kept = try filesWith([text])
+                try check(kept.isEmpty, "the text is in \(kept)")
+            }
+        }
+
         @Test func goesWithTheText() async throws {
             let page = """
                 <title>page-ready</title><body style="height:6000px;margin:0">
@@ -98,7 +130,11 @@ extension Checks {
                     try await wait(
                         for: what, in: hako,
                         seen: "\(String(describing: TranslationCard.frame(of: hako))) from \(first)"
-                    ) { TranslationCard.frame(of: hako)?.minY == top }
+                    ) {
+                        let at = TranslationCard.frame(of: hako)?.minY
+                        // A page can be between two points.
+                        return at == top || abs((at ?? 0) - (top ?? .infinity)) <= 1
+                    }
                 }
                 try await scroll(-40, first.minY - 40, "the card goes up with the text")
                 try await scroll(-3000, nil, "it is out of sight with the text")
@@ -127,6 +163,10 @@ extension Checks {
             try await withModel(on: false) { hako in
                 try await TextEdit.typeInEmptyDocument(text)
                 try await Keyboard.press(.a, .maskCommand)
+                try await Keyboard.press(.j, .maskCommand)
+                try await holds("the keys do nothing of Hako", in: hako, for: .seconds(1)) {
+                    TranslationCard.frame(of: hako) == nil && AiWindow.heading(in: hako).isEmpty
+                }
                 try await showLauncher(hako)
                 try await Keyboard.type("translate selection")
                 try await waitView(hako, "the launcher finds it") {

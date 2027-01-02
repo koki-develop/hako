@@ -105,7 +105,7 @@ impl ai::Feature for Feature {
             log::error!("failed to close the window to translate in: {error}");
         }
         let handle = app.clone();
-        system::on_main_thread(app, move || card::close(&handle));
+        system::on_main_thread(app, move || card::turn_off(&handle));
         let state = app.state::<State>();
         state.window.stop();
         state.card.stop();

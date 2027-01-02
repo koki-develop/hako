@@ -13,9 +13,13 @@ pub mod modifiers {
 mod imp {
     use std::ffi::c_void;
     use std::ptr::NonNull;
+    #[cfg(feature = "claude-code")]
+    use std::time::Duration;
 
     use objc2::MainThreadMarker;
     use objc2_core_foundation::{CFData, CFRetained, CFString, CFType};
+    #[cfg(feature = "claude-code")]
+    use objc2_core_graphics::CGEventType;
     use objc2_core_graphics::{
         CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
     };
@@ -168,6 +172,22 @@ mod imp {
         Ok(())
     }
 
+    /// How long ago the user pressed a key or the mouse.
+    #[cfg(feature = "claude-code")]
+    pub fn since_a_press() -> Duration {
+        let since = [
+            CGEventType::KeyDown,
+            CGEventType::LeftMouseDown,
+            CGEventType::RightMouseDown,
+        ]
+        .map(|what| {
+            let of_the_user = CGEventSourceStateID::HIDSystemState;
+            CGEventSource::seconds_since_last_event_type(of_the_user, what)
+        });
+        let since = since.into_iter().fold(f64::INFINITY, f64::min);
+        Duration::try_from_secs_f64(since).unwrap_or(Duration::MAX)
+    }
+
     /// Whether an app has macOS keep the keys from all others, as for a password.
     pub fn is_secured() -> bool {
         IsSecureEventInputEnabled() != 0
@@ -199,6 +219,11 @@ mod imp {
     #[cfg(feature = "claude-code")]
     pub fn press(_key: u16, _held: u32) -> Result<(), String> {
         Ok(())
+    }
+
+    #[cfg(feature = "claude-code")]
+    pub fn since_a_press() -> std::time::Duration {
+        std::time::Duration::MAX
     }
 
     pub fn is_enter_down() -> bool {

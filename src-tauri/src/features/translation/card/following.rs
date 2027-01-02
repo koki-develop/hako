@@ -33,7 +33,10 @@ impl Following {
 
     /// The wheel was turned over what scrolls the text, in an app that tells of that late.
     pub fn turned(&mut self, by: f64, now: Instant) {
-        self.ahead.push_back((now, by));
+        // A trackpad tells of its start and its end with a turn of nothing.
+        if by != 0.0 {
+            self.ahead.push_back((now, by));
+        }
     }
 
     /// The app says that the text is there.
@@ -123,6 +126,7 @@ mod tests {
     fn goes_ahead_by_the_wheel_until_the_app_tells() {
         let now = Instant::now();
         let mut following = Following::new(FIRST);
+        following.turned(0.0, now);
         for _ in 0..4 {
             following.turned(-6.0, now);
         }

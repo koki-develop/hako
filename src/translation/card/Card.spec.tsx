@@ -26,12 +26,15 @@ const shown = (text: string, isWhole: boolean): Sight["shown"] => ({
 
 let calls: { command: string; args: Record<string, unknown> }[];
 let tell: (told: unknown) => void;
+const watched = new Set<Element>();
 
 beforeEach(() => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      observe() {}
+      observe(el: Element) {
+        watched.add(el);
+      }
       disconnect() {}
     },
   );
@@ -106,6 +109,13 @@ test("says why there is no translation, with a button where that helps", async (
   expect(screen.getByRole("alert").textContent).toBe("翻訳に失敗しました。");
   fireEvent.click(screen.getByRole("button", { name: "再試行" }));
   expect(asked("go_on_translating")).toBe(1);
+});
+
+test("its window goes on fitting the card once the user pressed the button", async () => {
+  await show({ translating: null, trouble: { says: "翻訳に失敗しました。", goesOn: "再試行" } });
+  expect(watched).toContain(screen.getByRole("alert").closest(".card"));
+  await act(async () => tell({ type: "sight", value: ON_ITS_WAY }));
+  expect(watched).toContain(screen.getByRole("region", { name: "訳文" }).closest(".card"));
 });
 
 test("Escape closes the menu first, and then the card", async () => {

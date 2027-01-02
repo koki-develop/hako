@@ -1,4 +1,4 @@
-import { type Ref, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type Ref, useCallback, useEffect, useRef, useState } from "react";
 
 import { whenStill } from "../../shared/motion/motion";
 import { keepKeyboard } from "../../shared/page/keepKeyboard";
@@ -128,12 +128,12 @@ function Failed({ card, says, goesOn }: FailedProps) {
 // Has the window be as large as the card, with the menu that is open over it. Gives the ref for
 // the card, what looks again once the menu opened or closed, and whether that opens upward.
 function useSized() {
-  const card = useRef<HTMLDivElement>(null);
+  const shown = useRef<HTMLDivElement>(null);
   const last = useRef("");
   const [isUp, setIsUp] = useState(false);
 
   const fit = useCallback(() => {
-    const el = card.current;
+    const el = shown.current;
     if (!el) return;
     const size = { width: el.offsetWidth, height: el.offsetHeight, ...pastOf(el) };
     const now = JSON.stringify(size);
@@ -144,12 +144,18 @@ function useSized() {
       () => {},
     );
   }, []);
-  useLayoutEffect(() => {
-    fit();
-    const resized = new ResizeObserver(fit);
-    resized.observe(card.current!);
-    return () => resized.disconnect();
-  }, [fit]);
+  // What says why there is no translation is another element.
+  const card = useCallback(
+    (el: HTMLDivElement | null) => {
+      shown.current = el;
+      if (!el) return;
+      fit();
+      const resized = new ResizeObserver(fit);
+      resized.observe(el);
+      return () => resized.disconnect();
+    },
+    [fit],
+  );
   // A menu that closed is still seen going.
   const onMenu = useCallback(() => {
     fit();

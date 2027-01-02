@@ -12,7 +12,7 @@ Each window has a page: an HTML file at the root of the repository, an entry in 
 - The voice of VoiceOver passes over signs such as ⌘. What shows keys says them in words too, through `HotkeyText.tsx`, `ShortcutKey.tsx` or `Spoken.tsx` in `shared/keys/`.
 - The content security policy of the built app blocks what it does not name: a new kind of picture, font, style or address needs its own allowance in `src-tauri/tauri.conf.json`. Neither jsdom nor `bun run tauri dev` shows a mistake. The built app writes it in the record, which fails the checks in CI.
 - The launcher's window has more than one screen (`launcher/Screens.tsx`), and Rust says which is on. A new one says it has turned like the others do (`launcher_turned`), and leaves nothing of the user's in the page once the window hides.
-- The clipboard history over the launcher is a window of its own, and its page is in `launcher/over/`: it shows the screen the launcher's window has for the history (`launcher/clipboard/`), and asks Rust for it through `launcher/backend.ts` too.
+- The clipboard history over the launcher is a window of its own, with its page in `launcher/over/`: it shows the launcher's screen for it (`launcher/clipboard/`) and uses `launcher/backend.ts` too. So does `translation/card/` with `translation/`.
 - A page tells Rust once it has what to show, and Rust shows the window once the page has drawn that out of sight. An ordinary window does so with `window_ready`, and each of the others with commands of its own, in its `backend.ts`.
 
 Specs sit beside what they cover (`*.spec.ts`, `*.spec.tsx`), with Testing Library in jsdom. jsdom lays nothing out: what depends on layout, focus between apps or the screen is checked in `checks/`.

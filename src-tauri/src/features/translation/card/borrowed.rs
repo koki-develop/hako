@@ -8,13 +8,16 @@
 
 use std::io::{self, Write};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
+use super::reading::app_in_front;
 use crate::base::copying::{self, ForHako};
-use crate::support::clipboard::message::{self, Content, End, Sender};
+use crate::support::clipboard::message::{self, Content, End, Received, Sender};
 use crate::support::clipboard::{self, Board, CONCEALED, FILE, General, OF_WEB_APPS, Put, TEXT};
 use crate::support::keyboard;
 use crate::support::system::{end_this_process_after, on_main_thread};
@@ -48,21 +51,57 @@ const LOOKS_LATE_EVERY: Duration = Duration::from_millis(50);
 /// data of web apps. That is in UTF-16.
 const LINE_OF_THE_CARET: &str = "\"isFromEmptySelection\":true";
 
-/// The text that is selected in the app that has the keyboard. Not on the main thread.
-pub fn selected(app: &AppHandle) -> Option<String> {
+/// Who has the clipboard: one at a time, as what one puts back would be what another reads.
+static TAKEN: Mutex<bool> = Mutex::new(false);
+static GIVEN: Condvar = Condvar::new();
+/// Counts those who asked for it.
+static ASKED: AtomicU64 = AtomicU64::new(0);
+
+/// The clipboard is for one alone, until this is dropped.
+struct Turn;
+
+impl Turn {
+    /// Waits for it. Gives nothing when someone else asked since, who is told instead.
+    fn take() -> Option<Turn> {
+        let number = ASKED.fetch_add(1, Ordering::Relaxed) + 1;
+        let waited = GIVEN.wait_while(taken(), |taken| *taken);
+        *waited.unwrap_or_else(PoisonError::into_inner) = true;
+        let turn = Turn;
+        (ASKED.load(Ordering::Relaxed) == number).then_some(turn)
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *taken() = false;
+        GIVEN.notify_all();
+    }
+}
+
+fn taken() -> MutexGuard<'static, bool> {
+    TAKEN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The text that is selected in the app with the process, which has the keyboard. Not on the
+/// main thread.
+pub fn selected(app: &AppHandle, process: i32) -> Option<String> {
+    let turn = Turn::take()?;
     // The last thing the user copied is to be in the history before it goes.
     copying::wait_for_copies(app)?;
     let for_hako = ForHako::begin(app)?;
     let count = on_main_thread(app, clipboard::count)?;
-    let before = read(ALL, count)?;
+    let before = read_before(count)?;
     // It waits for the copy from before the keys are pressed.
     let next = start(NEXT, count)?;
-    let pressed = on_main_thread(app, || keyboard::press_with_command(keyboard::C))?;
+    let pressed = on_main_thread(app, move || {
+        // The user can have gone to another app by now.
+        (app_in_front() == Some(process)).then(|| keyboard::press_with_command(keyboard::C))
+    })??;
     let started = Instant::now();
     if let Err(error) = pressed {
         log::error!("failed to have an app copy what is selected: {error}");
     }
-    let text = received(next).into_iter().next();
+    let text = received(next).contents.into_iter().next();
     let text = text.and_then(|content| String::from_utf8(content.data).ok());
     let handle = app.clone();
     if on_main_thread(app, clipboard::count)? == count {
@@ -70,6 +109,10 @@ pub fn selected(app: &AppHandle) -> Option<String> {
         thread::spawn(move || {
             while started.elapsed() < COPIES_LATE_WITHIN {
                 thread::sleep(LOOKS_LATE_EVERY);
+                // What is copied from then on can be by the user.
+                if keyboard::since_a_press() < started.elapsed() {
+                    break;
+                }
                 if on_main_thread(&handle, clipboard::count) != Some(count) {
                     // What comes with it.
                     thread::sleep(LOOKS_LATE_EVERY);
@@ -78,6 +121,7 @@ pub fn selected(app: &AppHandle) -> Option<String> {
                 }
             }
             drop(for_hako);
+            drop(turn);
         });
     } else {
         give_back(&handle, before);
@@ -111,8 +155,11 @@ fn to_put_back(mut contents: Vec<Content>) -> Put {
     Put::Contents(contents)
 }
 
-fn read(what: &str, count: i64) -> Option<Vec<Content>> {
-    start(what, count).map(received)
+/// What is there, as much of it as an app gives in time. Nothing when it gave way to what the
+/// user just copied, which is not to be lost.
+fn read_before(count: i64) -> Option<Vec<Content>> {
+    let received = received(start(ALL, count)?);
+    (received.end != Some(End::Replaced)).then_some(received.contents)
 }
 
 fn start(what: &str, count: i64) -> Option<std::process::Child> {
@@ -130,12 +177,12 @@ fn start(what: &str, count: i64) -> Option<std::process::Child> {
 }
 
 /// What the process read until it ended.
-fn received(mut process: std::process::Child) -> Vec<Content> {
+fn received(mut process: std::process::Child) -> Received {
     let output = process.stdout.take();
-    let contents = output.map(|output| message::receive(output).contents);
+    let received = output.map(message::receive);
     // It is done, or has its limit.
     let _ = process.wait();
-    contents.unwrap_or_default()
+    received.unwrap_or_default()
 }
 
 /// What of the clipboard Hako was started to read, and the count it had, when it was.
@@ -340,6 +387,27 @@ mod tests {
         let contents = message::receive(sent.as_slice()).contents;
         let text = contents.into_iter().next()?;
         Some(String::from_utf8(text.data).unwrap())
+    }
+
+    #[test]
+    fn one_at_a_time_has_the_clipboard_and_of_those_who_wait_the_last() {
+        let first = Turn::take().unwrap();
+        let waits = || thread::spawn(|| Turn::take().is_some());
+        let asked = |number| {
+            while ASKED.load(Ordering::Relaxed) < number {
+                thread::yield_now();
+            }
+        };
+        let second = waits();
+        asked(2);
+        let third = waits();
+        asked(3);
+        assert!(!second.is_finished() && !third.is_finished());
+        drop(first);
+        assert_eq!(
+            (second.join().unwrap(), third.join().unwrap()),
+            (false, true)
+        );
     }
 
     #[test]

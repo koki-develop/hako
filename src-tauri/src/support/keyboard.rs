@@ -9,9 +9,9 @@ pub mod platform;
 
 #[cfg(target_os = "macos")]
 pub use platform::is_secured;
-#[cfg(feature = "claude-code")]
-pub use platform::press;
 pub use platform::{modifiers, printed};
+#[cfg(feature = "claude-code")]
+pub use platform::{press, since_a_press};
 
 /// How often Hako looks whether Enter is still down.
 const KEY_WAIT: Duration = Duration::from_millis(5);

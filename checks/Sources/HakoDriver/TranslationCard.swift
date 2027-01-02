@@ -4,11 +4,10 @@ import ApplicationServices
 public enum TranslationCard {
     private static let panel = "translationCard"
 
-    /// Over the windows other apps keep in front of the rest, where no other window of Hako is.
+    /// Over the windows other apps keep in front of the rest, as the launcher is.
     private static let layer = 5
 
-    /// The cards on the screen, and not clear. The launcher is on the same layer, and has an
-    /// input.
+    /// Where it is, on the screen and not clear.
     public static func frame(of hako: Hako) -> CGRect? {
         guard let window = Accessibility.window(of: hako, panel) else { return nil }
         let at = Accessibility.frame(window)

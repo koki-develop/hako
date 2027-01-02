@@ -7,7 +7,7 @@
   /* The text of the card begins as far from its edge as the card goes past the text it is of
      (`INSET` in `card/place.rs`), so that both begin at one place. */
   --room: 16px;
-  /* What is left free at both ends of the page for a menu (`MENU` in `card/screen.rs`). */
+  /* What is left free at both ends of the page for a menu (`MENU` in `card.rs`). */
   --menu-room: 300px;
 }
 

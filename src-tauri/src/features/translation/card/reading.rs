@@ -42,6 +42,10 @@ pub enum Told {
     Found(Option<Selected>),
     /// Where the text is now.
     Text(Text),
+    /// Whether the app has the keyboard, and not one that is over it, as Spotlight.
+    HasKeyboard(bool),
+    /// A key was pressed in an app that does not tell of what is selected in it.
+    Typed,
     /// The text, and the card with it, is that far from where it was at first.
     Moved(Point),
     /// The user pressed something outside the card, which neither scrolled nor moved the text.
@@ -63,6 +67,9 @@ enum Ask {
 trait App {
     /// What is selected in it. It can take seconds the first time.
     fn find(&mut self) -> Option<Selected>;
+
+    /// Whether it gets the keys. An app over it can, without being in front.
+    fn has_keyboard(&self) -> bool;
 
     /// What became of the text since.
     fn look(&mut self) -> Look;
@@ -148,6 +155,9 @@ fn follow(app: &mut impl App, asked: &Receiver<Ask>, tell: &impl Fn(Told)) {
     let mut held: Option<(Look, bool)> = None;
     let mut last = Text::InSight;
     let mut going = Going::default();
+    // It can go on while the card is made.
+    going.saw(app.look());
+    let mut has_keyboard = true;
     loop {
         let ask = if rests {
             asked.recv().map_err(|_| RecvTimeoutError::Disconnected)
@@ -171,10 +181,9 @@ fn follow(app: &mut impl App, asked: &Receiver<Ask>, tell: &impl Fn(Told)) {
                 continue;
             }
             Some(Ask::Up) => is_pressed = held.is_some(),
-            // What was selected gives way to what is typed, which such an app does not tell.
             Some(Ask::Typed) if app.look() == Look::Untold => {
-                tell(Told::Text(Text::Gone));
-                return;
+                tell(Told::Typed);
+                continue;
             }
             Some(Ask::Turned(at, by)) => {
                 going.turned(app, at, by);
@@ -188,6 +197,10 @@ fn follow(app: &mut impl App, asked: &Receiver<Ask>, tell: &impl Fn(Told)) {
         }
         if rests && !is_pressed {
             continue;
+        }
+        if !going.is_on() && app.has_keyboard() != has_keyboard {
+            has_keyboard = !has_keyboard;
+            tell(Told::HasKeyboard(has_keyboard));
         }
         let look = app.look();
         going.saw(look);
@@ -281,6 +294,7 @@ mod tests {
     /// An app whose text is where each look finds it, in turn.
     struct Fake {
         looks: Vec<Look>,
+        has_keyboard: bool,
     }
 
     impl App for Fake {
@@ -290,6 +304,10 @@ mod tests {
                 text: "See you.".into(),
                 at: AT,
             })
+        }
+
+        fn has_keyboard(&self) -> bool {
+            self.has_keyboard
         }
 
         fn look(&mut self) -> Look {
@@ -307,6 +325,10 @@ mod tests {
 
     /// What is told when this is asked, one after another, until the card is closed.
     fn told(looks: &[Look], asks: Vec<Ask>) -> Vec<Told> {
+        told_of(true, looks, asks)
+    }
+
+    fn told_of(has_keyboard: bool, looks: &[Look], asks: Vec<Ask>) -> Vec<Told> {
         let (ask, asked) = channel();
         for one in asks {
             ask.send(one).unwrap();
@@ -314,7 +336,9 @@ mod tests {
         let told = RefCell::<Vec<Told>>::default();
         let left = Cell::new(Some(ask));
         let mut app = Fake {
-            looks: looks.to_vec(),
+            // The first look is at once.
+            looks: [&[THERE], looks].concat(),
+            has_keyboard,
         };
         let tell = |one| {
             // All was asked already.
@@ -383,11 +407,16 @@ mod tests {
 
     #[test]
     fn a_key_ends_it_only_in_an_app_that_does_not_tell_of_its_text() {
-        assert_eq!(
-            told(&[Look::Untold], vec![Ask::Typed]),
-            [Told::Text(Text::Gone)]
-        );
+        assert_eq!(told(&[Look::Untold], vec![Ask::Typed]), [Told::Typed]);
         assert_eq!(told(&[THERE, THERE], vec![Ask::Typed]), []);
+    }
+
+    #[test]
+    fn tells_once_that_another_app_has_the_keys() {
+        assert_eq!(
+            told_of(false, &[THERE; 4], vec![Ask::Typed, Ask::Typed]),
+            [Told::HasKeyboard(false)]
+        );
     }
 
     #[test]
