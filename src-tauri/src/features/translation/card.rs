@@ -8,6 +8,7 @@ mod following;
 mod hands;
 mod place;
 mod reading;
+mod replacing;
 mod showing;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -15,6 +16,7 @@ use std::thread;
 use std::time::Instant;
 
 use serde::Deserialize;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use super::desk::{self, Which};
@@ -24,11 +26,13 @@ use crate::base::permissions::{self, Permission};
 use crate::base::{ai, launcher, windows};
 use crate::support::beep::beep;
 use crate::support::displays;
+use crate::support::keyboard;
 use crate::support::panel::Panel;
 use crate::support::placement::{Frame, Point, Screen};
 use hands::Hands;
 use place::Place;
-use reading::{Reader, Selected, Told};
+use reading::{Reader, Replaced, Selected, Told};
+use replacing::{Offer, Replacing, WAITS_FOR};
 use showing::{Do, KEPT_FOR, Showing};
 
 /// The label `tauri.conf.json` gives its window. Each card has a window of its own, which
@@ -69,6 +73,8 @@ struct Now {
     /// The app that is asked what is selected in it.
     finding: Option<Finding>,
     up: Option<Up>,
+    /// Whether Enter is for the card, and not for the app in front.
+    has_enter: bool,
 }
 
 /// The user asked for a translation, and what of is on its way.
@@ -91,11 +97,16 @@ struct Up {
     number: u64,
     text: String,
     showing: Showing,
+    /// Where the text was at first.
+    at: Frame,
     /// Where the card was at first, and how far the text went since.
     place: Place,
     by: Point,
     size: Option<Size>,
     reader: Reader,
+    replacing: Replacing,
+    /// The page, which hears what it can offer.
+    offers: Option<Channel<Offer>>,
     /// A window of Hako has the keyboard: the launcher, or the card.
     is_in_hako: bool,
     _hands: Hands,
@@ -109,6 +120,36 @@ pub struct Size {
     /// How far its menu goes past its top and its bottom.
     above: f64,
     below: f64,
+}
+
+impl Up {
+    fn tell_offer(&self) {
+        if let Some(page) = &self.offers {
+            // The page is gone when it fails.
+            let _ = page.send(self.replacing.offer());
+        }
+    }
+
+    fn was_replaced(&mut self, replaced: Replaced) -> Option<Do> {
+        let Replaced::With(end) = replaced else {
+            self.replacing.ended(false);
+            self.tell_offer();
+            return (replaced == Replaced::Gone).then_some(Do::Close);
+        };
+        // The page draws it anew, and says then how large it is.
+        let of = end.unwrap_or(Frame {
+            y: self.at.y + self.by.y,
+            ..self.at
+        });
+        self.place = self
+            .place
+            .moved(self.by)
+            .after(self.at.x + self.by.x, of.y + of.height);
+        self.by = Point::default();
+        self.replacing.ended(true);
+        self.tell_offer();
+        None
+    }
 }
 
 impl Size {
@@ -187,6 +228,27 @@ fn heard(app: &AppHandle, number: u64, told: Told) {
                 None
             });
         }
+        Told::InField(is) => {
+            change(app, number, |up| {
+                up.replacing.is_in_field(is);
+                up.tell_offer();
+                None
+            });
+            lend_keys(app);
+        }
+        Told::Replaced(replaced) => {
+            log::info!("replaced a text with its translation: {replaced:?}");
+            let says = match replaced {
+                Replaced::With(_) => Some("置き換えました"),
+                Replaced::Not => Some("置き換えに失敗しました"),
+                Replaced::Gone => None,
+            };
+            if let Some(says) = says {
+                on_main_thread(app, move |_| launcher::announce(says.to_owned()));
+            }
+            change(app, number, |up| up.was_replaced(replaced));
+            lend_keys(app);
+        }
         Told::Pressed => {
             let waits = desk::waits_for_the_user(app, Which::Card);
             change(app, number, |up| {
@@ -234,16 +296,25 @@ fn begin(app: &AppHandle, finding: Finding, selected: Selected) {
         number,
         text: selected.text,
         showing: Showing::new(Instant::now()),
+        at: selected.at,
         place,
         by: Point::default(),
         size: None,
         reader,
+        replacing: Replacing::new(Instant::now()),
+        offers: None,
         is_in_hako: launcher::has_keyboard(),
         _hands: Hands::watch(selected.process, move |what| {
             heard_of_hands(&handle, number, what);
         }),
     });
     close_once_over(app, number);
+    let handle = app.clone();
+    thread::spawn(move || {
+        // Enter goes back to an app that did not say what the text is in.
+        thread::sleep(WAITS_FOR);
+        on_main_thread(&handle, lend_keys);
+    });
 }
 
 /// Makes the window of the card and its panel, out of sight. The page is as large as the card
@@ -350,13 +421,112 @@ fn change(app: &AppHandle, number: u64, change: impl FnOnce(&mut Up) -> Option<D
 
 /// Takes Escape from the app in front for as long as the card is in sight. A window of Hako
 /// that has the keyboard, as the launcher over that app, has Escape for itself.
+///
+/// The same with Enter, while it replaces the text or is about to.
 fn lend_keys(app: &AppHandle) {
-    let is_wanted = (now(app).up.as_ref()).is_some_and(|up| up.showing.is_seen() && !up.is_in_hako);
-    let keys = is_wanted.then_some(Extra {
+    let (is_translating, is_whole) = {
+        let pad = Which::Card.desk(app).pad();
+        (pad.is_translating(), pad.whole().is_some())
+    };
+    let mut now = now(app);
+    let up = now.up.as_ref();
+    let up = up.filter(|up| up.showing.is_seen() && !up.is_in_hako);
+    let has_escape = up.is_some();
+    let wants_enter = up.is_some_and(|up| {
+        let now = Instant::now();
+        up.replacing.has_enter(is_translating, is_whole, now)
+    });
+    // The rest of a long press is not for the app either.
+    let waits = now.has_enter && !wants_enter && keyboard::is_enter_down();
+    now.has_enter = wants_enter || waits;
+    let has_enter = now.has_enter;
+    drop(now);
+    let escape = Extra {
         hotkey: Hotkey::ESCAPE,
         pressed: pressed_escape,
-    });
-    hotkey::lend(app, HOTKEY, keys.into_iter().collect());
+    };
+    let enter = Extra {
+        hotkey: Hotkey::RETURN,
+        pressed: pressed_enter,
+    };
+    let keys = [(has_escape, escape), (has_enter, enter)];
+    let keys = keys.into_iter().filter_map(|(has, key)| has.then_some(key));
+    hotkey::lend(app, HOTKEY, keys.collect());
+    if waits {
+        let app = app.clone();
+        thread::spawn(move || {
+            keyboard::wait_for_enter_to_be_up(|| true);
+            on_main_thread(&app, lend_keys);
+        });
+    }
+}
+
+/// What the card translates began or ended.
+pub fn translation_changed(app: &AppHandle) {
+    on_main_thread(app, lend_keys);
+}
+
+fn pressed_enter(app: &AppHandle) {
+    replace_with_translation(app.clone());
+}
+
+/// The user wants the translation in the place of the text, once all of it is there.
+#[tauri::command]
+pub fn replace_with_translation(app: AppHandle) {
+    let Some(with) = Which::Card.desk(&app).pad().whole() else {
+        return;
+    };
+    let mut now = now(&app);
+    let Some(up) = &mut now.up else {
+        return;
+    };
+    if up.text == with {
+        drop(now);
+        close(&app);
+    } else if up.replacing.begin() {
+        up.reader.replace(with);
+        drop(now);
+        give_up_keyboard();
+    }
+}
+
+/// The user wants the text back that was there before.
+#[tauri::command]
+pub fn take_back_translation(app: AppHandle) {
+    let is_done = (now(&app).up.as_ref()).is_some_and(|up| up.replacing.is_done());
+    if !is_done {
+        return;
+    }
+    close(&app);
+    if let Err(error) = keyboard::press_with_command(keyboard::Z) {
+        log::error!("failed to have an app take a translation back: {error}");
+    }
+}
+
+/// The page is there, and hears from now on what it can offer to do with the text.
+#[tauri::command]
+pub fn follow_offer(app: AppHandle, window: WebviewWindow, told: Channel<Offer>) -> Offer {
+    let mut now = now(&app);
+    let up = now.up.as_mut();
+    let Some(up) = up.filter(|up| label(up.number) == window.label()) else {
+        return Offer::Nothing;
+    };
+    up.offers = Some(told);
+    up.replacing.offer()
+}
+
+/// Gives the keyboard back to the app in front, if the card has it.
+fn give_up_keyboard() {
+    if !PANEL.has_keyboard().unwrap_or(false) {
+        return;
+    }
+    let given = PANEL
+        .set_takes_keyboard(false)
+        .and_then(|()| PANEL.hide())
+        .and_then(|()| PANEL.show_beside());
+    if let Err(error) = given {
+        log::error!("failed to give the keyboard back to an app: {error}");
+    }
 }
 
 /// It closes the menu of the card, and the card when none is open.
@@ -400,9 +570,9 @@ pub fn close(app: &AppHandle) {
     let Some(up) = up else {
         return;
     };
-    hotkey::lend(app, HOTKEY, Vec::new());
     Which::Card.desk(app).stop();
     Which::Card.desk(app).leave();
+    lend_keys(app);
     let Some(window) = window(app, up.number) else {
         return;
     };

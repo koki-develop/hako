@@ -1,6 +1,6 @@
 // What only the card asks of Rust. The rest is in `../backend.ts`.
 
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type Size = {
@@ -16,6 +16,25 @@ export type Size = {
 // menu below the card.
 export function cardSized(size: Size): Promise<boolean> {
   return invoke("translation_card_sized", { size });
+}
+
+// What the card can do with the text in the app: put the translation in its place, take that back,
+// or say that it did not get there.
+export type Offer = "nothing" | "replace" | "undo" | "failed";
+
+// Answers with what there is, and says each change after that.
+export function followOffer(onTold: (offer: Offer) => void): Promise<Offer> {
+  return invoke("follow_offer", { told: new Channel(onTold) });
+}
+
+// Does nothing until all of the translation is there.
+export function replaceWithTranslation(): Promise<void> {
+  return invoke("replace_with_translation");
+}
+
+// The app has the text again that was there before.
+export function takeBackTranslation(): Promise<void> {
+  return invoke("take_back_translation");
 }
 
 // The user pressed Escape in the card, which has the keyboard.

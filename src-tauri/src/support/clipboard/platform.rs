@@ -8,12 +8,16 @@ mod imp {
     use objc2::rc::{Retained, autoreleasepool};
     use objc2::runtime::{NSObjectProtocol, ProtocolObject};
     use objc2::sel;
+    #[cfg(feature = "claude-code")]
+    use objc2_app_kit::NSPasteboardContentsOptions;
     use objc2_app_kit::{
         NSPasteboard, NSPasteboardAccessBehavior, NSPasteboardItem, NSPasteboardWriting,
     };
     use objc2_foundation::{NSArray, NSData, NSString, NSURL};
 
     use crate::support::clipboard::{Access, Board, Put};
+    #[cfg(feature = "claude-code")]
+    use crate::support::clipboard::{TEXT, TRANSIENT};
 
     /// The clipboard every app copies to. Reading what is in it belongs in the
     /// process that is there for it (`features/clipboard/read.rs`); the count is no part of that,
@@ -86,7 +90,12 @@ mod imp {
         let Some(objects) = objects_of(what) else {
             return false;
         };
-        cleared(clipboard.clearContents() as i64);
+        cleared(match what {
+            #[cfg(feature = "claude-code")]
+            Put::Passing(_) => clipboard
+                .prepareForNewContentsWithOptions(NSPasteboardContentsOptions::CurrentHostOnly),
+            _ => clipboard.clearContents(),
+        } as i64);
         // macOS says no to nothing.
         objects.is_empty() || clipboard.writeObjects(&NSArray::from_retained_slice(&objects))
     }
@@ -109,6 +118,14 @@ mod imp {
                         .then(|| ProtocolObject::from_retained(item))
                 })
                 .collect(),
+            #[cfg(feature = "claude-code")]
+            Put::Passing(text) => {
+                let item = NSPasteboardItem::new();
+                let is_made = item
+                    .setString_forType(&NSString::from_str(text), &NSString::from_str(TEXT))
+                    && item.setString_forType(&NSString::new(), &NSString::from_str(TRANSIENT));
+                is_made.then(|| vec![ProtocolObject::from_retained(item)])
+            }
             // As the Finder puts them there: macOS lets the app that gets one read
             // it, and adds the forms that older apps ask for.
             Put::Files(places) => places

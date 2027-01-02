@@ -82,6 +82,7 @@ mod imp {
             let is_down = Rc::new(Cell::new(false));
             let hear = move |event: &NSEvent| {
                 let what = match event.r#type() {
+                    NSEventType::KeyDown if is_from_hako(event) => return,
                     NSEventType::KeyDown => What::Typed,
                     NSEventType::ScrollWheel => What::Turned(pointer(), points(event)),
                     NSEventType::LeftMouseDown
@@ -146,6 +147,15 @@ mod imp {
         };
         let window = event.window(mtm);
         window.is_some_and(|window| PANEL.window().is_ok_and(|panel| panel == window))
+    }
+
+    /// Whether Hako pressed the key itself, as to paste.
+    fn is_from_hako(event: &NSEvent) -> bool {
+        event.CGEvent().is_some_and(|event| {
+            let from =
+                CGEvent::integer_value_field(Some(&event), CGEventField::EventSourceUnixProcessID);
+            from == i64::from(std::process::id())
+        })
     }
 
     /// How far a turn of the wheel has what is under the pointer go down.

@@ -145,6 +145,16 @@ impl Place {
         }
     }
 
+    /// For the button that takes it back, once another text that begins at `x` and ends at
+    /// `end` is in the place of the one the card was on.
+    pub fn after(&self, x: f64, end: f64) -> Place {
+        let from = match self.side {
+            Side::Above => self.from,
+            Side::Below | Side::Beside => (end + GAP).min(self.bottom - LINE - GAP),
+        };
+        Place { x, from, ..*self }
+    }
+
     /// Whether its bottom stays where it is as it grows.
     pub fn grows_up(&self) -> bool {
         self.side == Side::Above

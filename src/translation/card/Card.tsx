@@ -1,5 +1,7 @@
 import { type Ref, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { ShortcutKey } from "../../shared/keys/ShortcutKey";
+import { ENTER } from "../../shared/keys/shortcuts";
 import { whenStill } from "../../shared/motion/motion";
 import { keepKeyboard } from "../../shared/page/keepKeyboard";
 import { PushButton } from "../../shared/ui/buttons";
@@ -10,20 +12,30 @@ import { LANGUAGES } from "../languages";
 import { Target } from "../Target";
 import { useFade } from "../useFade";
 import { useTranslation } from "../useTranslation";
-import { cardSized, closeCard, onCloseMenu } from "./backend";
+import {
+  cardSized,
+  closeCard,
+  followOffer,
+  type Offer,
+  onCloseMenu,
+  replaceWithTranslation,
+  takeBackTranslation,
+} from "./backend";
 
 const leaves = () => {};
 
 // The card beside the text that is selected in another app: its translation, what that is in, and
-// a button to copy it.
+// buttons to copy it and, where the user can write, to put it in the place of the text.
 export function Card() {
   const { there } = useTranslation();
-  useEscape();
-  if (there === null) return null;
-  return <Shown sight={there.sight} />;
+  const offer = useOffer();
+  useKeys(offer);
+  if (there === null || offer === null) return null;
+  if (offer === "undo") return <Undo />;
+  return <Shown sight={there.sight} offer={offer} />;
 }
 
-function Shown({ sight }: { sight: Sight }) {
+function Shown({ sight, offer }: { sight: Sight; offer: Offer }) {
   const { shown, translating, heldUp, trouble, target } = sight;
   const fades = useFade(shown?.text);
   const { card, onMenu, isUp } = useSized();
@@ -60,13 +72,55 @@ function Shown({ sight }: { sight: Sight }) {
           isDisabled={!shown?.isWhole}
           onMouseDown={keepKeyboard}
         />
+        {offer === "replace" && (
+          <PushButton
+            className="strong"
+            aria-disabled={!shown?.isWhole}
+            onMouseDown={keepKeyboard}
+            onClick={() => void replaceWithTranslation()}
+          >
+            置き換える
+            <ShortcutKey shortcut={{ key: ENTER.key }} />
+          </PushButton>
+        )}
+        {offer === "failed" && <p className="failed">置き換えに失敗しました。</p>}
       </div>
     </div>
   );
 }
 
-// Escape closes the menu, and the card when none is open.
-function useEscape() {
+// What is left of the card once the translation is in the place of the text.
+function Undo() {
+  const { card } = useSized();
+  return (
+    <div ref={card} className="card undo">
+      <PushButton onMouseDown={keepKeyboard} onClick={() => void takeBackTranslation()}>
+        取り消す
+        <ShortcutKey shortcut={{ key: "z" }} />
+      </PushButton>
+    </div>
+  );
+}
+
+// Null until Rust said what the card can do.
+function useOffer() {
+  const [offer, setOffer] = useState<Offer | null>(null);
+  useEffect(() => {
+    let isOver = false;
+    const change = (offer: Offer) => {
+      if (!isOver) setOffer(offer);
+    };
+    void followOffer(change).then(change, () => {});
+    return () => {
+      isOver = true;
+    };
+  }, []);
+  return offer;
+}
+
+// The keys of a card that has the keyboard: Rust has them while the app does.
+function useKeys(offer: Offer | null) {
+  // Escape closes the menu, and the card when none is open.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // The menu has it first.
@@ -80,6 +134,16 @@ function useEscape() {
       void stop.then((stop) => stop());
     };
   }, []);
+
+  useEffect(() => {
+    if (offer !== "replace") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const isOfButton = (event.target as HTMLElement).closest("button, [role=menu]") !== null;
+      if (event.key === "Enter" && !isOfButton) void replaceWithTranslation();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [offer]);
 }
 
 // Whether the translation of a text is likely to fit in one line. It takes about as much room in

@@ -134,9 +134,18 @@ body {
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   margin: 6px -6px 0 0;
   color: var(--quiet-over);
+}
+
+.foot > .target {
+  margin-right: auto;
+}
+
+/* As high as the button beside it that copies, so that the card is as high with it as without. */
+.foot > .strong {
+  height: var(--control-icon);
 }
 
 .copy[aria-disabled="true"] {
@@ -157,6 +166,34 @@ body {
 .failed {
   margin: 0;
   color: var(--danger);
+}
+
+.undo {
+  width: max-content;
+  padding: 0;
+}
+
+.undo > button {
+  height: var(--control);
+  padding: 0 12px;
+  border-radius: inherit;
+}
+
+.undo > button:hover {
+  background: var(--fill);
+}
+
+.undo > button:active {
+  background: var(--fill-pressed);
+}
+
+.undo > button:focus-visible {
+  outline-offset: -2px;
+}
+
+.undo .action-key {
+  margin-left: 6px;
+  color: var(--quiet-over);
 }
 
 .failure > .grey {

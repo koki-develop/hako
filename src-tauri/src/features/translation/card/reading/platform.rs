@@ -4,6 +4,8 @@
 mod imp {
     use std::ffi::c_void;
     use std::ptr::NonNull;
+    use std::thread;
+    use std::time::{Duration, Instant};
 
     use objc2_app_kit::{NSRunningApplication, NSWorkspace};
     use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
@@ -12,10 +14,13 @@ mod imp {
     use tauri::AppHandle;
 
     use crate::features::translation::card::borrowed;
-    use crate::features::translation::card::reading::{App, Look, Selected, is_same};
+    use crate::features::translation::card::reading::{App, Look, Replaced, Selected, is_same};
     use crate::support::keyboard;
     use crate::support::placement::{Frame, Point};
     use crate::support::system::accessibility::{self, Element, FOCUSED_WINDOW};
+
+    /// How long the keyboard has to be back in the app from the card.
+    const KEYS_ARE_BACK_WITHIN: Duration = Duration::from_millis(400);
 
     /// How long an app has for each answer, in seconds.
     const WAIT: f32 = 1.0;
@@ -37,6 +42,8 @@ mod imp {
     const POSITION: &str = "AXPosition";
     const SIZE: &str = "AXSize";
     const SELECTED: &str = "AXSelectedText";
+    /// All that is in a field. It can be set where the user can write.
+    const VALUE: &str = "AXValue";
     /// The text of a range, which WebKit has in the place of `SELECTED` for a page.
     const TEXT_OF_RANGE: &str = "AXStringForTextMarkerRange";
     /// The app that gets the keys, which need not be the one in front: Spotlight never is.
@@ -85,6 +92,9 @@ mod imp {
         /// What scrolls that it is in.
         areas: Vec<Element>,
         is_late: bool,
+        is_field: bool,
+        /// Another text is in the place of it.
+        is_replaced: bool,
     }
 
     impl Front {
@@ -213,6 +223,39 @@ mod imp {
             let turned = scrolls_in(part_at(&self.app, point));
             turned.is_some() && turned == scrolls_in(Some(part.element.clone()))
         }
+
+        fn is_in_field(&self) -> Option<bool> {
+            self.part.as_ref().map(|part| part.is_field)
+        }
+
+        fn replace(&mut self, with: &str) -> Replaced {
+            let Some(part) = &mut self.part else {
+                return Replaced::Not;
+            };
+            // The card can have had the keyboard, and the app gets it back.
+            let asked = Instant::now();
+            while keys_go_elsewhere(self.process) && asked.elapsed() < KEYS_ARE_BACK_WITHIN {
+                thread::sleep(KEYS_ARE_BACK_WITHIN / 20);
+            }
+            if keyboard::is_secured()
+                || keys_go_elsewhere(self.process)
+                || !matches!(part.look(&self.app), Look::At(Some(_)))
+            {
+                return Replaced::Gone;
+            }
+            let before = text_of(&part.element, VALUE);
+            let is_there =
+                || text_of(&part.element, VALUE).is_some_and(|now| before.as_ref() != Some(&now));
+            match borrowed::paste(&self.hako, with, is_there) {
+                Some(true) => {}
+                Some(false) => return Replaced::Not,
+                // Hako quits.
+                None => return Replaced::Gone,
+            }
+            part.is_replaced = true;
+            let caret = part.place.and_then(|place| bounds(&part.element, place));
+            Replaced::With(caret.filter(|caret| caret.height > 1.0))
+        }
     }
 
     impl Part {
@@ -224,6 +267,7 @@ mod imp {
                 .filter(|one| text_of(one, ROLE).as_deref() == Some(SCROLL_AREA))
                 .collect();
             let window = part_of(&element, WINDOW);
+            let is_field = accessibility::can_be_written(&element, VALUE);
             let is_late = matches!(accessibility::value(&element, OF_CHROMIUM), Ok(Some(_)));
             Part {
                 element,
@@ -232,14 +276,18 @@ mod imp {
                 window,
                 areas,
                 is_late,
+                is_field,
+                is_replaced: false,
             }
         }
 
         fn look(&self, app: &Element) -> Look {
             match selected_in(&self.element) {
+                Err(AXError::InvalidUIElement) => return Look::Gone,
+                _ if self.is_replaced => {}
                 Ok(Some(text)) if text == self.text => {}
                 // What had it is gone, or something else is selected there.
-                Ok(_) | Err(AXError::InvalidUIElement) => return Look::Gone,
+                Ok(_) => return Look::Gone,
                 // It is busy, and answers the next time.
                 Err(_) => return Look::At(None),
             }
@@ -251,7 +299,7 @@ mod imp {
             // That of another tab says so too, in Safari also in which window it is.
             let has_keyboard = part_of(app, FOCUSED).as_ref() == Some(&self.element);
             let shows = shown.is_some_and(|at| has_keyboard || self.is_at(app, at));
-            let whole = || bounds(&self.element, self.place?);
+            let whole = || self.whole();
             Look::At(shows.then(whole).flatten())
         }
 
@@ -266,10 +314,19 @@ mod imp {
                 .any(|one| one == self.element)
         }
 
+        /// Where the text is. Once it is another one, it goes by the field.
+        fn whole(&self) -> Option<Frame> {
+            if self.is_replaced {
+                frame(&self.element)
+            } else {
+                bounds(&self.element, self.place?)
+            }
+        }
+
         /// The part of the text that is in sight: in its window, and in all that scrolls
         /// around it.
         fn in_sight(&self) -> Option<Frame> {
-            let text = bounds(&self.element, self.place?)?;
+            let text = self.whole()?;
             let around = self.window.iter().chain(&self.areas);
             let shown = around
                 .filter_map(|one| frame(one))
@@ -419,7 +476,7 @@ mod imp {
     use tauri::AppHandle;
 
     use crate::features::translation::card::borrowed;
-    use crate::features::translation::card::reading::{App, Look, Selected};
+    use crate::features::translation::card::reading::{App, Look, Replaced, Selected};
     use crate::support::placement::{Frame, Point};
 
     pub struct Front {
@@ -448,6 +505,18 @@ mod imp {
 
         fn is_late_at(&self, _point: Point) -> bool {
             false
+        }
+
+        fn is_in_field(&self) -> Option<bool> {
+            None
+        }
+
+        fn replace(&mut self, with: &str) -> Replaced {
+            match borrowed::paste(&self.hako, with, || true) {
+                Some(true) => Replaced::With(None),
+                Some(false) => Replaced::Not,
+                None => Replaced::Gone,
+            }
         }
 
         fn scrolls_at(&self, _point: Point) -> bool {

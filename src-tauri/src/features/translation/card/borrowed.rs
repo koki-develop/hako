@@ -39,6 +39,10 @@ const COPIES_LATE_WITHIN: Duration = Duration::from_secs(1);
 /// than its style.
 const TEXT_COMES_WITHIN: Duration = Duration::from_millis(500);
 
+/// How long an app has to paste. The slowest of Safari, Chrome, Electron and TextEdit took
+/// 85 ms.
+const PASTES_WITHIN: Duration = Duration::from_secs(5);
+
 /// How often the clipboard is looked at.
 const LOOKS_EVERY: Duration = Duration::from_millis(5);
 /// The same from Hako itself, on the main thread.
@@ -83,6 +87,41 @@ pub fn selected(app: &AppHandle) -> Option<String> {
         give_back(&handle, before);
     }
     text
+}
+
+/// Pastes the text in the app that has the keyboard, and says whether `is_there`, which is
+/// what the field says: put back sooner, what the user copied before would be pasted. When it
+/// does not get there, the text stays on the clipboard. Not on the main thread.
+pub fn paste(app: &AppHandle, text: &str, is_there: impl Fn() -> bool) -> Option<bool> {
+    copying::wait_for_copies(app)?;
+    let _for_hako = ForHako::begin(app)?;
+    let count = on_main_thread(app, clipboard::count)?;
+    let before = read(ALL, count)?;
+    let (handle, text) = (app.clone(), Put::Passing(text.to_owned()));
+    let count = on_main_thread(app, move || {
+        copying::put(&handle, &text, None).then(clipboard::count)
+    })?;
+    let Some(count) = count else {
+        log::error!("macOS did not take a translation to be pasted");
+        return Some(false);
+    };
+    let pressed = on_main_thread(app, || keyboard::press_with_command(keyboard::V))?;
+    if let Err(error) = pressed {
+        log::error!("failed to have an app paste a translation: {error}");
+        return Some(false);
+    }
+    let started = Instant::now();
+    while !is_there() {
+        if started.elapsed() > PASTES_WITHIN {
+            return Some(false);
+        }
+        thread::sleep(LOOKS_EVERY);
+    }
+    // The user can have copied something meanwhile.
+    if on_main_thread(app, clipboard::count)? == count {
+        give_back(app, before);
+    }
+    Some(true)
 }
 
 /// Puts back what was there. What the app copied goes also when that is nothing.

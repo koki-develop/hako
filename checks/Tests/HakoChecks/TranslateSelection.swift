@@ -123,6 +123,49 @@ extension Checks {
             }
         }
 
+        @Test func replacesTheTextWhereTheUserWrites() async throws {
+            try await withModel(on: true) { hako in
+                try await TextEdit.typeInEmptyDocument(text)
+                try await replaceAndTakeBack(hako, "TextEdit") {
+                    try await TextEdit.wait(toHold: $0, in: hako, $1)
+                }
+
+                let page = """
+                    <title>\(text)</title><textarea id=t style="width:600px;height:80px">\(text)</textarea>
+                    <script>t.focus(); oninput = () => { document.title = t.value }</script>
+                    """
+                try await Browser.open(html: page, ready: text)
+                defer { try? Browser.quit() }
+                try await replaceAndTakeBack(hako, "Safari") { text, what in
+                    try await wait(for: what, in: hako, seen: Evidence.onScreenWindows()) {
+                        ScreenWindow.onScreen().contains { $0.title == text }
+                    }
+                }
+            }
+        }
+
+        private func replaceAndTakeBack(
+            _ hako: Hako, _ app: String, waitToHold: (String, String) async throws -> Void
+        ) async throws {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString("copied before", forType: .string)
+            try await Keyboard.press(.a, .maskCommand)
+            try await Keyboard.press(.j, .maskCommand)
+            try await TranslationCard.waitShows(
+                answer, hako, "the card shows in \(app)", timeout: .seconds(120))
+            try await Keyboard.press(.enter)
+            try await waitToHold(answer, "Enter replaces the text in \(app)")
+            try await wait(for: "what was copied before is back", in: hako) {
+                NSPasteboard.general.string(forType: .string) == "copied before"
+            }
+            try await wait(for: "the card is small", in: hako) {
+                TranslationCard.frame(of: hako).map { $0.width < 200 } ?? false
+            }
+            try await TranslationCard.press("取り消す", in: hako)
+            try await waitToHold(text, "the text is back in \(app)")
+            try await TranslationCard.waitClosed(hako, "the card is gone")
+        }
+
         @Test func fromTheLauncherOnceTheFeaturesAreOn() async throws {
             try await withModel(on: false) { hako in
                 try await TextEdit.typeInEmptyDocument(text)
