@@ -51,6 +51,19 @@ pub fn centre(
     screen.centre(window_width, window_height)
 }
 
+/// Whether some of the place is on one of the displays.
+pub fn is_on(place: Frame, displays: &[Display]) -> bool {
+    displays
+        .iter()
+        .map(|display| Frame::of(*display))
+        .any(|on| {
+            place.x < on.x + on.width
+                && on.x < place.x + place.width
+                && place.y < on.y + on.height
+                && on.y < place.y + place.height
+        })
+}
+
 /// The display under the cursor, which is found as for the launcher.
 pub fn under(cursor: Point, primary: Display, displays: &[Display]) -> Display {
     let cursor = Point {
@@ -234,6 +247,28 @@ mod tests {
         height: 1964,
         scale_factor: 2.0,
     };
+
+    #[test]
+    fn tells_a_place_that_is_partly_on_a_display_from_one_that_is_on_none() {
+        let beside = Display { x: 3024, ..RETINA };
+        let at = |x, y| Frame {
+            x,
+            y,
+            width: 800.0,
+            height: 1.0,
+        };
+        for (x, y, on_one, on_both) in [
+            (100.0, 100.0, true, true),
+            (1400.0, 100.0, true, true),
+            (-700.0, 100.0, true, true),
+            (-800.0, 100.0, false, false),
+            (1600.0, 100.0, false, true),
+            (100.0, 982.0, false, false),
+        ] {
+            assert_eq!(is_on(at(x, y), &[RETINA]), on_one, "{x}, {y}");
+            assert_eq!(is_on(at(x, y), &[RETINA, beside]), on_both, "{x}, {y}");
+        }
+    }
 
     #[test]
     fn centres_across_and_sits_a_quarter_down_a_single_display() {

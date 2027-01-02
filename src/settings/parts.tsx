@@ -12,6 +12,7 @@ import type { Action, Hotkeys, InUse } from "../shared/page/backend";
 import { PushButton } from "../shared/ui/buttons";
 import { CrossButton } from "../shared/ui/CrossButton";
 import { Switch } from "../shared/ui/Switch";
+import { askForAi } from "./backend";
 import { useStopElsewhere } from "./useStopElsewhere";
 
 type PageProps = {
@@ -55,6 +56,17 @@ export function Groups({ heading, children }: { heading: string; children: React
     <Headed heading={heading} className="groups">
       {children}
     </Headed>
+  );
+}
+
+// What only the AI features use. While they are off it is faint, and a press anywhere on it
+// leads to where the user turns them on.
+export function OfAi({ on, children }: { on: boolean; children: ReactNode }) {
+  return (
+    <div className="of-ai">
+      <div inert={!on}>{children}</div>
+      {!on && <PushButton aria-label="AI 機能を有効化" onClick={() => void askForAi()} />}
+    </div>
   );
 }
 
@@ -107,7 +119,7 @@ export function SwitchRow({ name, description, on, onChange }: SwitchRowProps) {
 
 type SelectRowProps<Value extends string> = {
   name: string;
-  description: string;
+  description?: string;
   // The name of each.
   options: Record<Value, string>;
   // Nothing when it is not known: none can be chosen then.
@@ -124,14 +136,16 @@ export function SelectRow<Value extends string>(props: SelectRowProps<Value>) {
     <div className="row">
       <span>
         <label htmlFor={id}>{name}</label>
-        <small id={descriptionId} className="description">
-          {description}
-        </small>
+        {description && (
+          <small id={descriptionId} className="description">
+            {description}
+          </small>
+        )}
       </span>
       <span className="select">
         <select
           id={id}
-          aria-describedby={descriptionId}
+          aria-describedby={description && descriptionId}
           value={value}
           disabled={value === undefined}
           onChange={({ currentTarget }) => onChange(currentTarget.value as Value)}

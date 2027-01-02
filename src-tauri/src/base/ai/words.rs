@@ -31,6 +31,9 @@ impl Refusal {
 /// The words of the button that opens the page to sign in.
 pub const SIGN_IN: &str = "サインイン";
 
+/// The words of the button that gets or starts Claude Code again.
+pub const TRY_AGAIN: &str = "再試行";
+
 /// The plan is used up, and the user has Claude go on for more.
 pub const PAYS: &str = "プランの上限に達しました。追加料金で続けています。";
 

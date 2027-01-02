@@ -1,4 +1,5 @@
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "../../shared/ui/CopyButton";
+import { copyText } from "../backend";
 
 export function CodeBlock({ text, isRun = false }: { text: string; isRun?: boolean }) {
   return (
@@ -6,7 +7,7 @@ export function CodeBlock({ text, isRun = false }: { text: string; isRun?: boole
       <pre>
         <code data-run={isRun || undefined}>{text}</code>
       </pre>
-      <CopyButton text={text} label="コードをコピー" />
+      <CopyButton copy={() => copyText(text)} label="コードをコピー" />
     </figure>
   );
 }

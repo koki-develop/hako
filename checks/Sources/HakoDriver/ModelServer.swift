@@ -45,6 +45,15 @@ public final class ModelServer: Sendable {
         "http://127.0.0.1:\(listener.port?.rawValue ?? 0)"
     }
 
+    /// What has the Claude Code of a Hako started with it ask this, where the settings of the
+    /// user do not count.
+    public var environment: [String: String] {
+        [
+            "ANTHROPIC_BASE_URL": address, "CLAUDE_CODE_OAUTH_TOKEN": "none",
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        ]
+    }
+
     /// Starts serving, and waits until it does.
     public func start() async throws {
         listener.stateUpdateHandler = { [self] now in

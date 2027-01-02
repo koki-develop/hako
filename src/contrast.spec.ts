@@ -6,6 +6,7 @@ import values from "./shared/style/values.css?raw";
 import asking from "./shared/ui/asking.css?raw";
 import screen from "./shared/ui/screen.css?raw";
 import steps from "./steps/style.css?raw";
+import translation from "./translation/style.css?raw";
 
 /** Red, green and blue from 0 to 255, and how much of what is below it a colour hides. */
 type Color = [number, number, number, number];
@@ -50,6 +51,7 @@ const pages = {
   },
   screen: { sheet: screen, on: ["var(--page)"], over: [] as string[], fields: [] },
   steps: { sheet: steps, on: ["var(--page)"], over: [] as string[], fields: [] },
+  translation: { sheet: translation, on: ["var(--page)"], over: [] as string[], fields: [] },
   asking: { sheet: asking, on: ["var(--box)"], over: [] as string[], fields: [] },
 };
 const cases = Object.entries(pages).flatMap(([page, { sheet, ...rest }]) =>
@@ -65,7 +67,7 @@ test.each(cases)("text can be read, $page $scheme", ({ scheme, on, over, names }
   expect(tooFaint(pairs, 4.5, names, scheme)).toEqual([]);
 });
 
-test.each(cases.filter(({ page }) => page === "bots"))(
+test.each(cases.filter(({ page }) => ["bots", "translation"].includes(page)))(
   "what is in a menu can be read, $page $scheme",
   ({ scheme, names }) => {
     const pairs = [

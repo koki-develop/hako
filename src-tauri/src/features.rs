@@ -6,4 +6,6 @@ pub mod emoji;
 pub mod extensions;
 pub mod switcher;
 pub mod system_settings;
+#[cfg(feature = "claude-code")]
+pub mod translation;
 pub mod window_management;

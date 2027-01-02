@@ -10,7 +10,7 @@ use crate::app::{log_file, settings, updates};
 use crate::base::items::{self, Item, Listed, Outcome, Source};
 use crate::base::permissions::Permission;
 #[cfg(feature = "claude-code")]
-use crate::features::bots;
+use crate::features::{bots, translation};
 use crate::features::{clipboard, emoji, switcher};
 
 const KIND: &str = "command";
@@ -147,6 +147,22 @@ const COMMANDS: &[Command] = &[
             Outcome::now(Ok(()))
         },
     },
+    #[cfg(feature = "claude-code")]
+    Command {
+        key: "translation",
+        name: "翻訳",
+        full_name: "翻訳",
+        other_names: &["ほんやく", "Translate"],
+        icon: "/translation.svg",
+        needed: &[],
+        ai: true,
+        is_there: || true,
+        opens: true,
+        run: |app| {
+            translation::screen::open(app);
+            Outcome::now(Ok(()))
+        },
+    },
 ];
 
 /// The id of the item of the command with `key`.
@@ -173,10 +189,11 @@ impl Commands {
         Commands::of(COMMANDS.iter().filter(|command| (command.is_there)()))
     }
 
-    /// Those of the newest macOS too, but not the Bots, which not every build has.
+    /// Those of the newest macOS too, but not those of the AI features, which not
+    /// every build has.
     #[cfg(test)]
     pub fn all() -> Commands {
-        Commands::of(COMMANDS.iter().filter(|command| command.key != "bots"))
+        Commands::of(COMMANDS.iter().filter(|command| !command.ai))
     }
 
     fn of(commands: impl Iterator<Item = &'static Command>) -> Commands {
@@ -302,7 +319,7 @@ mod tests {
         let of_ai: Vec<_> = COMMANDS.iter().filter(|command| command.ai).collect();
         let keys: Vec<_> = of_ai.iter().map(|command| command.key).collect();
         #[cfg(feature = "claude-code")]
-        assert_eq!(keys, ["bots"]);
+        assert_eq!(keys, ["bots", "translation"]);
         #[cfg(not(feature = "claude-code"))]
         assert_eq!(keys, [""; 0]);
     }
@@ -395,6 +412,17 @@ mod tests {
         // as well, after the settings, which it is a name of.
         let of_hako = ["設定", "Bots", "ログの書き出し", "Hako を再起動"];
         assert_eq!(found("hako"), of_hako);
+    }
+
+    #[cfg(feature = "claude-code")]
+    #[test]
+    fn finds_the_translation_by_what_it_is_called() {
+        let all = Commands::new();
+        for query in ["翻訳", "ほんやく", "trans", "translate"] {
+            let found = search::search([&all.items[..]], query, |_| 0.0);
+            let names: Vec<_> = found.into_iter().map(Searchable::name).collect();
+            assert_eq!(names, ["翻訳"], "{query}");
+        }
     }
 
     #[test]

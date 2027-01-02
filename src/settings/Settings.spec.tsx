@@ -289,6 +289,7 @@ test("the keyboard reaches everything there is to press, in the order it is read
     "クリップボード履歴",
     "絵文字と記号",
     "ウィンドウ",
+    "翻訳",
     "GitHub",
     "switch",
     "⌥ Space",

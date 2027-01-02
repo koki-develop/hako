@@ -29,13 +29,15 @@ function Settings() {
     if (ready) void windowReady();
   }, [ready]);
 
+  const hasAi = settings.values?.aiFeatures !== null;
+  const shown = categories.filter(({ isOfAi }) => hasAi || !isOfAi);
   const { Page } = category;
   return (
     <div className="settings" data-uses-pointer={usesPointer}>
       <div className="sidebar">
         <div className="title-bar" data-tauri-drag-region />
         <nav className="categories" aria-label="設定の分類">
-          {categories.map((listed) => (
+          {shown.map((listed) => (
             <RowButton
               key={listed.key}
               className="category"

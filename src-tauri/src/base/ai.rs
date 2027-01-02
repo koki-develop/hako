@@ -11,6 +11,8 @@
 //!   they are on ([`is_on`]) and has the user asked ([`ask`]).
 
 #[cfg(feature = "claude-code")]
+pub mod ask;
+#[cfg(feature = "claude-code")]
 mod claude_code;
 mod handing_on;
 #[cfg(feature = "claude-code")]

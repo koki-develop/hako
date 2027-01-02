@@ -199,6 +199,22 @@
         "hiddenTitle": true,
         "trafficLightPosition": { "x": 20, "y": 26 },
         "dragDropEnabled": false
+      },
+      {
+        "label": "translation",
+        "create": false,
+        "url": "translation.html",
+        "title": "翻訳",
+        "width": 820,
+        "height": 400,
+        "minWidth": 640,
+        "minHeight": 320,
+        "visible": false,
+        "focus": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 20, "y": 26 },
+        "dragDropEnabled": false
       }
     ],
     "security": {

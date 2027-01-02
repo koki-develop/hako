@@ -8,6 +8,7 @@ import Apps from "./Apps";
 import ClipboardHistory from "./ClipboardHistory";
 import Emoji from "./Emoji";
 import General from "./General";
+import Translation from "./Translation";
 import Windows from "./Windows";
 
 // What the page of a category gets: its name, the settings, and how to change them.
@@ -22,6 +23,8 @@ export type Category = {
   // The strokes of its icon, 16 by 16.
   icon: string;
   Page: ComponentType<CategoryProps>;
+  // Whether it is of the AI features, which not every Hako has.
+  isOfAi?: boolean;
 };
 
 export const categories: readonly [Category, ...Category[]] = [
@@ -54,5 +57,12 @@ export const categories: readonly [Category, ...Category[]] = [
     name: "ウィンドウ",
     icon: "M3.2 3h9.6a1.7 1.7 0 0 1 1.7 1.7v6.6a1.7 1.7 0 0 1-1.7 1.7H3.2a1.7 1.7 0 0 1-1.7-1.7V4.7A1.7 1.7 0 0 1 3.2 3M1.5 6.2h13",
     Page: Windows,
+  },
+  {
+    key: "translation",
+    name: "翻訳",
+    icon: "M1.8 3.9h7.4M5.5 2.3v1.6M7.7 3.9C7.1 6.7 4.9 8.9 2.3 10M3.7 6.1c.8 1.7 2 2.9 3.5 3.7M7.9 14l3.2-7.4 3.2 7.4M9 11.6h4.2",
+    Page: Translation,
+    isOfAi: true,
   },
 ];

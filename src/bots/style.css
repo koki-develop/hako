@@ -907,20 +907,10 @@ th {
   position: absolute;
   top: 6px;
   right: 6px;
-  display: grid;
-  place-items: center;
-  width: var(--control-icon);
-  height: var(--control-icon);
-  border-radius: var(--radius-control);
   --over: color-mix(in srgb, var(--ink) 11%, var(--paper));
   --down: color-mix(in srgb, var(--ink) 18%, var(--paper));
   background: color-mix(in srgb, var(--ink) 3.5%, var(--paper));
   color: var(--quiet);
-}
-
-.copy svg {
-  width: 16px;
-  height: 16px;
 }
 
 .copy:is(:hover, :focus-visible) {
@@ -930,20 +920,6 @@ th {
 
 .copy[data-copied="true"] {
   color: var(--ink);
-}
-
-.copy[data-copied="true"] svg {
-  animation: shows var(--comes) var(--curve);
-}
-
-/* For VoiceOver alone. */
-.heard {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 /* What parts the conversation: Claude does not know what is above it. */
@@ -2459,10 +2435,6 @@ main > .to-end {
 @media (prefers-reduced-motion: reduce) {
   :is(.perched, .to-end, .to-end .dot, .tip, .line .mark svg, .fold svg, .note > svg) {
     transition: none;
-  }
-
-  .copy[data-copied="true"] svg {
-    animation: none;
   }
 }
 

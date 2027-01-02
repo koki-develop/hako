@@ -9,8 +9,8 @@ import {
   useState,
 } from "react";
 
-import type { Hunk, Output } from "../backend";
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "../../shared/ui/CopyButton";
+import { copyText, type Hunk, type Output } from "../backend";
 import { linesOf } from "./past";
 import { Wrapped } from "./Whole";
 
@@ -55,7 +55,7 @@ export function Printed({ text, label, from }: PrintedProps) {
       <Scroller from={from} label={label}>
         <pre>{text}</pre>
       </Scroller>
-      <CopyButton text={text} label={`${label}をコピー`} />
+      <CopyButton copy={() => copyText(text)} label={`${label}をコピー`} />
     </div>
   );
 }

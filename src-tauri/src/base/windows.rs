@@ -4,8 +4,8 @@
 //! with ⌘Tab too; when the last one closes, Hako goes back to the menu bar
 //! alone.
 //!
-//! `tauri.conf.json` declares each, and only the one of the Bots has a button that
-//! puts it away in the Dock. One is made when it is asked for, out of sight, shows once its page
+//! `tauri.conf.json` declares each, and which of them has a button that puts it away in the
+//! Dock. One is made when it is asked for, out of sight, shows once its page
 //! has drawn what it has to show, and is gone when it closes. One that was open in the Hako
 //! before can open where it was ([`reopen`]).
 
@@ -32,9 +32,11 @@ use crate::base::launcher;
 use crate::support::{displays, placement};
 use opening::{Ask, Opening, Openings};
 pub use platform::{keep_running, let_go, once_drawn};
+use stood::Among;
+#[cfg(not(feature = "claude-code"))]
+use stood::Frame;
 #[cfg(feature = "claude-code")]
-pub use stood::Stood;
-use stood::{Among, Frame};
+pub use stood::{Frame, Stood};
 
 /// How long a window waits for its page to draw what it has to show, before it
 /// shows as it is. The first page of a Hako just installed is the slowest there
@@ -62,12 +64,19 @@ pub struct State {
 /// sight would count as open: opening Hako again would bring that forward and
 /// not show the launcher.
 pub fn open(app: &AppHandle, label: &str) -> bool {
+    open_at(app, label, None)
+}
+
+/// The same, with the window at this place as it is made, unless the user could not move it
+/// there, as on a display that is gone.
+pub fn open_at(app: &AppHandle, label: &str, frame: Option<Frame>) -> bool {
+    let frame = frame.filter(|frame| is_in_reach(app, frame));
     log::info!("the window of {label} is asked for");
     launcher::hide(app);
     // The lock is let go before a window is touched, which can come back here.
     let ask = with_opening(app, label, Opening::ask);
     match ask {
-        Ask::Make(window) => return make_and_wait(app, label, window, None),
+        Ask::Make(window) => return make_and_wait(app, label, window, frame),
         Ask::Wait => {}
         Ask::BringForward => show(app, label),
     }
@@ -185,6 +194,18 @@ fn try_make(app: &AppHandle, label: &str, frame: Option<Frame>) -> tauri::Result
     }
     let window = builder.build()?;
     AsRef::<Webview>::as_ref(&window).set_focus()
+}
+
+/// Whether some of the top of a window there is on a display.
+fn is_in_reach(app: &AppHandle, frame: &Frame) -> bool {
+    let top = placement::Frame {
+        x: frame.x,
+        y: frame.y,
+        width: frame.width,
+        height: 1.0,
+    };
+    let on = displays::place(app, |_, _, displays| placement::is_on(top, displays));
+    on.ok().flatten() == Some(true)
 }
 
 /// Hides the buttons macOS draws, of a window that has its own to close it. ⌘W still does.

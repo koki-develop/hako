@@ -183,7 +183,7 @@ private func restartsWithTheSettingsAlone(
     }
 }
 
-private func waitHotkeys(_ hako: Hako, starts: Int) async throws {
+func waitHotkeys(_ hako: Hako, starts: Int) async throws {
     try await Record.wait(
         for: "Hako listens for Option+Space", in: hako, lines: "registered the global hotkeys",
         count: starts)
