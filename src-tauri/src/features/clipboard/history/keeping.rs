@@ -195,7 +195,7 @@ mod tests {
     };
     use super::super::{FILE_NAME, Kind};
     use super::*;
-    use crate::features::clipboard::read;
+    use crate::support::clipboard::OF_WEB_APPS;
     use crate::support::clipboard::message::testing::content;
     use crate::testing::Folder;
 
@@ -372,7 +372,7 @@ mod tests {
     fn what_a_web_app_copies_for_itself_does_not_keep_a_part() {
         let folder = Folder::new();
         let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
-        let own = |data: &str| content(0, read::OF_WEB_APPS[0], data.as_bytes());
+        let own = |data: &str| content(0, OF_WEB_APPS[0], data.as_bytes());
         let clip = text(NOW, "Hako").0;
         let part = [plain(), own("1")];
         let digest = Digest::of(Kind::Text, &part);

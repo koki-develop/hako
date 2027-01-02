@@ -145,6 +145,12 @@ impl Clipboard {
         lock(&self.following).watch.put(count);
     }
 
+    /// Whether what is copied from now on is for Hako. Called on the main thread.
+    #[cfg(feature = "claude-code")]
+    pub fn rest(&self, rests: bool) {
+        lock(&self.following).watch.rest(rests);
+    }
+
     /// Keeps text that Hako put on the clipboard and that is not from the history, like
     /// a copy made in the app `source`, which is Hako. Called on the main thread.
     pub fn keep(&self, text: &str, source: &str) {

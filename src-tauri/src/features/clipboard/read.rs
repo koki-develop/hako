@@ -17,7 +17,7 @@ use super::kind::{self, LooksLike};
 use crate::base::permissions;
 use crate::support::clipboard::image::{self, Image, Images};
 use crate::support::clipboard::message::{End, Sender};
-use crate::support::clipboard::{Board, CONCEALED, General, TEXT};
+use crate::support::clipboard::{Board, CONCEALED, FILE, General, OF_WEB_APPS, TEXT};
 use crate::support::system::end_this_process_after;
 
 /// What Hako is started with to read the clipboard, followed by the count the
@@ -40,14 +40,6 @@ const LATE: Duration = Duration::from_secs(1);
 /// apps say that they have one, and have it a moment later.
 const TRIES: u8 = 2;
 
-/// What web apps copy for themselves, under the name each browser engine has
-/// for it.
-pub const OF_WEB_APPS: [&str; 3] = [
-    "org.chromium.web-custom-data",
-    "com.apple.WebKit.custom-pasteboard-data",
-    "org.mozilla.custom-clipdata",
-];
-
 /// The forms that are read of text, in this order, so that the text itself is
 /// there when the rest takes too long.
 const FORMS: [&str; 6] = [
@@ -58,9 +50,6 @@ const FORMS: [&str; 6] = [
     OF_WEB_APPS[1],
     OF_WEB_APPS[2],
 ];
-
-/// The URL of a file. The Finder copies the name of a file as text too.
-pub const FILE: &str = "public.file-url";
 
 /// macOS adds this to what was copied on another device, such as an iPhone.
 pub const FROM_ANOTHER_DEVICE: &str = "com.apple.is-remote-clipboard";

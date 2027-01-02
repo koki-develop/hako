@@ -29,24 +29,42 @@ pub fn wait_for_enter_to_be_up(is_wanted: impl Fn() -> bool) -> bool {
     true
 }
 
-/// Where V is on a keyboard with the letters of an American one, and on any
-/// whose layout has no V.
-const V: u16 = 9;
-
-/// Presses ⌘V, which the app that has the keyboard hears as from the user. macOS
-/// lets it through only once the user allows Hako to control apps, and says
-/// nothing when it does not. On the main thread.
-pub fn press_paste() -> Result<(), String> {
-    platform::press_with_command(key_of_paste(platform::typed_with_command))
+/// A letter that apps have something on with ⌘.
+#[derive(Clone, Copy)]
+pub struct Letter {
+    typed: &'static str,
+    /// Where it is on a keyboard with the letters of an American one, and on any whose
+    /// layout does not have it.
+    usual: u16,
 }
 
-/// The key that types V while ⌘ is held, which `typed` tells of each. An app
+/// Pastes with ⌘.
+pub const V: Letter = Letter {
+    typed: "v",
+    usual: 9,
+};
+
+/// Copies with ⌘.
+#[cfg(feature = "claude-code")]
+pub const C: Letter = Letter {
+    typed: "c",
+    usual: 8,
+};
+
+/// Presses the letter with ⌘, which the app that has the keyboard hears as from the user. macOS
+/// lets it through only once the user allows Hako to control apps, and says
+/// nothing when it does not. On the main thread.
+pub fn press_with_command(letter: Letter) -> Result<(), String> {
+    platform::press_with_command(key_of(letter, platform::typed_with_command))
+}
+
+/// The key that types the letter while ⌘ is held, which `typed` tells of each. An app
 /// looks for its shortcut by what is typed, and a layout can have other letters
 /// then than without ⌘.
-pub fn key_of_paste(typed: impl Fn(u16) -> Option<String>) -> u16 {
+pub fn key_of(letter: Letter, typed: impl Fn(u16) -> Option<String>) -> u16 {
     (0..128)
-        .find(|key| typed(*key).is_some_and(|typed| typed.eq_ignore_ascii_case("v")))
-        .unwrap_or(V)
+        .find(|key| typed(*key).is_some_and(|typed| typed.eq_ignore_ascii_case(letter.typed)))
+        .unwrap_or(letter.usual)
 }
 
 #[cfg(test)]
@@ -60,13 +78,16 @@ mod tests {
             47 => Some("v".to_owned()),
             _ => None,
         };
-        assert_eq!(key_of_paste(dvorak), 47);
-        assert_eq!(key_of_paste(|key| (key == V).then(|| "V".to_owned())), V);
+        assert_eq!(key_of(V, dvorak), 47);
+        assert_eq!(
+            key_of(V, |key| (key == V.usual).then(|| "V".to_owned())),
+            V.usual
+        );
     }
 
     #[test]
     fn pastes_with_the_usual_key_where_none_types_v() {
-        assert_eq!(key_of_paste(|_| None), V);
-        assert_eq!(key_of_paste(|_| Some("м".to_owned())), V);
+        assert_eq!(key_of(V, |_| None), V.usual);
+        assert_eq!(key_of(V, |_| Some("м".to_owned())), V.usual);
     }
 }

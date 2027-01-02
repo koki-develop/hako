@@ -1,0 +1,407 @@
+//! Reads the text that is selected in an app which says nothing of it, by having the app copy
+//! it. What was on the clipboard before is read first and put back after, so that the user
+//! finds it as it was.
+//!
+//! The clipboard is read in a process of its own, the executable of Hako started with
+//! [`ARGUMENT`], as the clipboard history does and for the same reason: an app can promise
+//! what it copied, and hang once it is asked for it.
+
+use std::io::{self, Write};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use tauri::AppHandle;
+
+use crate::base::copying::{self, ForHako};
+use crate::support::clipboard::message::{self, Content, End, Sender};
+use crate::support::clipboard::{self, Board, CONCEALED, FILE, General, OF_WEB_APPS, Put, TEXT};
+use crate::support::keyboard;
+use crate::support::system::{end_this_process_after, on_main_thread};
+
+/// What Hako is started with to read the clipboard, followed by what of it and by the count
+/// it has.
+const ARGUMENT: &str = "--borrow-clipboard";
+/// All of it, to be put back.
+const ALL: &str = "all";
+/// The text that is copied next.
+const NEXT: &str = "next";
+
+/// The process ends by itself this long after it started, with what it has by then.
+const LIMIT: Duration = Duration::from_secs(1);
+
+/// How long an app has to copy. The slowest of Safari, Chrome, Firefox and Electron took
+/// 115 ms.
+const COPIES_WITHIN: Duration = Duration::from_millis(300);
+/// How long what is copied after that is still put away.
+const COPIES_LATE_WITHIN: Duration = Duration::from_secs(1);
+/// How long the text has to come once something is copied: on a busy Mac, it can be later
+/// than its style.
+const TEXT_COMES_WITHIN: Duration = Duration::from_millis(500);
+
+/// How often the clipboard is looked at.
+const LOOKS_EVERY: Duration = Duration::from_millis(5);
+/// The same from Hako itself, on the main thread.
+const LOOKS_LATE_EVERY: Duration = Duration::from_millis(50);
+
+/// What VS Code copies with the line the caret is in, when nothing is selected, among the
+/// data of web apps. That is in UTF-16.
+const LINE_OF_THE_CARET: &str = "\"isFromEmptySelection\":true";
+
+/// The text that is selected in the app that has the keyboard. Not on the main thread.
+pub fn selected(app: &AppHandle) -> Option<String> {
+    // The last thing the user copied is to be in the history before it goes.
+    copying::wait_for_copies(app)?;
+    let for_hako = ForHako::begin(app)?;
+    let count = on_main_thread(app, clipboard::count)?;
+    let before = read(ALL, count)?;
+    // It waits for the copy from before the keys are pressed.
+    let next = start(NEXT, count)?;
+    let pressed = on_main_thread(app, || keyboard::press_with_command(keyboard::C))?;
+    let started = Instant::now();
+    if let Err(error) = pressed {
+        log::error!("failed to have an app copy what is selected: {error}");
+    }
+    let text = received(next).into_iter().next();
+    let text = text.and_then(|content| String::from_utf8(content.data).ok());
+    let handle = app.clone();
+    if on_main_thread(app, clipboard::count)? == count {
+        // The user does not wait for it.
+        thread::spawn(move || {
+            while started.elapsed() < COPIES_LATE_WITHIN {
+                thread::sleep(LOOKS_LATE_EVERY);
+                if on_main_thread(&handle, clipboard::count) != Some(count) {
+                    // What comes with it.
+                    thread::sleep(LOOKS_LATE_EVERY);
+                    give_back(&handle, before);
+                    break;
+                }
+            }
+            drop(for_hako);
+        });
+    } else {
+        give_back(&handle, before);
+    }
+    text
+}
+
+/// Puts back what was there. What the app copied goes also when that is nothing.
+fn give_back(app: &AppHandle, before: Vec<Content>) {
+    let handle = app.clone();
+    let is_back = on_main_thread(app, move || {
+        copying::put(&handle, &to_put_back(before), None)
+    });
+    if is_back == Some(false) {
+        log::error!("failed to put back what was on the clipboard");
+    }
+}
+
+/// The files as the Finder copies them, and of all else the text last: an app that takes the
+/// first form it knows would leave the styles out.
+fn to_put_back(mut contents: Vec<Content>) -> Put {
+    let files: Vec<_> = contents
+        .iter()
+        .filter(|content| content.form == FILE)
+        .filter_map(|content| String::from_utf8(content.data.clone()).ok())
+        .collect();
+    if !files.is_empty() {
+        return Put::Files(files);
+    }
+    contents.sort_by_key(|content| (content.item, content.form == TEXT));
+    Put::Contents(contents)
+}
+
+fn read(what: &str, count: i64) -> Option<Vec<Content>> {
+    start(what, count).map(received)
+}
+
+fn start(what: &str, count: i64) -> Option<std::process::Child> {
+    let started = std::env::current_exe().and_then(|path| {
+        Command::new(path)
+            .args([ARGUMENT, what, &count.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+    });
+    started
+        .map_err(|error| log::error!("could not start reading the clipboard: {error}"))
+        .ok()
+}
+
+/// What the process read until it ended.
+fn received(mut process: std::process::Child) -> Vec<Content> {
+    let output = process.stdout.take();
+    let contents = output.map(|output| message::receive(output).contents);
+    // It is done, or has its limit.
+    let _ = process.wait();
+    contents.unwrap_or_default()
+}
+
+/// What of the clipboard Hako was started to read, and the count it had, when it was.
+fn asked(mut arguments: impl Iterator<Item = String>) -> Option<(String, i64)> {
+    arguments.find(|argument| argument == ARGUMENT)?;
+    Some((arguments.next()?, arguments.next()?.parse().ok()?))
+}
+
+/// Reads the clipboard to standard output, if this process was started for that, and says
+/// whether it was.
+pub fn read_if_asked(arguments: impl Iterator<Item = String>) -> bool {
+    let Some((what, count)) = asked(arguments) else {
+        return false;
+    };
+    end_this_process_after(LIMIT);
+    let sender = Sender::new(io::stdout().lock());
+    // It fails when Hako is gone, and then nobody waits for it.
+    let _ = if what == NEXT {
+        read_next(&General, count, thread::sleep, sender)
+    } else {
+        read_all(&General, count, sender)
+    };
+    true
+}
+
+/// Reads each form of what is there, the text first, as the rest can take too long. Of files,
+/// only where they are. Nothing of a password: the app it was copied in clears it after a
+/// while, and not once Hako put it back.
+fn read_all(board: &impl Board, count: i64, mut to: Sender<impl Write>) -> io::Result<()> {
+    let items = board.forms();
+    if has(&items, CONCEALED) {
+        return to.ended(End::NotKept);
+    }
+    let is_files = has(&items, FILE);
+    for texts in [true, false] {
+        for (item, forms) in items.iter().enumerate() {
+            for form in forms.iter().filter(|form| (*form == TEXT) == texts) {
+                if is_files && form != FILE {
+                    continue;
+                }
+                let data = board.data(item, form);
+                if board.count() != count {
+                    return to.ended(End::Replaced);
+                }
+                if let Some(data) = data {
+                    to.content(item, form, &data)?;
+                }
+            }
+        }
+    }
+    to.ended(End::Whole)
+}
+
+/// Reads the text that is copied after the count, when it is one to translate.
+fn read_next(
+    board: &impl Board,
+    count: i64,
+    pause: impl Fn(Duration),
+    mut to: Sender<impl Write>,
+) -> io::Result<()> {
+    let wait = |limit: Duration, is_there: &mut dyn FnMut() -> bool| {
+        let mut waited = Duration::ZERO;
+        while !is_there() {
+            if waited >= limit {
+                return false;
+            }
+            pause(LOOKS_EVERY);
+            waited += LOOKS_EVERY;
+        }
+        true
+    };
+    let mut text = None;
+    let came = wait(COPIES_WITHIN, &mut || board.count() != count)
+        && wait(TEXT_COMES_WITHIN, &mut || {
+            text = text_of(board);
+            text.is_some()
+        });
+    // What it is marked with can come after it.
+    let items = board.forms();
+    if !came || has(&items, CONCEALED) || has(&items, FILE) || is_the_line_of_the_caret(board) {
+        return to.ended(End::NotKept);
+    }
+    to.content(0, TEXT, text.unwrap_or_default().as_bytes())?;
+    to.ended(End::Whole)
+}
+
+/// The text of every item, when one says something.
+fn text_of(board: &impl Board) -> Option<String> {
+    let texts: Vec<_> = board
+        .forms()
+        .iter()
+        .enumerate()
+        .filter(|(_, forms)| forms.iter().any(|form| form == TEXT))
+        .filter_map(|(item, _)| String::from_utf8(board.data(item, TEXT)?).ok())
+        .collect();
+    let text = texts.join("\n");
+    (!text.trim().is_empty()).then_some(text)
+}
+
+fn is_the_line_of_the_caret(board: &impl Board) -> bool {
+    let mark: Vec<u8> = LINE_OF_THE_CARET
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let of_chromium = OF_WEB_APPS[0];
+    has(&board.forms(), of_chromium)
+        && board
+            .data(0, of_chromium)
+            .is_some_and(|data| data.windows(mark.len()).any(|part| part == mark))
+}
+
+fn has(items: &[Vec<String>], form: &str) -> bool {
+    items.iter().flatten().any(|name| name == form)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::support::clipboard::message::testing::content;
+
+    const HTML: &str = "public.html";
+    const COUNT: i64 = 7;
+
+    type Form = (&'static str, &'static str);
+
+    /// A clipboard where something is copied after so long, which is later than anyone waits
+    /// when it is not. Time goes by only while the reader waits.
+    struct Fake {
+        now: Cell<Duration>,
+        after: Cell<Duration>,
+        before: Vec<Vec<Form>>,
+        next: RefCell<Vec<Vec<Form>>>,
+    }
+
+    impl Fake {
+        fn is_copied(&self) -> bool {
+            self.now.get() >= self.after.get()
+        }
+
+        fn items(&self) -> Vec<Vec<Form>> {
+            if self.is_copied() {
+                self.next.borrow().clone()
+            } else {
+                self.before.clone()
+            }
+        }
+    }
+
+    impl Board for Fake {
+        fn count(&self) -> i64 {
+            COUNT + i64::from(self.is_copied())
+        }
+
+        fn forms(&self) -> Vec<Vec<String>> {
+            let names = |forms: &Vec<Form>| forms.iter().map(|(name, _)| (*name).into()).collect();
+            self.items().iter().map(names).collect()
+        }
+
+        fn all_forms(&self) -> Vec<String> {
+            self.forms().concat()
+        }
+
+        fn data(&self, item: usize, form: &str) -> Option<Vec<u8>> {
+            let items = self.items();
+            let (_, data) = items.get(item)?.iter().find(|(name, _)| *name == form)?;
+            if form == OF_WEB_APPS[0] {
+                return Some(data.encode_utf16().flat_map(u16::to_le_bytes).collect());
+            }
+            Some(data.as_bytes().to_owned())
+        }
+
+        fn path(&self, _url: &str) -> Option<PathBuf> {
+            None
+        }
+    }
+
+    fn all_of(items: &[&[Form]]) -> Vec<Content> {
+        let board = Fake {
+            now: Cell::default(),
+            after: Cell::new(Duration::MAX),
+            before: items.iter().map(|forms| forms.to_vec()).collect(),
+            next: RefCell::default(),
+        };
+        let mut sent = Vec::new();
+        read_all(&board, COUNT, Sender::new(&mut sent)).unwrap();
+        message::receive(sent.as_slice()).contents
+    }
+
+    fn next_after(millis: u64, forms: &[Form]) -> Option<String> {
+        let board = Fake {
+            now: Cell::default(),
+            after: Cell::new(Duration::from_millis(millis)),
+            before: vec![vec![(TEXT, "before")]],
+            next: RefCell::new(vec![forms.to_vec()]),
+        };
+        let pause = |time| board.now.set(board.now.get() + time);
+        let mut sent = Vec::new();
+        read_next(&board, COUNT, pause, Sender::new(&mut sent)).unwrap();
+        let contents = message::receive(sent.as_slice()).contents;
+        let text = contents.into_iter().next()?;
+        Some(String::from_utf8(text.data).unwrap())
+    }
+
+    #[test]
+    fn what_was_there_goes_back_with_each_form_and_its_text_last() {
+        let read = all_of(&[
+            &[(HTML, "<b>one</b>"), (TEXT, "one")],
+            &[(TEXT, "two"), ("of.an.app", "2")],
+        ]);
+        assert_eq!(read[0], content(0, TEXT, "one"));
+        assert_eq!(
+            to_put_back(read),
+            Put::Contents(vec![
+                content(0, HTML, "<b>one</b>"),
+                content(0, TEXT, "one"),
+                content(1, "of.an.app", "2"),
+                content(1, TEXT, "two"),
+            ])
+        );
+    }
+
+    #[test]
+    fn files_go_back_as_files_and_a_password_does_not() {
+        let file = "file:///a.txt";
+        let read = all_of(&[&[(FILE, file), (TEXT, "a.txt")]]);
+        assert_eq!(to_put_back(read), Put::Files(vec![file.to_owned()]));
+        assert_eq!(all_of(&[&[(TEXT, "secret"), (CONCEALED, "")]]), []);
+        assert_eq!(to_put_back(Vec::new()), Put::Contents(Vec::new()));
+    }
+
+    #[test]
+    fn reads_the_text_that_is_copied_and_waits_no_longer_than_a_moment() {
+        let forms = [(HTML, "<b>See</b> you."), (TEXT, "See you.")];
+        assert_eq!(next_after(115, &forms).as_deref(), Some("See you."));
+        assert_eq!(next_after(400, &forms), None);
+    }
+
+    #[test]
+    fn what_is_no_text_to_translate_is_nothing() {
+        let line = r#"{"version":1,"isFromEmptySelection":true,"mode":"rust"}"#;
+        let refused: [&[Form]; 5] = [
+            &[(TEXT, " \n")],
+            &[("public.tiff", "II*")],
+            &[(FILE, "file:///a.txt"), (TEXT, "a.txt")],
+            &[(TEXT, "secret"), (CONCEALED, "")],
+            &[(TEXT, "let a = 1;\n"), (OF_WEB_APPS[0], line)],
+        ];
+        for forms in refused {
+            assert_eq!(next_after(10, forms), None, "{forms:?}");
+        }
+        let selected = line.replace("true", "false");
+        let selected: &'static str = selected.leak();
+        let forms = [(TEXT, "let a"), (OF_WEB_APPS[0], selected)];
+        assert_eq!(next_after(10, &forms).as_deref(), Some("let a"));
+    }
+
+    #[test]
+    fn is_started_to_read_only_with_the_argument() {
+        let arguments = |all: &[&str]| asked(all.iter().map(|one| (*one).to_owned()));
+        assert_eq!(arguments(&["hako"]), None);
+        assert_eq!(
+            arguments(&["hako", ARGUMENT, NEXT, "12"]),
+            Some((NEXT.to_owned(), 12))
+        );
+    }
+}

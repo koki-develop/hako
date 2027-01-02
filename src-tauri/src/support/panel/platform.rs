@@ -14,11 +14,11 @@ mod imp {
     use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
     use objc2_app_kit::{
         NSAnimatablePropertyContainer, NSAnimationContext, NSApplication,
-        NSApplicationActivationPolicy, NSAutoresizingMaskOptions, NSBackingStoreType, NSColor,
-        NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSFloatingWindowLevel, NSPanel,
-        NSResponder, NSRunningApplication, NSScreen, NSUserInterfaceItemIdentification, NSView,
-        NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
-        NSWindowDidResignKeyNotification, NSWindowStyleMask,
+        NSApplicationActivationPolicy, NSBackingStoreType, NSColor, NSEvent, NSEventMask,
+        NSEventModifierFlags, NSEventType, NSFloatingWindowLevel, NSPanel, NSResponder,
+        NSRunningApplication, NSScreen, NSUserInterfaceItemIdentification, NSView, NSWindow,
+        NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowDidResignKeyNotification,
+        NSWindowStyleMask,
     };
     use objc2_core_foundation::CGPoint;
     use objc2_core_graphics::{
@@ -97,6 +97,7 @@ mod imp {
         /// Tells when the panel loses the keyboard.
         _hearing: Hearing,
         /// The page, when the panel shows a part of it alone.
+        #[cfg(feature = "claude-code")]
         cropped: RefCell<Option<Retained<NSView>>>,
         /// What holds the material behind the page.
         body: RefCell<Option<Retained<NSView>>>,
@@ -184,6 +185,7 @@ mod imp {
                 panel,
                 left,
                 _hearing: hearing,
+                #[cfg(feature = "claude-code")]
                 cropped: RefCell::new(None),
                 body: RefCell::new(None),
                 clicks: RefCell::new(None),
@@ -223,6 +225,7 @@ mod imp {
 
         /// The same, for a panel that shows a part of its page alone, which [`Panel::crop`]
         /// says. The page is as large as the window from then on.
+        #[cfg(feature = "claude-code")]
         pub fn move_in_cropped(
             self,
             window: &WebviewWindow,
@@ -234,7 +237,7 @@ mod imp {
                 let page = panel.contentView()?;
                 let responder = panel.firstResponder();
                 panel.setContentView(Some(&NSView::new(panel.mtm())));
-                page.setAutoresizingMask(NSAutoresizingMaskOptions::ViewNotSizable);
+                page.setAutoresizingMask(objc2_app_kit::NSAutoresizingMaskOptions::ViewNotSizable);
                 panel.contentView()?.addSubview(&page);
                 panel.makeFirstResponder(responder.as_deref());
                 *made.cropped.borrow_mut() = Some(page);
@@ -245,6 +248,7 @@ mod imp {
 
         /// Puts the panel at `frame`, in points from the top left corner of the primary
         /// display, where it shows its page from `from` points below the top of the page on.
+        #[cfg(feature = "claude-code")]
         pub fn crop(self, frame: Frame, from: f64) -> Result<(), String> {
             let primary = primary_height()?;
             self.with(|made| {
@@ -260,6 +264,7 @@ mod imp {
         }
 
         /// Gives the page back to its window, and ends the panel, which hides.
+        #[cfg(feature = "claude-code")]
         pub fn move_out(self, window: &WebviewWindow) -> Result<(), String> {
             let pointer = window.ns_window().map_err(|error| error.to_string())?;
             // SAFETY: Tauri hands out the NSWindow it made, which is there as long as the
@@ -307,6 +312,7 @@ mod imp {
         }
 
         /// Whether the panel can have the keyboard from here on.
+        #[cfg(feature = "claude-code")]
         pub fn set_takes_keyboard(self, takes: bool) -> Result<(), String> {
             self.with(|made| made.panel.ivars().takes_keyboard.set(takes))
         }
@@ -394,6 +400,7 @@ mod imp {
 
         /// Shows the panel, which hears clicks from then on, and leaves the keyboard where
         /// it is.
+        #[cfg(feature = "claude-code")]
         pub fn show_beside(self) -> Result<(), String> {
             self.with(|made| {
                 made.panel.setIgnoresMouseEvents(false);
@@ -608,6 +615,7 @@ mod imp {
             Ok(())
         }
 
+        #[cfg(feature = "claude-code")]
         pub fn move_in_cropped(
             self,
             _window: &WebviewWindow,
@@ -616,18 +624,22 @@ mod imp {
             Ok(())
         }
 
+        #[cfg(feature = "claude-code")]
         pub fn crop(self, _frame: Frame, _from: f64) -> Result<(), String> {
             Ok(())
         }
 
+        #[cfg(feature = "claude-code")]
         pub fn move_out(self, _window: &WebviewWindow) -> Result<(), String> {
             Ok(())
         }
 
+        #[cfg(feature = "claude-code")]
         pub fn show_beside(self) -> Result<(), String> {
             Ok(())
         }
 
+        #[cfg(feature = "claude-code")]
         pub fn set_takes_keyboard(self, _takes: bool) -> Result<(), String> {
             Ok(())
         }

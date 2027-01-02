@@ -18,6 +18,7 @@ pub struct Watch {
     /// The count at the last look, or after Hako put something there itself.
     seen: i64,
     in_front: Option<String>,
+    rests: bool,
 }
 
 impl Watch {
@@ -27,13 +28,14 @@ impl Watch {
         Watch {
             seen: count,
             in_front,
+            rests: false,
         }
     }
 
     /// The copy made since the last look, if there is one and `is_kept` says that
     /// what is copied now is kept. It is asked only when there is one.
     pub fn look(&mut self, count: i64, is_kept: impl FnOnce() -> bool) -> Option<Found> {
-        if count == self.seen {
+        if count == self.seen || self.rests {
             return None;
         }
         self.seen = count;
@@ -54,6 +56,13 @@ impl Watch {
         let found = self.look(count, is_kept);
         self.in_front = app;
         found
+    }
+
+    /// Whether nothing that is copied is looked at, as Hako has an app copy something for
+    /// itself. What is there after that is looked at, unless Hako put it there.
+    #[cfg(any(feature = "claude-code", test))]
+    pub fn rest(&mut self, rests: bool) {
+        self.rests = rests;
     }
 
     /// Hako put something on the clipboard itself, which left it at `count`.
@@ -117,6 +126,21 @@ mod tests {
         watch.put(3);
         // Another app copied right after, before Hako looked.
         assert_eq!(watch.look(4, ALLOWED), found(4, "Safari"));
+    }
+
+    #[test]
+    fn what_is_copied_for_hako_is_not_read_and_what_the_user_copies_meanwhile_is() {
+        let mut watch = watch();
+        watch.rest(true);
+        assert_eq!(watch.look(2, ALLOWED), None);
+        watch.put(3);
+        watch.rest(false);
+        assert_eq!(watch.look(3, ALLOWED), None);
+
+        watch.rest(true);
+        assert_eq!(watch.came_to_front(slack(), 4, ALLOWED), None);
+        watch.rest(false);
+        assert_eq!(watch.look(4, ALLOWED), found(4, "Slack"));
     }
 
     #[test]

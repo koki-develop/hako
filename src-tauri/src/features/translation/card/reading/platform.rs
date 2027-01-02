@@ -7,10 +7,12 @@ mod imp {
 
     use objc2_app_kit::{NSRunningApplication, NSWorkspace};
     use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
-    use objc2_core_foundation::{CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
+    use objc2_core_foundation::{CFBoolean, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
+    use objc2_core_graphics::CGEvent;
     use tauri::AppHandle;
 
-    use crate::features::translation::card::reading::{App, Look, Selected};
+    use crate::features::translation::card::borrowed;
+    use crate::features::translation::card::reading::{App, Look, Selected, is_same};
     use crate::support::keyboard;
     use crate::support::placement::{Frame, Point};
     use crate::support::system::accessibility::{self, Element, FOCUSED_WINDOW};
@@ -31,6 +33,19 @@ mod imp {
     const POSITION: &str = "AXPosition";
     const SIZE: &str = "AXSize";
     const SELECTED: &str = "AXSelectedText";
+    /// The text of a range, which WebKit has in the place of `SELECTED` for a page.
+    const TEXT_OF_RANGE: &str = "AXStringForTextMarkerRange";
+    /// The app that gets the keys, which need not be the one in front: Spotlight never is.
+    const FOCUSED_APP: &str = "AXFocusedApplication";
+    /// What has an app that says nothing of its pages say all of it: Electron has the first,
+    /// and Chromium the second.
+    const TELLS_MORE: [&str; 2] = ["AXManualAccessibility", "AXEnhancedUserInterface"];
+
+    /// How high a line is taken to be around the pointer, for a text that no app says the
+    /// place of.
+    const LINE: f64 = 20.0;
+    /// How many parts deep a page is taken to be at most, from the text to the page.
+    const DEEPEST: usize = 100;
     /// The range of what is selected, and what says where a range is: as WebKit and Chromium
     /// have it, and as the text fields of AppKit do.
     const RANGES: [(&str, &str); 2] = [
@@ -48,9 +63,12 @@ mod imp {
     pub struct Front {
         process: i32,
         app: Element,
-        _hako: AppHandle,
+        hako: AppHandle,
         /// What has the text, once that was found.
         part: Option<Part>,
+        /// The text that the app copied while it said nothing of it, when it was asked to
+        /// say more: it takes a few seconds until it does.
+        copied: Option<String>,
     }
 
     /// Something in an app, with the text that is selected in it.
@@ -69,22 +87,92 @@ mod imp {
             Front {
                 process,
                 app: accessibility::app(process, WAIT),
-                _hako: hako,
+                hako,
                 part: None,
+                copied: None,
+            }
+        }
+
+        /// What is selected, as the app copies it. The card goes where the user is.
+        fn have_copied(&mut self, says_nothing: bool) -> Option<Selected> {
+            // Without a window, there is nothing to copy, and the key for it would beep.
+            let window = frame(&*part_of(&self.app, FOCUSED_WINDOW)?)?;
+            let text = borrowed::selected(&self.hako)?;
+            // Firefox would say only what is selected from then on.
+            if says_nothing && self.have_say_more() {
+                self.copied = Some(text.clone());
+            }
+            let Point { x, y } = pointer()
+                .filter(|at| window.contains(*at))
+                .unwrap_or(Point {
+                    x: window.x + window.width / 2.0,
+                    y: window.y + window.height / 2.0,
+                });
+            Some(Selected {
+                process: self.process,
+                text,
+                at: Frame {
+                    x,
+                    y: y - LINE / 2.0,
+                    width: 0.0,
+                    height: LINE,
+                },
+            })
+        }
+
+        /// Says whether the app knows one of the ways, or may: Chromium takes its own and
+        /// answers that it has no such thing.
+        fn have_say_more(&self) -> bool {
+            let [of_electron, of_chromium] = TELLS_MORE;
+            let on = CFBoolean::new(true);
+            accessibility::write(&self.app, of_electron, on).is_ok()
+                || matches!(
+                    accessibility::write(&self.app, of_chromium, on),
+                    Ok(()) | Err(AXError::NotImplemented)
+                )
+        }
+
+        /// The part with the text that was copied, once the app says more.
+        fn find_copied(&mut self) {
+            let Some(copied) = &self.copied else {
+                return;
+            };
+            let Some(element) = part_of(&self.app, FOCUSED) else {
+                return;
+            };
+            if let Ok(Some(text)) = selected_in(&element)
+                && is_same(&text, copied)
+            {
+                self.part = Some(Part::new(element, text));
+                self.copied = None;
             }
         }
     }
 
     impl App for Front {
         fn find(&mut self) -> Option<Selected> {
-            if keyboard::is_secured() {
+            if keyboard::is_secured() || keys_go_elsewhere(self.process) {
                 return None;
             }
-            let element = part_of(&self.app, FOCUSED)?;
+            let element = match accessibility::value(&self.app, FOCUSED) {
+                Ok(focused) => focused.and_then(|one| one.downcast::<AXUIElement>().ok()),
+                Err(AXError::NoValue) => None,
+                Err(_) => return None,
+            };
+            let Some(element) = element.map(|one| accessibility::in_time(one, WAIT)) else {
+                return self.have_copied(true);
+            };
+            // Firefox has its window have the keyboard.
+            if accessibility::is_a_window(&element) == Ok(true) {
+                return self.have_copied(false);
+            }
             if text_of(&element, SUBROLE).as_deref() == Some(PASSWORD) {
                 return None;
             }
-            let text = text_of(&element, SELECTED).filter(|text| !text.trim().is_empty())?;
+            let text = selected_in(&element).ok()??;
+            if text.trim().is_empty() {
+                return None;
+            }
             let part = Part::new(element, text);
             let at = part.in_sight()?;
             let selected = Selected {
@@ -97,32 +185,20 @@ mod imp {
         }
 
         fn look(&mut self) -> Look {
-            let Some(part) = &self.part else {
-                return Look::Untold;
-            };
-            part.look(&self.app)
+            if self.part.is_none() {
+                self.find_copied();
+            }
+            match &self.part {
+                Some(part) => part.look(&self.app),
+                None => Look::Untold,
+            }
         }
 
         fn scrolls_at(&self, point: Point) -> bool {
-            let mut found: *const AXUIElement = std::ptr::null();
-            // SAFETY: it writes to where the pointer says what is to be let go of, or nothing
-            // when it fails.
-            let status = unsafe {
-                self.app.copy_element_at_position(
-                    point.x as f32,
-                    point.y as f32,
-                    NonNull::from(&mut found),
-                )
-            };
-            // SAFETY: as above.
-            let found = NonNull::new(found.cast_mut())
-                .filter(|_| status == AXError::Success)
-                .map(|found| unsafe { CFRetained::from_raw(found) });
-            let is_a_bar =
-                |element: &AXUIElement| text_of(element, ROLE).as_deref() == Some(SCROLL_BAR);
-            found.is_some_and(|at| {
-                is_a_bar(&at) || part_of(&at, PARENT).is_some_and(|around| is_a_bar(&around))
-            })
+            let bar = Some(SCROLL_BAR);
+            outwards(part_at(&self.app, point))
+                .take(2)
+                .any(|one| text_of(&one, ROLE).as_deref() == bar)
         }
     }
 
@@ -131,14 +207,9 @@ mod imp {
             let place = RANGES
                 .into_iter()
                 .find(|way| bounds(&element, *way).is_some_and(|at| at.width > 0.0));
-            let mut areas = Vec::new();
-            let mut around = part_of(&element, PARENT);
-            while let Some(one) = around {
-                around = part_of(&one, PARENT);
-                if text_of(&one, ROLE).as_deref() == Some(SCROLL_AREA) {
-                    areas.push(one);
-                }
-            }
+            let areas = outwards(part_of(&element, PARENT))
+                .filter(|one| text_of(one, ROLE).as_deref() == Some(SCROLL_AREA))
+                .collect();
             let window = part_of(&element, WINDOW);
             Part {
                 element,
@@ -150,19 +221,32 @@ mod imp {
         }
 
         fn look(&self, app: &Element) -> Look {
-            match read_text(&self.element, SELECTED) {
+            match selected_in(&self.element) {
                 Ok(Some(text)) if text == self.text => {}
                 // What had it is gone, or something else is selected there.
                 Ok(_) | Err(AXError::InvalidUIElement) => return Look::Gone,
                 // It is busy, and answers the next time.
                 Err(_) => return Look::At(None),
             }
-            // That of another tab says so too, and is in no window while that shows.
             let front = part_of(app, FOCUSED_WINDOW);
             if self.window.is_some() && front != part_of(&self.element, WINDOW) {
                 return Look::At(None);
             }
-            Look::At(self.in_sight())
+            let shown = self.in_sight();
+            // That of another tab says so too, in Safari also in which window it is.
+            let has_keyboard = part_of(app, FOCUSED).as_ref() == Some(&self.element);
+            Look::At(shown.filter(|at| has_keyboard || self.is_at(app, *at)))
+        }
+
+        /// Whether it is this that shows in the middle of the frame.
+        fn is_at(&self, app: &Element, at: Frame) -> bool {
+            let middle = Point {
+                x: at.x + at.width / 2.0,
+                y: at.y + at.height / 2.0,
+            };
+            outwards(part_at(app, middle))
+                .take(DEEPEST)
+                .any(|one| one == self.element)
         }
 
         /// The part of the text that is in sight: in its window, and in all that scrolls
@@ -175,6 +259,64 @@ mod imp {
                 .try_fold(text, |text, around| text.within(around))?;
             // Chromium has one that is out of sight be a line at the edge.
             (shown.height > 1.0 && shown.width > 1.0).then_some(shown)
+        }
+    }
+
+    /// Whether the keys go to another app than that with the process.
+    fn keys_go_elsewhere(process: i32) -> bool {
+        // SAFETY: it takes nothing. Its time is left as it is, as it would be that of all.
+        let everywhere = unsafe { AXUIElement::new_system_wide() };
+        let Some(app) = part_of_as_it_is(&everywhere, FOCUSED_APP) else {
+            return false;
+        };
+        let mut of = 0;
+        // SAFETY: it writes the number of the process to where the pointer says.
+        let status = unsafe { app.pid(NonNull::from(&mut of)) };
+        status == AXError::Success && of != process
+    }
+
+    /// Where the pointer is, in points from the top left corner of the primary display.
+    fn pointer() -> Option<Point> {
+        let now = CGEvent::new(None)?;
+        let at = CGEvent::location(Some(&now));
+        Some(Point { x: at.x, y: at.y })
+    }
+
+    /// The innermost part of the app that shows at the point.
+    fn part_at(app: &Element, point: Point) -> Option<Element> {
+        let mut found: *const AXUIElement = std::ptr::null();
+        // SAFETY: it writes to where the pointer says what is to be let go of, or nothing
+        // when it fails.
+        let status = unsafe {
+            app.copy_element_at_position(point.x as f32, point.y as f32, NonNull::from(&mut found))
+        };
+        accessibility::succeeded(status).ok()?;
+        // SAFETY: as above.
+        let found = unsafe { CFRetained::from_raw(NonNull::new(found.cast_mut())?) };
+        Some(accessibility::in_time(found, WAIT))
+    }
+
+    /// The part, and each that it is in.
+    fn outwards(part: Option<Element>) -> impl Iterator<Item = Element> {
+        std::iter::successors(part, |one| part_of(one, PARENT))
+    }
+
+    /// What is selected in the part, or nothing when nothing is.
+    fn selected_in(part: &AXUIElement) -> Result<Option<String>, AXError> {
+        match read_text(part, SELECTED) {
+            Err(AXError::NoValue | AXError::AttributeUnsupported) => {}
+            told => return told,
+        }
+        let (range, _) = RANGES[0];
+        let text = accessibility::value(part, range).and_then(|range| match range {
+            Some(range) => accessibility::value_for(part, TEXT_OF_RANGE, &range),
+            None => Ok(None),
+        });
+        match text {
+            Err(AXError::NoValue | AXError::AttributeUnsupported) => Ok(None),
+            text => Ok(text?
+                .and_then(|text| text.downcast::<CFString>().ok())
+                .map(|text| text.to_string())),
         }
     }
 
@@ -225,9 +367,12 @@ mod imp {
     }
 
     fn part_of(element: &AXUIElement, attribute: &'static str) -> Option<Element> {
+        part_of_as_it_is(element, attribute).map(|part| accessibility::in_time(part, WAIT))
+    }
+
+    fn part_of_as_it_is(element: &AXUIElement, attribute: &'static str) -> Option<Element> {
         let part = accessibility::value(element, attribute).ok()??;
-        let part = part.downcast::<AXUIElement>().ok()?;
-        Some(accessibility::in_time(part, WAIT))
+        part.downcast::<AXUIElement>().ok()
     }
 
     fn text_of(element: &AXUIElement, attribute: &'static str) -> Option<String> {
@@ -249,20 +394,28 @@ mod imp {
 mod imp {
     use tauri::AppHandle;
 
+    use crate::features::translation::card::borrowed;
     use crate::features::translation::card::reading::{App, Look, Selected};
-    use crate::support::placement::Point;
+    use crate::support::placement::{Frame, Point};
 
-    pub struct Front;
+    pub struct Front {
+        hako: AppHandle,
+        process: i32,
+    }
 
     impl Front {
-        pub fn new(_hako: AppHandle, _process: i32) -> Front {
-            Front
+        pub fn new(hako: AppHandle, process: i32) -> Front {
+            Front { hako, process }
         }
     }
 
     impl App for Front {
         fn find(&mut self) -> Option<Selected> {
-            None
+            Some(Selected {
+                process: self.process,
+                text: borrowed::selected(&self.hako)?,
+                at: Frame::default(),
+            })
         }
 
         fn look(&mut self) -> Look {

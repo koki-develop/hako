@@ -184,7 +184,7 @@ fn shared(one: Frame, other: Frame) -> f64 {
 }
 
 /// The frame of a window or a display, in points.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Frame {
     pub x: f64,
     pub y: f64,
@@ -243,7 +243,7 @@ impl Frame {
     }
 
     /// The right and bottom edges belong to the neighbouring display.
-    fn contains(&self, point: Point) -> bool {
+    pub fn contains(&self, point: Point) -> bool {
         (self.x..self.x + self.width).contains(&point.x)
             && (self.y..self.y + self.height).contains(&point.y)
     }

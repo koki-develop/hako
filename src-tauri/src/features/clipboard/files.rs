@@ -23,7 +23,7 @@ use std::time::Duration;
 use percent_encoding::percent_decode_str;
 use unicode_normalization::UnicodeNormalization;
 
-use super::read::FILE;
+use crate::support::clipboard::FILE;
 use crate::support::clipboard::message::{self, End, Sender};
 use crate::support::system::end_this_process_after;
 

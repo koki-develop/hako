@@ -33,10 +33,9 @@ use files::Files;
 use key::{Key, Keychain};
 pub use platform::TeamKeychain;
 
-use super::read;
 use crate::support::backup;
-use crate::support::clipboard::TEXT;
 use crate::support::clipboard::message::Content;
+use crate::support::clipboard::{FILE, TEXT};
 use crate::support::store::{Failure, Store, open_or_start_again};
 
 const FILE_NAME: &str = "history.db";
@@ -232,7 +231,7 @@ impl History {
                 FROM clips CROSS JOIN clip_contents ON clip = clips.id
                 WHERE kind = 'files' AND copied_at >= ?1 AND type = ?2 ORDER BY item",
             )?
-            .query_map(params![since, read::FILE], |row| {
+            .query_map(params![since, FILE], |row| {
                 Ok((row.get(0)?, row.get::<_, Vec<u8>>(1)?))
             })?
         {
@@ -438,7 +437,7 @@ mod tests {
             kind: Kind::Files,
             ..clip
         };
-        let files = keep(&history, &files, &[content(0, read::FILE, b"file:///a")]);
+        let files = keep(&history, &files, &[content(0, FILE, b"file:///a")]);
 
         assert!(history.has_styles(styled).unwrap());
         for id in [alone, files, styled + files] {
@@ -453,7 +452,7 @@ mod tests {
         let copy = |copied_at, places: &[&str]| {
             let of_each = |(item, place): (usize, &&str)| {
                 [
-                    content(item, read::FILE, place.as_bytes()),
+                    content(item, FILE, place.as_bytes()),
                     content(item, "me.koki.hako.bookmark", b"where it is"),
                 ]
             };
@@ -470,7 +469,7 @@ mod tests {
         let with_text = keep(
             &history,
             &text(NOW, "Hako").0,
-            &[plain(), content(0, read::FILE, b"file:///hako")],
+            &[plain(), content(0, FILE, b"file:///hako")],
         );
 
         let places = history.list_places(SINCE).unwrap();

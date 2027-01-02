@@ -73,6 +73,14 @@ enum Look {
     Untold,
 }
 
+/// Whether they are the same text, which an app can copy with other spaces and lines than
+/// it says it with.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn is_same(one: &str, other: &str) -> bool {
+    let letters = |text: &str| text.split_whitespace().collect::<String>();
+    letters(one) == letters(other)
+}
+
 /// Tells of the text, and ends once it is dropped.
 pub struct Reader(Sender<Ask>);
 
@@ -275,6 +283,12 @@ mod tests {
             [Told::Text(Text::Gone)]
         );
         assert_eq!(told(&[THERE, THERE], vec![Ask::Typed]), []);
+    }
+
+    #[test]
+    fn a_text_is_the_same_whatever_is_between_its_words() {
+        assert!(is_same("See you.\n\nKoki", "See you.\u{a0}Koki\n"));
+        assert!(!is_same("See you.", "See you"));
     }
 
     /// The press that brought another app to the front is over once the app rests.

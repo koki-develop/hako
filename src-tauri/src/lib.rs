@@ -71,6 +71,10 @@ pub fn run() {
     if features::bots::attach::look_if_asked(std::env::args()) {
         return;
     }
+    #[cfg(feature = "claude-code")]
+    if features::translation::card::borrowed::read_if_asked(std::env::args()) {
+        return;
+    }
     // Or to ask macOS about a permission.
     if let Some(code) = base::permissions::answer_if_asked(std::env::args()) {
         std::process::exit(code);

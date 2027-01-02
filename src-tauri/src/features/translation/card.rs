@@ -3,6 +3,7 @@
 //! it comes from a thread of its own (`reading.rs`), and what comes of that is done here, on
 //! the main thread.
 
+pub mod borrowed;
 mod hands;
 mod place;
 mod reading;

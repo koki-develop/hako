@@ -87,7 +87,8 @@ mod imp {
             return false;
         };
         cleared(clipboard.clearContents() as i64);
-        clipboard.writeObjects(&NSArray::from_retained_slice(&objects))
+        // macOS says no to nothing.
+        objects.is_empty() || clipboard.writeObjects(&NSArray::from_retained_slice(&objects))
     }
 
     /// None when one of them cannot be made, so that nothing is left out silently.
