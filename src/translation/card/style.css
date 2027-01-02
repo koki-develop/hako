@@ -148,6 +148,11 @@ body {
   height: var(--control-icon);
 }
 
+.foot > .failed {
+  margin-right: 6px;
+  font-size: var(--text-control);
+}
+
 .copy[aria-disabled="true"] {
   color: var(--cannot);
 }

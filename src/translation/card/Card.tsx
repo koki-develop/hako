@@ -80,7 +80,7 @@ function Shown({ sight, offer }: { sight: Sight; offer: Offer }) {
             onClick={() => void replaceWithTranslation()}
           >
             置き換える
-            <ShortcutKey shortcut={{ key: ENTER.key }} />
+            <ShortcutKey shortcut={ENTER} />
           </PushButton>
         )}
         {offer === "failed" && <p className="failed">置き換えに失敗しました。</p>}

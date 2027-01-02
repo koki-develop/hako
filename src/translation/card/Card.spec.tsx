@@ -116,6 +116,7 @@ test("puts the translation in the place of the text once all of it is there", as
   const whole = { ...ON_ITS_WAY, translating: null, shown: shown("では、また明日。", true) };
   await act(async () => tell({ type: "sight", value: whole }));
   expect(replace()?.getAttribute("aria-disabled")).toBe("false");
+  expect(seen(replace()!)).toBe("置き換える ↵");
   fireEvent.click(replace()!);
   fireEvent.keyDown(screen.getByRole("region", { name: "訳文" }), { key: "Enter" });
   expect(asked("replace_with_translation")).toBe(2);
