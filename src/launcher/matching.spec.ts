@@ -14,10 +14,17 @@ const app = [
 const found = (typed: string, actions = app) =>
   matching(actions, typed).map((at) => actions[at].name);
 
-test.each(["uninstall", "un", "UNINSTALL", "ｕｎ", "アンイン", "あんいん", "ｱﾝｲﾝ", "unstl"])(
-  "%s finds what uninstalls first",
-  (typed) => expect(found(typed)[0]).toBe("アンインストール…"),
-);
+test.each([
+  "uninstall",
+  "un",
+  "UNINSTALL",
+  "ｕｎ",
+  "アンイン",
+  "アンインストール…",
+  "あんいん",
+  "ｱﾝｲﾝ",
+  "unstl",
+])("%s finds what uninstalls first", (typed) => expect(found(typed)[0]).toBe("アンインストール…"));
 
 test("the closest comes first, and the order of the list decides among those as close", () => {
   expect(found("quit")).toEqual(["終了", "強制終了"]);

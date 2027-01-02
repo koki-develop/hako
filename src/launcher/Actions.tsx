@@ -79,10 +79,12 @@ export function Actions({ actions, pending = false, first = 0, onClose, onResize
   // The screen sizes its window to them as they open.
   const told = useRef<string>(undefined);
   useLayoutEffect(() => {
-    if (!placed || told.current === inSight) return;
+    // The lines between them go as they are filtered, even where all are found.
+    const drawn = `${isFiltered} ${inSight}`;
+    if (!placed || told.current === drawn) return;
     if (told.current !== undefined) onResize?.(true);
-    told.current = inSight;
-  }, [placed, inSight, onResize]);
+    told.current = drawn;
+  }, [placed, isFiltered, inSight, onResize]);
 
   const isMore = useIsMore(listRef, inSight);
   usePressElsewhere(rootRef, onClose);

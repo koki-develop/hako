@@ -6,8 +6,8 @@ import "./actions.css";
 // Something that can be done with what is selected on a screen.
 export type Action = {
   name: string;
-  // What it is found by besides its name: how that is read in kana, and what it is called in
-  // English. Each has both, but for those of an extension, which are names alone.
+  // What it is found by besides its name: how that is read where it has kanji, and what it is
+  // called in English. Those of an extension have a name alone.
   also?: string[];
   // The key that does it without the list.
   shortcut?: Shortcut;

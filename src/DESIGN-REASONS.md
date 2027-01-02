@@ -171,7 +171,7 @@ The box to write to a Bot in, the form of a Bot, the search of the launcher and 
 
 ## The question before something is lost
 
-- The settings and the window of the Bots ask it over the page, in one way (`question.css`), so that the place to press and what the red button means are learnt once. The launcher has no page to ask over: there it is asked in the list of actions, or on a screen of its own as for uninstalling, where the keys are.
+- The settings and the window of the Bots ask it over the page, in one way (`question.css`), so that the place to press and what the red button means are learnt once. The launcher has no page to ask over: there it is asked in the place of the list of actions, or on a screen of its own as for uninstalling, where the keys are.
 - What is asked and the note under it are one thing, 4px apart. The answer is another, 24px away.
 - The text starts at the left and the answers are at the bottom right, as when an app is uninstalled, an extension is installed or a Bot asks: the eye goes down from the question to the act, which is the last thing it meets. Not chosen: all of it centred, with two buttons of half the width. They are easier to hit, but only this question would then be answered in another place. An Enter or a click too many is not kept away by the place, but by no button being chosen at first.
 - 380px with 24px inside holds 25 letters of 13px in a line, which is the longest note there is.

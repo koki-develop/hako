@@ -212,3 +212,9 @@ button.action {
 .action[data-danger][data-selected]:active {
   background: var(--danger-fill-pressed);
 }
+
+@media (prefers-contrast: more) {
+  .actions-place {
+    --between-actions: color-mix(in srgb, CanvasText 55%, transparent);
+  }
+}

@@ -36,8 +36,6 @@ export function isListed(open: OpenActions | undefined): boolean {
 // is asked for it as it is opened.
 export function useEntryActions(selected: Entry | undefined) {
   const [open, setOpen] = useState<OpenActions>();
-  // The row Rust was asked for the actions of, until it answers or they are closed.
-  const asking = useRef<Entry>(undefined);
   // Whether the files of an app are looked for, before the launcher turns to them. The
   // actions stay until then, and do nothing else.
   const looking = useRef(false);
@@ -51,27 +49,18 @@ export function useEntryActions(selected: Entry | undefined) {
       setOpen(entry);
       return;
     }
-    asking.current = entry;
     // At once: what is typed from now on is for the actions.
     flushSync(() => setOpen(entry));
     const { id } = entry.hit;
     // Rust records its failures.
     const offers = await Promise.all([itemActions(id), hotkeyOfItem(id)]).catch(() => null);
-    if (asking.current !== entry) return;
-    asking.current = undefined;
-    if (!offers) {
-      setOpen(undefined);
-      return;
-    }
-    const [actions, hotkey] = offers;
-    flushSync(() => setOpen({ ...entry, offers: { actions, hotkey } }));
+    const listed = offers && { ...entry, offers: { actions: offers[0], hotkey: offers[1] } };
+    // They can be closed by then, or open for another row.
+    flushSync(() => setOpen((now) => (now === entry ? (listed ?? undefined) : now)));
   }
 
   // Closes them, also while Rust is asked.
-  const close = useCallback(() => {
-    asking.current = undefined;
-    setOpen(undefined);
-  }, []);
+  const close = useCallback(() => setOpen(undefined), []);
 
   // Closes them for the user, who then does not want the app uninstalled either.
   const leave = useCallback(() => {

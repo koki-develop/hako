@@ -204,7 +204,7 @@ function frameOf(el: HTMLElement): HTMLElement {
 
 /** What is scrolled in it and around it, which taking it out undoes. */
 function scrollsOf(el: HTMLElement): [Element, number][] {
-  const boxes: Element[] = [el, ...el.querySelectorAll("[tabindex]")];
+  const boxes: Element[] = [el, ...el.querySelectorAll("[tabindex], [role=listbox]")];
   for (let up = el.parentElement; up; up = up.parentElement) boxes.push(up);
   return boxes.filter(({ scrollTop }) => scrollTop > 0).map((box) => [box, box.scrollTop]);
 }

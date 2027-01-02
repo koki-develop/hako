@@ -16,14 +16,17 @@ const NONE = 0;
 // The places of the actions found, the closest first, and as they are listed among those as close.
 // With nothing typed, all of them.
 export function matching(actions: Action[], typed: string): number[] {
-  const text = folded(typed).trim();
+  const text = withoutDots(typed).trim();
   const places = actions.map((_, index) => index);
   if (text === "") return places;
   const close = actions.map(({ name, also = [] }) =>
-    Math.max(...[name, ...also].map((name) => closeness(folded(name).replace(/\.+$/, ""), text))),
+    Math.max(...[name, ...also].map((name) => closeness(withoutDots(name), text))),
   );
   return places.filter((at) => close[at] > NONE).sort((a, b) => close[b] - close[a] || a - b);
 }
+
+// 「…」 at its end says that a question follows, and is no part of a name.
+const withoutDots = (name: string) => folded(name).replace(/\.+$/, "");
 
 // Of several words, each has to be found, and the one that comes least close says how close.
 function closeness(name: string, text: string): number {

@@ -238,7 +238,13 @@ test("two actions of the same name are two", async () => {
 
 test("tells each time there are others in sight, and not as another is selected", async () => {
   const onResize = vi.fn();
-  show([{ name: "開く", run }, HOTKEY], { onResize });
+  show(
+    [
+      { name: "開く", run },
+      { ...HOTKEY, also: ["Set Hotkey", "く"] },
+    ],
+    { onResize },
+  );
   onResize.mockClear();
   press({ key: "ArrowDown" });
   expect(onResize).not.toHaveBeenCalled();
@@ -248,6 +254,12 @@ test("tells each time there are others in sight, and not as another is selected"
   expect(onResize).toHaveBeenCalledTimes(1);
   await typeInActions("zzz");
   expect(onResize).toHaveBeenCalledTimes(2);
+  await typeInActions("");
+  expect(onResize).toHaveBeenCalledTimes(3);
+  // Both have it, and the line between them goes.
+  await typeInActions("く");
+  await typeInActions("");
+  expect(onResize).toHaveBeenCalledTimes(5);
 });
 
 test("its place is as high as all of them, also when text was typed before they were known", async () => {

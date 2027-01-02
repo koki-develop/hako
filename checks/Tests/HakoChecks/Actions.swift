@@ -77,7 +77,8 @@ extension Checks {
 
                     let picture = try await settledPicture(hako)
                     try checkCorners(picture, hako, look)
-                    if isBelow { try checkShadowBelow(picture, before, actions) }
+                    // Of more rows the Dock is where the shadow is, on the small screens of CI.
+                    if count == 1 { try checkShadowBelow(picture, before, actions) }
 
                     try await Keyboard.press(.escape)
                     try await waitClosed(hako, before)
@@ -253,6 +254,7 @@ extension Checks {
                         left.minY == whole.minY,
                         "the choice of a hotkey starts where they did (\(whole), now \(left))")
                     try await Keyboard.press(.escape)
+                    try await waitAll(hako, "Escape goes back to all of them", selected: 3)
                     try await Keyboard.type("quit")
                     try await waitFound(["終了", "強制終了"], hako)
                     try await Keyboard.press(.escape)
@@ -287,6 +289,7 @@ extension Checks {
                     }
                     try await Keyboard.press(.k, .maskCommand)
                     try await Keyboard.type("hotkey", atOnce: true)
+                    try await waitFound([setHotkey], hako)
                     try await Keyboard.press(.enter)
                     try await waitChoice("HakoOf1n1 のホットキー\(waiting)", hako)
                 }
@@ -298,10 +301,12 @@ extension Checks {
             try await withTestApps(Self.one) { apps in
                 try await apps.start("HakoOf1n1")
                 try await withHako(japanese) { hako in
-                    _ = try await showAgain(hako)
-                    try await listApps(1, hako)
-                    let launcher = try body(of: hako)
                     try await InputSource.withJapanese {
+                        // It shows with Japanese to type with, which would compose the name.
+                        try await showLauncher(hako)
+                        try await Keyboard.paste("hakoof1n", into: hako)
+                        try await waitListed(1, hako)
+                        let launcher = try body(of: hako)
                         // h o t t o, first once the actions show, and then right after the key.
                         for atOnce in [false, true] {
                             if atOnce {
@@ -310,10 +315,8 @@ extension Checks {
                                 try await openAll(hako)
                             }
                             try await Keyboard.type(codes: [4, 31, 17, 17, 31], atOnce: atOnce)
+                            try await waitComposed("ほっと", hako)
                             try await waitFound([setHotkey], hako)
-                            try check(
-                                Accessibility.actionsInput(in: hako)?.text == "ほっと",
-                                "it is composed (\(Accessibility.actionsInput(in: hako) as Any))")
                             try await Keyboard.press(.enter)
                             try await holds(
                                 "Enter ends the composing alone", in: hako, for: .seconds(1)
@@ -330,7 +333,7 @@ extension Checks {
 
                         try await openAll(hako)
                         try await Keyboard.type(codes: [4, 31])
-                        try await waitFound([setHotkey], hako)
+                        try await waitComposed("ほ", hako)
                         let actions = try frameOfActions(hako)
                         try await Pointer.click(at: CGPoint(x: actions.minX - 60, y: actions.midY))
                         try await Pointer.park()
@@ -353,9 +356,20 @@ extension Checks {
             ) { Accessibility.actions(in: hako) == listed }
         }
 
+        private func waitComposed(_ text: String, _ hako: Hako) async throws {
+            try await wait(
+                for: "\(text) is composed", in: hako,
+                seen: "\(Accessibility.actionsInput(in: hako) as Any)"
+            ) { Accessibility.actionsInput(in: hako)?.text == text }
+        }
+
         private func listApps(_ count: Int, _ hako: Hako) async throws {
+            try await Keyboard.type("hakoof\(count)n")
+            try await waitListed(count, hako)
+        }
+
+        private func waitListed(_ count: Int, _ hako: Hako) async throws {
             let typed = "hakoof\(count)n"
-            try await Keyboard.type(typed)
             try await waitView(hako, "\(count) apps are listed") {
                 $0.input == typed && $0.whole == count && $0.drawn == count
                     && $0.selected == "HakoOf\(count)n1"
@@ -368,11 +382,12 @@ extension Checks {
         }
 
         /// Waits until all the actions are listed and the window has its size with them.
-        private func waitAll(_ hako: Hako, _ what: String) async throws {
+        private func waitAll(_ hako: Hako, _ what: String, selected: Int = 0) async throws {
             try await wait(
                 for: what, in: hako, seen: "\(Accessibility.actions(in: hako) as Any)"
             ) {
-                Accessibility.actions(in: hako).map { areActions($0, Self.all) } == true
+                Accessibility.actions(in: hako).map { areActions($0, Self.all, selected: selected) }
+                    == true
             }
             // The window ends with the launcher, or a point below the actions, whose edge is
             // drawn outside them, when that is lower. Until then it may be taller too, as it

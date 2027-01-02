@@ -210,6 +210,21 @@ test.each<[string, () => Promise<unknown>]>([
   expect(callsOf("run_item")).toEqual([]);
 });
 
+test("nothing opens once the row is there again that was gone as its actions were asked for", async () => {
+  let list: (found: string[]) => void = () => {};
+  rust.actions = () => new Promise((resolve) => (list = resolve));
+  await start();
+  const before = rust.answer;
+  await pressCommandK();
+  rust.answer = () => [calendar];
+  await itemsChanged();
+  rust.answer = before;
+  await itemsChanged();
+  await act(async () => list(["quit"]));
+  expect(isBack()).toBe(true);
+  expect(menu()).toBeNull();
+});
+
 test("nothing opens when Rust cannot say what can be done", async () => {
   rust.actions = () => Promise.reject(new Error("no"));
   await start();
