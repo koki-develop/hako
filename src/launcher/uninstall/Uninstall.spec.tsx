@@ -6,7 +6,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { heard, seen } from "../../shared/page/testing";
 import type { Uninstalling } from "../backend";
 import { Screens } from "../Screens";
-import { alone, drawn, itemOf } from "../testing";
+import { alone, chosenAction, drawn, itemOf, menu, menuRows, screenInput } from "../testing";
 
 const MB = 1_000_000;
 const APPS = ["Slack", "Zoom"].map((name) => ({
@@ -135,7 +135,7 @@ const group = () => screen.queryByRole("group");
 const title = () => screen.queryByRole("heading")?.textContent;
 const files = () => screen.queryAllByRole("listitem").map((file) => file.textContent);
 const buttons = () => screen.queryAllByRole("button").map(seen);
-const input = () => screen.getByRole<HTMLInputElement>("combobox");
+const input = () => screenInput();
 
 test("draws the actions that end an app at once as such, and the one that uninstalls it apart", async () => {
   await start();
@@ -149,12 +149,12 @@ test("asks Rust for it from the actions, which stay until the page turns", async
   await start();
   await press({ key: "k", metaKey: true });
   for (let step = 0; step < 3; step++) await press({ key: "ArrowDown" });
-  expect(document.activeElement?.textContent).toBe("アンインストール…");
+  expect(chosenAction()).toBe("アンインストール… ↵");
 
   await press({ key: "Enter" });
 
   expect(callsOf("act_on_item")).toEqual([{ id: APPS[0].id, action: "uninstall" }]);
-  expect(screen.getAllByRole("menuitem")).toHaveLength(4);
+  expect(menuRows()).toHaveLength(4);
 });
 
 test("calls nothing off when the actions close without it having been asked for", async () => {
@@ -162,7 +162,7 @@ test("calls nothing off when the actions close without it having been asked for"
   await press({ key: "k", metaKey: true });
   await press({ key: "Escape" });
 
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(menu()).toBeNull();
   expect(callsOf("leave_uninstall")).toEqual([]);
 });
 
@@ -170,7 +170,7 @@ test("says that it needs a permission, which Rust leads to as it is chosen", asy
   permitted = false;
   await start();
   await press({ key: "k", metaKey: true });
-  expect(screen.getAllByRole("menuitem").map(seen)).toEqual([
+  expect(menuRows().map(seen)).toEqual([
     "開く ↵",
     "終了",
     "強制終了",
@@ -395,7 +395,7 @@ test("asks once while its files are looked for, and not any more once the list i
 
   await press({ key: "Escape" });
   expect(callsOf("leave_uninstall")).toHaveLength(1);
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(menu()).toBeNull();
 });
 
 test("waits for the app to quit, which can be called off", async () => {
@@ -495,7 +495,7 @@ test("goes back to the list as it was on Escape, with the actions closed", async
   expect(group()).toBeNull();
   expect(input().value).toBe("Zoom");
   expect(screen.getAllByRole("option")).toEqual([screen.getByRole("option", { name: "Zoom" })]);
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(menu()).toBeNull();
   expect(document.activeElement).toBe(input());
 });
 

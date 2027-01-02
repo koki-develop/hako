@@ -6,9 +6,8 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 
-import { seen } from "../../shared/page/testing";
 import { Screens } from "../Screens";
-import { alone, itemOf } from "../testing";
+import { alone, itemOf, menuItems, screenInput, screenRows } from "../testing";
 
 // Images and files say themselves what a row and the whole show of them.
 export type Copied = {
@@ -196,7 +195,7 @@ export async function openHistory() {
 }
 
 export function input(): HTMLInputElement {
-  return screen.getByRole<HTMLInputElement>("combobox");
+  return screenInput();
 }
 
 export async function type(text: string) {
@@ -220,11 +219,11 @@ export async function press(init: Key): Promise<boolean> {
 export const COMMAND_K = { key: "k", metaKey: true };
 
 export function rows(): (string | null)[] {
-  return screen.queryAllByRole("option").map((row) => row.textContent);
+  return screenRows().map((row) => row.textContent);
 }
 
 export function selected(): string | null | undefined {
-  return screen.queryByRole("option", { selected: true })?.textContent;
+  return screenRows().find((row) => row.ariaSelected === "true")?.textContent;
 }
 
 export function whole(): string | null | undefined {
@@ -232,7 +231,7 @@ export function whole(): string | null | undefined {
 }
 
 export function actions(): (string | undefined)[] {
-  return screen.queryAllByRole("menuitem").map(seen);
+  return menuItems();
 }
 
 export function callsOf(command: string): Record<string, unknown>[] {

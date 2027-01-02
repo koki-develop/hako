@@ -161,7 +161,7 @@ The edge against what is around it and what is in it, the lower of the two:
 
 Not chosen: 18%, which looked calmer and is 1.5:1, 30%, at most 2.5:1, and 52%, which is 2.7:1 in the chosen row.
 
-The box to write to a Bot in, the form of a Bot and the search of the launcher have no such edge. Each is a surface of its own that is there for nothing but writing, has words in it that say so, and has the keyboard when it opens. The model and the effort below the box are buttons that open a menu, with ∨ to say it.
+The box to write to a Bot in, the form of a Bot, the search of the launcher and that of its actions have no such edge. Each is a surface of its own that is there for nothing but writing, has words in it that say so, and has the keyboard when it opens. The model and the effort below the box are buttons that open a menu, with ∨ to say it.
 
 ## What a Bot asks
 

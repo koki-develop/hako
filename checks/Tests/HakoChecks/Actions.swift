@@ -27,7 +27,7 @@ extension Checks {
             "the launcher stays as it is while the actions show, below it or over the list",
             arguments: [
                 (1, true, true), (1, true, false), (5, true, true), (5, true, false),
-                (6, false, true), (6, false, false),
+                (6, true, true), (7, false, true), (7, false, false),
             ])
         func staysAsItIs(_ count: Int, _ isBelow: Bool, _ reduceMotion: Bool) async throws {
             let make = { try Self.make(count) }
@@ -188,6 +188,169 @@ extension Checks {
                     try await wait(for: "the app stops", in: hako) { !apps.isRunning("HakoOf1n1") }
                 }
             }
+        }
+
+        @Test(
+            "what is typed makes the list shorter from its bottom, with its top and its shadow right",
+            arguments: [true, false])
+        func filters(_ reduceMotion: Bool) async throws {
+            let look = Self.look(reduceMotion: reduceMotion)
+            try await withTestApps(Self.one) { apps in
+                try await apps.start("HakoOf1n1")
+                try await withHako(japanese, look: look) { hako in
+                    _ = try await showAgain(hako)
+                    try await listApps(1, hako)
+                    let launcher = try body(of: hako)
+                    let announcements = try await Announcements.start(hako)
+                    try await openAll(hako)
+                    let whole = try frameOfActions(hako)
+                    try check(
+                        Accessibility.actionsInput(in: hako)?.name == "アクションを検索",
+                        "the input has a name")
+
+                    try await Keyboard.type("uninstall")
+                    try await waitFound([uninstall], hako)
+                    var left = try frameOfActions(hako)
+                    try check(
+                        left.minY == whole.minY && left.maxY < whole.maxY - 100,
+                        "its top stays, and its bottom comes up (\(whole), now \(left))")
+                    let picture = try await settledPicture(hako)
+                    try checkShadowBelow(picture, launcher, left)
+                    try checkNoneBelow(picture, launcher, whole)
+
+                    // The caret goes where the pointer is pressed.
+                    let input = try #require(Accessibility.actionsInput(in: hako)?.frame)
+                    try await Pointer.click(at: CGPoint(x: input.minX + 17, y: input.midY))
+                    try await Pointer.park()
+                    try await Keyboard.type("z")
+                    try await wait(
+                        for: "a letter goes in where the pointer was pressed", in: hako,
+                        seen: "\(Accessibility.actionsInput(in: hako) as Any)"
+                    ) { Accessibility.actionsInput(in: hako)?.text == "zuninstall" }
+                    try await wait(
+                        for: "the launcher says that nothing is found", in: hako,
+                        seen: "\(Accessibility.words(in: hako)), heard: \(announcements.texts)"
+                    ) {
+                        Accessibility.words(in: hako).contains("見つかりません")
+                            && announcements.texts == ["見つかりません"]
+                    }
+
+                    try await Keyboard.press(.delete)
+                    try await waitFound([uninstall], hako)
+                    try await Keyboard.press(.a, .maskCommand)
+                    try await Keyboard.press(.delete)
+                    try await waitAll(hako, "all are listed again")
+                    left = try frameOfActions(hako)
+                    try check(left == whole, "they are where they were (\(whole), now \(left))")
+                    try checkShadowBelow(try await settledPicture(hako), launcher, left)
+
+                    try await Keyboard.type("hotkey")
+                    try await waitFound([setHotkey], hako)
+                    try await Keyboard.press(.enter)
+                    try await waitChoice("HakoOf1n1 のホットキー\(waiting)", hako)
+                    left = try frameOfActions(hako)
+                    try check(
+                        left.minY == whole.minY,
+                        "the choice of a hotkey starts where they did (\(whole), now \(left))")
+                    try await Keyboard.press(.escape)
+                    try await Keyboard.type("quit")
+                    try await waitFound(["終了", "強制終了"], hako)
+                    try await Keyboard.press(.escape)
+                    try await waitClosed(hako, launcher)
+                    let after = try await settledPicture(hako)
+                    try checkNoneBelow(after, launcher, whole)
+                    try checkCorners(after, hako, look)
+                }
+            }
+        }
+
+        @Test("what is typed right after Command+K is for the actions, each time")
+        func typesAtOnce() async throws {
+            try await withTestApps(Self.one) { apps in
+                try await apps.start("HakoOf1n1")
+                try await withHako(japanese) { hako in
+                    _ = try await showAgain(hako)
+                    try await listApps(1, hako)
+                    let launcher = try body(of: hako)
+                    for _ in 1...10 {
+                        try await Keyboard.press(.k, .maskCommand)
+                        try await Keyboard.type("uninstall", atOnce: true)
+                        try await waitFound([uninstall], hako)
+                        try check(
+                            Accessibility.view(of: hako)?.input == "hakoof1n",
+                            "none of it goes into the search"
+                                + " (\(Accessibility.view(of: hako) as Any))")
+                        let now = try body(of: hako)
+                        try check(now == launcher, "the launcher stays (\(launcher), now \(now))")
+                        try await Keyboard.press(.escape)
+                        try await waitClosed(hako, launcher)
+                    }
+                    try await Keyboard.press(.k, .maskCommand)
+                    try await Keyboard.type("hotkey", atOnce: true)
+                    try await Keyboard.press(.enter)
+                    try await waitChoice("HakoOf1n1 のホットキー\(waiting)", hako)
+                }
+            }
+        }
+
+        @Test("Japanese finds one while it is composed, and Enter ends the composing first")
+        func composes() async throws {
+            try await withTestApps(Self.one) { apps in
+                try await apps.start("HakoOf1n1")
+                try await withHako(japanese) { hako in
+                    _ = try await showAgain(hako)
+                    try await listApps(1, hako)
+                    let launcher = try body(of: hako)
+                    try await InputSource.withJapanese {
+                        // h o t t o, first once the actions show, and then right after the key.
+                        for atOnce in [false, true] {
+                            if atOnce {
+                                try await Keyboard.press(.k, .maskCommand)
+                            } else {
+                                try await openAll(hako)
+                            }
+                            try await Keyboard.type(codes: [4, 31, 17, 17, 31], atOnce: atOnce)
+                            try await waitFound([setHotkey], hako)
+                            try check(
+                                Accessibility.actionsInput(in: hako)?.text == "ほっと",
+                                "it is composed (\(Accessibility.actionsInput(in: hako) as Any))")
+                            try await Keyboard.press(.enter)
+                            try await holds(
+                                "Enter ends the composing alone", in: hako, for: .seconds(1)
+                            ) {
+                                Accessibility.actionsInput(in: hako)?.text == "ほっと"
+                                    && Accessibility.hotkeyChoice(in: hako) == nil
+                            }
+                            try await Keyboard.press(.enter)
+                            try await waitChoice("HakoOf1n1 のホットキー\(waiting)", hako)
+                            try await Keyboard.press(.k, .maskCommand)
+                            try await waitChoice(nil, hako)
+                            try await waitClosed(hako, launcher)
+                        }
+
+                        try await openAll(hako)
+                        try await Keyboard.type(codes: [4, 31])
+                        try await waitFound([setHotkey], hako)
+                        let actions = try frameOfActions(hako)
+                        try await Pointer.click(at: CGPoint(x: actions.minX - 60, y: actions.midY))
+                        try await Pointer.park()
+                        try await waitClosed(hako, launcher)
+                        try await holds(
+                            "none of what was composed goes into the search", in: hako,
+                            for: .seconds(1)
+                        ) { Accessibility.view(of: hako)?.input == "hakoof1n" }
+                    }
+                }
+            }
+        }
+
+        /// Waits until these actions alone are found, the first of them selected.
+        private func waitFound(_ names: [String], _ hako: Hako) async throws {
+            let listed = ["\(names[0]) リターン"] + names.dropFirst()
+            try await wait(
+                for: "\(names) alone are found", in: hako,
+                seen: "\(Accessibility.actions(in: hako) as Any)"
+            ) { Accessibility.actions(in: hako) == listed }
         }
 
         private func listApps(_ count: Int, _ hako: Hako) async throws {

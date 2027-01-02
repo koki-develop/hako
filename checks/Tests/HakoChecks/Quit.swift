@@ -129,9 +129,10 @@ private func discardingOnFailure(_ hako: Hako? = nil, _ body: () async throws ->
     }
 }
 
-/// Whether the actions are these, after the one that opens the app.
+/// Whether the actions are these, after the one that opens the app. The selected one says
+/// Enter after its name.
 func areActions(_ listed: [String], _ actions: [String]) -> Bool {
-    listed.first == "開く リターン" && listed.dropFirst().elementsEqual(actions)
+    listed.map { $0.replacing(" リターン", with: "") } == ["開く"] + actions
 }
 
 /// Shows the launcher, unless it shows, with the app first in its list and `others`
