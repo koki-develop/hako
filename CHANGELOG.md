@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.0](https://github.com/koki-develop/hako/compare/v0.38.0...v0.39.0) (2027-01-02)
+
+
+### 新機能
+
+* 書いた文を Claude で翻訳するウィンドウを追加 ([#442](https://github.com/koki-develop/hako/issues/442)) ([66af679](https://github.com/koki-develop/hako/commit/66af6792af018a8da0caa986dec23a0b61fa7301))
+
 ## [0.38.0](https://github.com/koki-develop/hako/compare/v0.37.1...v0.38.0) (2027-01-02)
 
 
