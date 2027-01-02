@@ -217,7 +217,7 @@ extension Checks {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
                 try await waitFocused("Hako の設定", hako, "the settings show")
-                let categories = ["一般", "アプリ", "クリップボード履歴", "絵文字と記号", "ウィンドウ"]
+                let categories = ["一般", "アプリ", "クリップボード履歴", "絵文字と記号", "ウィンドウ", "翻訳"]
                 for name in categories + ["GitHub", "ログイン時に起動"] {
                     try await Keyboard.press(.tab)
                     try await waitFocused(name, hako, "Tab is pressed")
@@ -240,7 +240,7 @@ extension Checks {
                 }
                 for name in [
                     "AI 機能", "ランチャーを開く \(Pressed.controlOptionK.name)", "ログイン時に起動", "GitHub",
-                    "ウィンドウ", "絵文字と記号", "クリップボード履歴",
+                    "翻訳", "ウィンドウ", "絵文字と記号", "クリップボード履歴",
                 ] {
                     try await Keyboard.press(.tab, .maskShift)
                     try await waitFocused(name, hako, "Shift+Tab is pressed")
@@ -248,7 +248,7 @@ extension Checks {
                 try await Keyboard.press(.space)
                 try await SettingsWindow.waitShown(
                     .clipboardHistory, hako, "Space is pressed on it")
-                for name in ["絵文字と記号", "ウィンドウ", "GitHub"] {
+                for name in ["絵文字と記号", "ウィンドウ", "翻訳", "GitHub"] {
                     try await Keyboard.press(.tab)
                     try await waitFocused(name, hako, "Tab is pressed")
                 }
