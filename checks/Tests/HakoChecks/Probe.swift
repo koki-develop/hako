@@ -1,0 +1,110 @@
+import Foundation
+import HakoDriver
+import Testing
+
+/// PROBE, not for merge: whether what a window shows is gone for a moment after all of it
+/// was there, with macOS opening windows with motion.
+extension Checks {
+    @Suite struct Probe {
+        static let look = MacLook(.dark, .white, reduceMotion: false)
+
+        @Test("the welcome", arguments: 1...24)
+        func first(_ round: Int) async throws {
+            let busy = round % 2 == 0
+            let name = "welcome \(round) \(busy ? "busy" : "idle")"
+            var hogs: [Process] = []
+            defer { for hog in hogs { hog.terminate() } }
+            var from = 0.0
+            do {
+                let looks = try await ShowLook.film { film in
+                    var frame = CGRect.zero
+                    try await withHako(
+                        japanese, first: true, look: Self.look, start: .opened,
+                        before: {
+                            if busy { hogs = try fill() }
+                            from = Frame.now()
+                        }
+                    ) { hako in
+                        try await WelcomeWindow.waitInFront(hako, "the window shows")
+                        try await pause(.seconds(2), while: "the window settles")
+                        frame = try WelcomeWindow.frame(of: hako)
+                        try await film.end(showing: frame)
+                    }
+                    return frame
+                }.filter { $0.time >= from }
+                tell(looks, name)
+            } catch {
+                notMeasured(name, error)
+            }
+        }
+
+        @Test("the settings", arguments: 1...8)
+        func settings(_ round: Int) async throws {
+            let busy = round % 2 == 0
+            var hogs: [Process] = []
+            defer { for hog in hogs { hog.terminate() } }
+            try await withHako(["--login"] + japanese, look: Self.look) { hako in
+                try await Record.waitStarted(hako)
+                if busy { hogs = try fill() }
+                for turn in 1...10 {
+                    let name = "settings \(round).\(turn) \(busy ? "busy" : "idle")"
+                    do {
+                        let looks = try await ShowLook.film { _ in
+                            try await MenuBar.choose("設定…", in: hako)
+                            try await SettingsWindow.waitInFront(hako, "the settings open")
+                            try await pause(.milliseconds(1200), while: "the settings settle")
+                            return try SettingsWindow.frame(of: hako)
+                        }
+                        tell(looks, name)
+                    } catch {
+                        notMeasured(name, error)
+                    }
+                    if !SettingsWindow.windows(of: hako).isEmpty {
+                        try SettingsWindow.close(hako)
+                        try await SettingsWindow.waitClosed(hako, "the settings close")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Takes all processors, twice over.
+private func fill() throws -> [Process] {
+    try (0..<(2 * ProcessInfo.processInfo.activeProcessorCount)).map { _ in
+        let hog = Process()
+        hog.executableURL = URL(fileURLWithPath: "/usr/bin/yes")
+        hog.standardOutput = FileHandle.nullDevice
+        try hog.run()
+        return hog
+    }
+}
+
+private func tell(_ unsorted: [ShowLook], _ name: String) {
+    let looks = unsorted.sorted { $0.time < $1.time }
+    guard let settled = looks.last, settled.edges > 0 else {
+        say("PROBE \(name) NOT MEASURED no frame")
+        return
+    }
+    let shown = looks.filter(\.shown)
+    let whole = shown.firstIndex { Double($0.edges) >= 0.8 * Double(settled.edges) }
+    let gone = whole.map { at in
+        shown[at...].filter { Double($0.edges) < 0.5 * Double(settled.edges) }
+    }
+    let start = shown.first?.time ?? 0
+    let list = shown.prefix(40).map {
+        String(format: "%.3f:%d/%d", $0.time - start, $0.edges, $0.grey)
+    }.joined(separator: " ")
+    let verdict = (gone ?? []).isEmpty ? "ok" : "GONE \(gone!.count)"
+    let firstWhole = whole.map { $0 == 0 ? "first" : "at \($0)" } ?? "never"
+    say("PROBE \(name) \(verdict) whole \(firstWhole) of \(shown.count) edges \(settled.edges)")
+    say("PROBE \(name) \(list)")
+    let text = (try? Record.text()) ?? ""
+    let waited = text.split(separator: "\n").last { $0.contains("after the window was asked for") }
+    if let waited { say("PROBE \(name) \(waited.suffix(90))") }
+}
+
+private func notMeasured(_ name: String, _ error: any Error) {
+    let what = String("\(error)".prefix(300))
+    say("PROBE \(name) NOT MEASURED \(what)")
+}
