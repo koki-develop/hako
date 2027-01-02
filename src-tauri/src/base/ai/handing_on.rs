@@ -89,6 +89,12 @@ mod tests {
         assert_eq!(handed, Err("busy".into()));
         assert_eq!(did, ["the Bots are held", "the Bots go on"]);
 
+        let null = File::open("/dev/null").unwrap();
+        let with_pipes = |give: Give| give(json!(2), Some([&null, &null]));
+        let (handed, did) = hand_on(with_pipes, &mut |_, _| Ok(()));
+        assert!(handed.is_err());
+        assert_eq!(did, ["the Bots are held", "the Bots go on"]);
+
         let (handed, did) = hand_on(|give| give(json!(2), None), &mut |_, _| Err("no".into()));
         assert_eq!(handed, Err("no".into()));
         assert_eq!(did.last(), Some(&"the Bots go on"));

@@ -11,7 +11,8 @@
 //!    anything fails before, it goes on, and the next one ends without having touched
 //!    anything.
 //!
-//! What is given has to be read by every later Hako, so it is only added to.
+//! What is given has to be read by every later Hako, so it is only added to, and an earlier
+//! form stays in `Got`.
 
 mod platform;
 

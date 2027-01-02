@@ -56,7 +56,11 @@ pub trait Feature: Send + Sync {
 
     /// Has `give` give all that it has running to the next Hako, which takes the place of
     /// this one, and holds it until `give` is done. After that nothing of it is touched here.
-    /// When it fails, all goes on here.
+    /// When it fails, all goes on here. `give` is called once, also with nothing to give, and
+    /// what it says is the answer: without that, this Hako would end and the next one too.
+    ///
+    /// The features after this one hand on theirs in `give`, and may ask the main thread for
+    /// something. So only the last one may hold what the main thread can wait for.
     fn hand_on(&self, app: &AppHandle, give: Give) -> Handed;
 
     /// They are off: ends all that it has running, and comes back once nothing of it

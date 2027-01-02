@@ -79,10 +79,14 @@
   white-space: nowrap;
 }
 
-.menu svg {
-  flex: none;
+.menu > div svg {
   width: 12px;
   height: 12px;
+}
+
+/* A picture that has colours of its own keeps them. */
+:where(.menu svg) {
+  flex: none;
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;

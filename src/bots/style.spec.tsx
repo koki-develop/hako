@@ -110,6 +110,15 @@ test("the pointer stays an arrow over the rows of a menu, and is a hand over wha
   expect(new Set(rows.map(cursorOf))).toEqual(new Set(["default"]));
 });
 
+// The menu draws its own check mark with a line, which these have none of.
+test("the marks to choose from have no line around them", () => {
+  render(<MarkPicker mark={0} onMark={() => {}} onLeave={() => {}} />);
+  fireEvent.click(screen.getByRole("button"));
+  const marks = [...document.querySelectorAll('[role="menuitemradio"] .bot-mark')];
+  const strokes = marks.map((mark) => getComputedStyle(mark).getPropertyValue("stroke"));
+  expect(new Set(strokes)).toEqual(new Set(["none"]));
+});
+
 test("the pointer stays an arrow over a row of a menu that deletes", () => {
   const nothing = () => {};
   render(

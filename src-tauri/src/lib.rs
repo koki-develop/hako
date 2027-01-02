@@ -94,7 +94,8 @@ pub fn run() {
     // database is open, in setup.
     let usage = Arc::new(support::usage::Usage::default());
     let remembered = Arc::clone(&usage);
-    // Every feature that works in Claude Code is registered here.
+    // Every feature that works in Claude Code is registered here, the Bots last
+    // (`Feature::hand_on`).
     let ai_features: Vec<Box<dyn base::ai::Feature>> = vec![
         #[cfg(feature = "claude-code")]
         Box::new(features::bots::screen::Feature),
