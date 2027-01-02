@@ -25,20 +25,25 @@ cold() {
 style() { defaults write -g AppleIconAppearanceTheme "$1"; killall cfprefsd; sleep 1; }
 
 measure() {
-  local how
+  local how app
   part "one that takes long and 8 others, cold: in turn on one thread, then on two"
-  for _ in 1 2 3 4; do
-    cold; at_most 60 "$p" beside 0
-    cold; at_most 60 "$p" beside 1
+  for _ in 1 2 3 4 5; do
+    for app in /System/Applications/Shortcuts.app /System/Library/ExtensionKit/Extensions/AboutExtension.appex; do
+      for how in 0 1; do
+        cold
+        at_most 60 "$p" beside "$how" "$app"
+      done
+    done
   done
-  part "as after a new style: the Dock and the Finder ask for theirs at the same time"
+  part "the same in Tinted, with the Dock and the Finder at it too"
   style TintedLight
-  for _ in 1 2 3 4 5 6; do
-    for how in "0 goon" "1 goon" "1 pause" "4 pause"; do
-      cold
-      killall Dock Finder
-      # shellcheck disable=SC2086 # two arguments
-      at_most 60 "$p" ask $how 3
+  for _ in 1 2 3 4; do
+    for app in /System/Applications/Shortcuts.app /System/Library/ExtensionKit/Extensions/AboutExtension.appex; do
+      for how in 0 1; do
+        cold
+        killall Dock Finder
+        at_most 60 "$p" beside "$how" "$app"
+      done
     done
   done
   part "end"

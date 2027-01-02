@@ -200,6 +200,37 @@ case "ask":  // ask <threads for what is asked, 0 for the one there is> <wait: w
   print(
     "ask threads=\(threads) \(pauses ? "pause" : "go on") ahead=\(aheadMade) own-cpu=\(ms(cpuOfProcess())) first/last of 8: "
       + waited.map { "\(ms($0.min()!))/\(ms($0.max()!))" }.joined(separator: " "))
+case "beside":  // beside <whether the one that takes long has a thread of its own> <that one> <its app>
+  let heavy = args[2]
+  let others = apps().filter { $0.hasPrefix("/System/Applications/") && $0 != heavy }.prefix(8)
+  // So that it is not the start of the agent that takes long.
+  _ = make("/System/Applications/Chess.app", side: 56, dark: false)
+  let start = now()
+  let long = DispatchGroup()
+  var longTook = 0.0
+  let makeLong = {
+    _ = make(heavy, side: 56, dark: false)
+    longTook = now() - start
+  }
+  if args[1] == "1" {
+    long.enter()
+    Thread.detachNewThread {
+      makeLong()
+      long.leave()
+    }
+    usleep(20_000)
+  } else {
+    makeLong()
+  }
+  var at: [String] = []
+  for other in others {
+    _ = make(other, side: 56, dark: false)
+    at.append(ms(now() - start))
+  }
+  long.wait()
+  print(
+    "beside own-thread=\(args[1]) \((heavy as NSString).lastPathComponent) long=\(ms(longTook)) others done at: \(at.joined(separator: " "))"
+  )
 default:
   fatalError("no such case")
 }
