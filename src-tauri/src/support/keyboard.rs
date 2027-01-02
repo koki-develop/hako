@@ -1,5 +1,5 @@
-//! The keyboard: what its keys type in the layout the user has, and pressing
-//! the keys that paste in the app that has it.
+//! The keyboard: what its keys type in the layout the user has, pressing the keys that
+//! paste in the app that has it, and whether that app keeps them from all others.
 
 use std::thread;
 use std::time::Duration;
