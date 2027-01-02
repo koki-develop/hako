@@ -66,7 +66,7 @@ export function Actions({ actions, pending = false, first = 0, onClose, onResize
     if (!pending) setPlaced(true);
   }, [pending]);
 
-  // The window may have no room for it yet, and the page would scroll to show it.
+  // Nothing is to move for it.
   useLayoutEffect(() => inputRef.current!.focus({ preventScroll: true }), []);
   useLayoutEffect(() => takesPlace(rootRef.current!), []);
 

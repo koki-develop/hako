@@ -23,8 +23,8 @@ export function ActionsQuestion({ question, answers, onBack, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState(-1);
 
-  // Assistive technology says what has the keyboard, so the selected answer does. The window may
-  // have no room for it yet, and the page would scroll to show it.
+  // Assistive technology says what has the keyboard, so the selected answer does. Nothing is
+  // to move for it.
   useLayoutEffect(() => {
     const menu = menuRef.current!;
     const items = menu.querySelectorAll<HTMLElement>('[role="menuitem"]');

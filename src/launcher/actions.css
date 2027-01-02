@@ -20,8 +20,8 @@
   bottom: auto;
 }
 
-/* The input has the keyboard before there is anything to show. It is in the window: the page would
-   scroll to one outside it as something is typed. */
+/* The input has the keyboard before there is anything to show. It is in the window until that has
+   room for more. */
 .launcher > .actions-place[data-pending] {
   top: 0;
   bottom: auto;

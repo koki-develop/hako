@@ -37,25 +37,14 @@ public struct Stillness: Sendable, CustomStringConvertible {
             let pixels = (Int(part.minY)..<Int(part.maxY)).flatMap { y in
                 (Int(part.minX)..<Int(part.maxX)).map { x in shown.brightness(x, y) }
             }
-            let rows = stride(from: 0, to: shown.height, by: 4).map { y in
-                let sum = (Int(part.minX)..<Int(part.maxX)).map { shown.brightness($0, y) / 1000 }
-                return String(format: "%02x", sum.reduce(0, +) / sum.count)
-            }.joined()
-            return (time: shown.time, pixels: pixels, rows: rows)
+            return (time: shown.time, pixels: pixels)
         }
         let (frames, _) = try await Film.take("the film of what stays", scale: 1, keep: look) {
             film in
             try await wait(for: "the film starts", seen: "no frame") { !film.shots.isEmpty }
             try await body()
         }
-        let still = Stillness(frames.map { (time: $0.time, pixels: $0.pixels) })
-        if still.farthest > 24 {
-            let bad = still.frame - 1
-            for at in max(0, bad - 3)...min(frames.count - 1, bad + 3) {
-                say("PROBE \(at) \(at == bad ? "BAD" : "") \(frames[at].time) \(frames[at].rows)")
-            }
-        }
-        return still
+        return Stillness(frames)
     }
 
     public var description: String {

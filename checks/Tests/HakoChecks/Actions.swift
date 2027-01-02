@@ -26,8 +26,8 @@ extension Checks {
         @Test(
             "the launcher stays as it is while the actions show, below it or over the list",
             arguments: [
-                (5, true, true), (5, true, false), (6, true, true), (6, true, false),
-                (4, true, true), (4, true, false),
+                (1, true, true), (1, true, false), (5, true, true), (5, true, false),
+                (6, true, true), (7, false, true), (7, false, false),
             ])
         func staysAsItIs(_ count: Int, _ isBelow: Bool, _ reduceMotion: Bool) async throws {
             let make = { try Self.make(count) }
@@ -45,12 +45,10 @@ extension Checks {
 
                     // The start of what was typed, away from the caret.
                     let typed = CGRect(x: before.minX + 20, y: before.minY, width: 40, height: 60)
-                    let heard = try await Announcements.start(hako)
                     let moved = try await Stillness.film(of: typed) {
                         try await openAll(hako)
                         try await pause(.milliseconds(500), while: "the actions show")
                     }
-                    say("PROBE \(count) \(moved) \(before) \(heard.texts)")
                     try check(
                         moved.farthest <= 24,
                         "what was typed stays where it is (it changed by \(moved))")
