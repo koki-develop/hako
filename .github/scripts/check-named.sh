@@ -91,7 +91,7 @@ if [[ "$names" == *appCopied* ]]; then
   sudo pkill -INT dtrace || true
   sleep 3
   echo "=== asked for, an app or by Hako"
-  grep -E '\.app|hako ' /tmp/ext.out | grep -v UserClient | tail -n 200
+  grep -E '\.app[]/]|[0-9] hako ' /tmp/ext.out | grep -v UserClient | head -n 300
   echo "=== all: $(wc -l </tmp/ext.out)"
   sort /tmp/ext.err | uniq -c | head -5
 fi
