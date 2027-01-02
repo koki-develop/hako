@@ -163,7 +163,14 @@ mod imp {
                 Err(_) => return None,
             };
             let Some(element) = element.map(|one| accessibility::in_time(one, WAIT)) else {
-                return self.have_copied(true);
+                let copied = self.have_copied(true)?;
+                // Safari says where it is once it was asked for the first time, which was now.
+                self.find_copied();
+                let at = self.part.as_ref().and_then(Part::in_sight);
+                return Some(Selected {
+                    at: at.unwrap_or(copied.at),
+                    ..copied
+                });
             };
             // Firefox has its window have the keyboard.
             if accessibility::is_a_window(&element) == Ok(true) {
