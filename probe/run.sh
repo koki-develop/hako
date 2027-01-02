@@ -89,13 +89,14 @@ if wants code; then
   "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" --user-data-dir "$work/code" \
     --extensions-dir "$work/extensions" --use-mock-keychain "$work/files/text.txt"
   sleep 8
-  # macOS asks before it opens what was downloaded.
+  # macOS asks before it opens what was downloaded, and the first start forgets the file.
   osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1'
   sleep 10
-  # The first start, which is asked about, forgets the file.
+  pkill -f 'Visual Studio Code.app/Contents/MacOS/'
+  sleep 4
   "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" --user-data-dir "$work/code" \
     --extensions-dir "$work/extensions" --use-mock-keychain "$work/files/text.txt"
-  sleep 10
+  sleep 15
   pid="$(pgrep -fo 'Visual Studio Code.app/Contents/MacOS/')"
   LIMIT=200 probe code "$pid" "VS Code"
   pkill -f 'Visual Studio Code.app'
