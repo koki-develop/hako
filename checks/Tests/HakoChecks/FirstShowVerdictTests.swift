@@ -163,6 +163,47 @@ import Testing
         #expect(failure?.contains("\n13.000 ") == false)
     }
 
+    /// What the welcome had on a Mac of CI as macOS opened it with motion: the window from a
+    /// smaller picture of it, and then in full.
+    static let small: Kind = (true, false, 1541, 61)
+    static let grown: Kind = (true, true, 1865, 61)
+    static let bare: Kind = (true, true, 17, 50)
+
+    static func problemsWithMotion(_ kinds: [Kind]) -> [String] {
+        let looks = kinds.enumerated().map { look(Double($0.offset + 1), $0.element) }
+        return FirstShowVerdict(looks, motion: true).problems(of: "the welcome")
+    }
+
+    @Test("passes when macOS opens the window with motion")
+    func opensWithMotion() {
+        #expect(
+            Self.problemsWithMotion([Self.desktop, Self.small, Self.grown, Self.grown]).isEmpty)
+        #expect(
+            Self.problems([Self.look(1, Self.small), Self.look(2, Self.grown)]).first?
+                .contains("in 1 of 2 frames") == true)
+    }
+
+    @Test("fails when what the window shows is gone for a moment")
+    func goneForAMoment() {
+        let problems = Self.problemsWithMotion([Self.small, Self.grown, Self.bare, Self.grown])
+        #expect(problems.first?.contains("in 1 of 4 frames, first at 3.000") == true)
+    }
+
+    @Test("fails when the window opens with motion and nothing on it")
+    func opensBare() {
+        let bareSmall: Kind = (true, false, 12, 50)
+        let problems = Self.problemsWithMotion([bareSmall, Self.bare, Self.grown])
+        #expect(problems.first?.contains("in 2 of 3 frames, first at 1.000") == true)
+    }
+
+    @Test("fails when nothing comes on the window")
+    func neverWhole() {
+        let empty: Kind = (true, true, 0, 50)
+        #expect(
+            Self.problemsWithMotion([Self.desktop, empty]).first?.contains("does not measure it")
+                == true)
+    }
+
     /// The files with the pictures are not at hand to all who read the log.
     @Test("draws the first wrong frame and the last in letters")
     func sketches() {

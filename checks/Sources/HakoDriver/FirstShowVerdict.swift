@@ -284,15 +284,24 @@ public struct FirstShowVerdict {
     /// settled one. On a Mac of CI, whole settings had none, and settings that
     /// lacked their version alone had 58.
     static let unlike = 10
+    /// The share of the edges of the settled window a frame needs when macOS opens it with
+    /// motion, from a smaller picture of it. In 349 films on the Macs of CI, a frame had 82% and
+    /// more, or 2% and less when what the page shows was gone.
+    static let opening = 0.5
 
     public let looks: [ShowLook]
     /// Whether the window shows nothing that comes later or changes by itself,
     /// so that each frame is like the settled one.
     let still: Bool
+    /// Whether macOS opens the window with motion, so that it is not as large from its
+    /// first frame as it is once it has settled. What its page shows has to be there all
+    /// the same, and to stay.
+    let motion: Bool
 
-    public init(_ looks: [ShowLook], still: Bool = false) {
+    public init(_ looks: [ShowLook], still: Bool = false, motion: Bool = false) {
         self.looks = looks.sorted { $0.time < $1.time }
         self.still = still
+        self.motion = motion
     }
 
     /// The frames of the launcher on the screen.
@@ -303,9 +312,9 @@ public struct FirstShowVerdict {
         guard let settled = looks.last else { return [] }
         return shown.filter { look in
             let share = Double(look.edges) / Double(settled.edges)
-            if !look.top || !look.bottom { return true }
+            if !motion && (!look.top || !look.bottom) { return true }
             if look.grey >= settled.grey + Self.fading { return share < Self.fadingContent }
-            return share < Self.content
+            return share < (motion ? Self.opening : Self.content)
                 || (still && look.picture.unlike(settled.picture) > Self.unlike)
         }
     }

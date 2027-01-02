@@ -130,6 +130,10 @@ extension Checks {
                 try await holds("it stays there", in: hako, for: .seconds(2)) {
                     BotsWindow.windows(of: hako).isEmpty && Desktop.isInFront("TextEdit")
                 }
+                // Once for each time it opened: nobody sees it in the Dock.
+                try await Record.wait(
+                    for: "its page is let go there too", in: hako,
+                    lines: "the page of bots is no longer kept running", count: 3)
                 try await waitHotkeys(hako, starts: 3)
                 try await openBots(hako)
                 try await waitText("Said before.", hako, "it comes out of the Dock whole")
