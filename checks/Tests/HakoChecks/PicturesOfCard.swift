@@ -182,6 +182,7 @@ extension Checks {
                 try await TranslationCard.waitShows(
                     short, hako, "it is translated", timeout: .seconds(120))
                 try await show("replace", mode)
+                try await TranslationCard.waitToPress("置き換える", in: hako)
                 try await Keyboard.press(.enter)
                 let replaced = whole.replacingOccurrences(of: paragraphs[0], with: short)
                 try await TextEdit.wait(toHold: replaced, in: hako, "it is replaced")
@@ -206,6 +207,7 @@ extension Checks {
                 print(
                     "CARET card", TranslationCard.texts(in: hako),
                     TranslationCard.frame(of: hako) ?? .zero)
+                try await TranslationCard.waitToPress("置き換える", in: hako)
                 try await Keyboard.press(.enter)
                 try await wait(for: "the card is small", in: hako) {
                     TranslationCard.frame(of: hako).map { $0.width < 200 } ?? false
@@ -238,6 +240,7 @@ extension Checks {
                     }
                 }
                 try await show("chat-replace", mode)
+                try await TranslationCard.waitToPress("置き換える", in: hako)
                 try await TranslationCard.press("置き換える", in: hako)
                 try await wait(for: "the card is small", in: hako) {
                     TranslationCard.frame(of: hako).map { $0.width < 200 } ?? false
@@ -253,6 +256,7 @@ extension Checks {
                 try await Keyboard.press(.j, .maskCommand)
                 try await TranslationCard.waitShows(
                     short, hako, "it is translated", timeout: .seconds(120))
+                try await TranslationCard.waitToPress("置き換える", in: hako)
                 try await TranslationCard.press("置き換える", in: hako)
                 try await wait(for: "it failed", in: hako, timeout: .seconds(20)) {
                     TranslationCard.texts(in: hako).contains("置き換えに失敗しました。")
