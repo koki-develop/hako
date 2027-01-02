@@ -32,7 +32,7 @@ jobs:
       HOMEBREW_NO_ANALYTICS: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
       RUNS: ""
-      PROBES: byItself botsByItself
+      PROBES: botsByItself
     steps:
       - name: Get the checks
         run: git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .

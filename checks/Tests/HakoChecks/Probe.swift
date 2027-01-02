@@ -51,7 +51,7 @@ private func askBot(_ question: String, _ hako: Hako, in version: String) async 
     var ran: Set<String> = []
     try await wait(
         for: "the Bot answers \"\(question)\"", in: hako, timeout: .seconds(120),
-        seen: "\(BotsWindow.texts(in: hako)), run: \(ran)"
+        every: .milliseconds(50), seen: "\(BotsWindow.texts(in: hako)), run: \(ran)"
     ) {
         ran.formUnion(try claudeCodesRunning())
         return answers() > before
@@ -59,7 +59,9 @@ private func askBot(_ question: String, _ hako: Hako, in version: String) async 
     let kept = try FileManager.default.contentsOfDirectory(
         atPath: try Remembered.folder().appending(path: "claude-code").path)
     say("--- Claude Code for \"\(question)\": run \(ran.sorted()), kept \(kept.sorted())")
-    try check(ran.contains(version), "the Bot did not run Claude Code \(version): \(ran)")
+    // It runs for less than a second, which can fall between two looks.
+    try check(ran.isSubset(of: [version]), "the Bot ran another Claude Code: \(ran)")
+    try check(kept.contains(version), "Hako did not get Claude Code \(version): \(kept)")
     try BotsWindow.close(hako)
     try await BotsWindow.waitClosed(hako, "the window of the Bots closes")
 }
