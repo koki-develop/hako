@@ -19,8 +19,9 @@ export type Lack = "ai" | "permission";
 // icon is the address the picture is asked for at, which Rust answers. Its place
 // says where it is when the name alone does not, and an item is inside when it is
 // a part of something that is listed too, as a setting is of its pane. One that
-// lacks something cannot run: running it has Rust ask the user for that. Most items open as they are run, and the others do something at
-// once. Only what has actions, or can have a hotkey, lists them. Its hotkey is what the one that does the same
+// lacks something cannot run: running it has Rust ask the user for that. Most items
+// open as they are run, and the others do something at once. Only what has actions,
+// or can have a hotkey, lists them. Its hotkey is what the one that does the same
 // reads as, such as "⌥ Space", or null without one.
 export type Hit = {
   id: string;

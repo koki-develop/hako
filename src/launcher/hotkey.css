@@ -21,7 +21,7 @@
 }
 
 /* A long name gives way to the text around it. */
-.hotkey-of {
+.hotkey-what {
   overflow: hidden;
   text-overflow: ellipsis;
 }

@@ -91,7 +91,7 @@ export function ChooseHotkey(props: Props) {
     >
       <p className="hotkey-title">
         <span id={titleId} className="hotkey-of">
-          <span className="hotkey-of">{title}</span>
+          <span className="hotkey-what">{title}</span>
           <span>{rest}</span>
         </span>
         {!chosen && hotkey && (
