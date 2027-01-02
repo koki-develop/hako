@@ -129,7 +129,7 @@ if found == nil {
     let status = AXUIElementSetAttributeValue(app, key as CFString, kCFBooleanTrue)
     let start = now()
     var tries = 0
-    while found == nil && now() - start < 4000 {
+    while found == nil && now() - start < (key == "AXEnhancedUserInterface" ? 9000 : 2500) {
       rest(250)
       tries += 1
       found =
@@ -139,6 +139,32 @@ if found == nil {
   }
 }
 guard let (how, read) = found, let first = read() else {
+  if let w = asElement(get(app, "AXFocusedWindow")) ?? asElement(get(app, "AXMainWindow")) {
+    print("  window: \(get(w, "AXTitle") as? String ?? "?")")
+    if let a = area(w) {
+      var names: CFArray?
+      AXUIElementCopyParameterizedAttributeNames(a, &names)
+      print(
+        "  web area \(get(a, "AXTitle") as? String ?? "?") \(String(describing: get(a, "AXURL"))): \(names as? [String] ?? [])"
+      )
+      func leaf(_ e: AXUIElement, _ d: Int) {
+        if d > 7 { return }
+        for c in (get(e, "AXChildren") as? [AXUIElement] ?? []).prefix(60) {
+          if let r = get(c, "AXSelectedTextRange") {
+            var v = CFRange()
+            AXValueGetValue(r as! AXValue, .cfRange, &v)
+            if v.length > 0 {
+              print(
+                "    \(role(c)) depth \(d): range \(v), bounds \(String(describing: byRange(c)))")
+              return
+            }
+          }
+          leaf(c, d + 1)
+        }
+      }
+      leaf(a, 0)
+    }
+  }
   print("  RESULT: no bounds")
   exit(0)
 }
@@ -244,7 +270,7 @@ if page.count > 10, let lastSeen = seen.last, let lastPage = page.last {
   }
   // The delay that fits best, and how far off a read is.
   var best = (0.0, Double.infinity)
-  for d in stride(from: -40.0, through: 200, by: 2) {
+  for d in stride(from: -40.0, through: 900, by: 4) {
     let e = seen.map { abs($0.1 - off - at($0.0 - d)) }.reduce(0, +) / Double(seen.count)
     if e < best.1 { best = (d, e) }
   }
@@ -252,6 +278,22 @@ if page.count > 10, let lastSeen = seen.last, let lastPage = page.last {
   let errors = moving.map { abs($0.1 - off - at($0.0)) }
   print(
     "  against the page (\(page.count) scroll events): delay \(f(best.0)) ms (left over \(f(best.1)) px), off while moving: median \(f(middle(errors))) px, p95 \(f(middle(errors, 0.95))) px"
+  )
+  // Going by the wheel instead: where it would be by the sum of the deltas so far.
+  var sum = 0.0
+  var guess: [(Double, Double)] = []
+  for (t, d) in turned {
+    sum += d
+    guess.append((t, sum))
+  }
+  var off2: [Double] = []
+  for (t, y) in page {
+    if let g = guess.last(where: { $0.0 <= t }) {
+      off2.append(abs(g.1 - (y - page[0].1) - (guess.first?.1 ?? 0)))
+    }
+  }
+  print(
+    "  by the wheel: \(turned.count) events, off from the page: median \(f(middle(off2))) px, p95 \(f(middle(off2, 0.95))) px, at the end \(f(abs(sum - (lastPage.1 - page[0].1) - (guess.first?.1 ?? 0)))) px"
   )
 } else {
   print("  the page told of \(page.count) scroll events")
@@ -270,6 +312,48 @@ for _ in 0..<60 {
 }
 rest(700)
 print("  back: \(read().map { "\($0)" } ?? "nil"), at first \(first)")
+
+// 4b. The window dragged by its title bar with the mouse.
+func windowFrame() -> CGRect? {
+  let list =
+    CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+  for w in list
+  where w[kCGWindowOwnerPID as String] as? pid_t == pid && w[kCGWindowLayer as String] as? Int == 0
+  {
+    if let b = w[kCGWindowBounds as String] as? NSDictionary,
+      let r = CGRect(dictionaryRepresentation: b as CFDictionary), r.height > 200
+    {
+      return r
+    }
+  }
+  return nil
+}
+func mouse(_ type: CGEventType, _ p: CGPoint) {
+  CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)?.post(
+    tap: .cghidEventTap)
+}
+if let w0 = windowFrame(), let r0 = read() {
+  let from = CGPoint(x: w0.maxX - (name == "Chrome" ? 120 : 20), y: w0.minY + 12)
+  mouse(.mouseMoved, from)
+  rest(200)
+  mouse(.leftMouseDown, from)
+  rest(200)
+  var gaps: [Double] = []
+  for i in 1...60 {
+    mouse(.leftMouseDragged, CGPoint(x: from.x + Double(i) * 2, y: from.y + Double(i)))
+    rest(16)
+    if let r = read(), let w = windowFrame() {
+      gaps.append(
+        Double(hypot(r.minX - r0.minX - (w.minX - w0.minX), r.minY - r0.minY - (w.minY - w0.minY))))
+    }
+  }
+  let held = windowFrame()
+  mouse(.leftMouseUp, CGPoint(x: from.x + 120, y: from.y + 60))
+  rest(600)
+  print(
+    "  dragged: window went \(f(Double((held?.minX ?? w0.minX) - w0.minX))) px right while held; text behind its window: median \(f(middle(gaps))) px, max \(f(gaps.max() ?? .nan)) px; after: \(read().map { "\($0.origin)" } ?? "nil")"
+  )
+}
 
 // 5. The window moved.
 if let w = asElement(get(app, "AXFocusedWindow")) ?? asElement(get(app, "AXMainWindow")) {

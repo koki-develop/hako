@@ -28,17 +28,15 @@ measure() {
 
 seq -f 'Line %g. Most people open a new tool expecting it to work the way the last one did.' 1 400 >"$work/text.txt"
 # The browsers by their binaries: `open` never came back for a Chrome with arguments.
-for kind in text area; do
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --no-first-run --no-default-browser-check \
-    "--user-data-dir=$work/chrome-$kind" --use-mock-keychain "$(url Chrome "$kind")" >/dev/null 2>&1 &
-  measure Chrome "Google Chrome" "$kind" "Google Chrome"
-done
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --no-first-run --no-default-browser-check \
+  "--user-data-dir=$work/chrome" --use-mock-keychain "$(url Chrome text)" >/dev/null 2>&1 &
+measure Chrome "Google Chrome" text "Google Chrome"
 
-npm install --prefix "$work" --no-audit --no-fund electron@45.8.2 >/dev/null 2>&1
-for kind in text area; do
-  PROBE_URL="$(url Electron "$kind")" "$work/node_modules/.bin/electron" electron.js >/dev/null 2>&1 &
-  measure Electron Electron "$kind" Electron.app
-done
+npm install --prefix "$work" --no-audit --no-fund electron@45.8.2 2>&1 | tail -3
+PROBE_URL="$(url Electron text)" "$work/node_modules/.bin/electron" --use-mock-keychain "$PWD/electron.js" \
+  >"$work/electron.txt" 2>&1 &
+measure Electron Electron text Electron.app
+head -c 1500 "$work/electron.txt"
 
 mkdir "$work/firefox"
 /Applications/Firefox.app/Contents/MacOS/firefox -profile "$work/firefox" -no-remote "$(url Firefox text)" >/dev/null 2>&1 &
@@ -46,6 +44,6 @@ measure Firefox firefox text Firefox.app
 
 open -a TextEdit "$work/text.txt"
 measure TextEdit TextEdit text TextEdit.app
-open -a Safari "$(url Safari area)"
-measure Safari Safari area Safari
+open -a Safari "$(url Safari text)"
+measure Safari Safari text Safari
 kill %1
