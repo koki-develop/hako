@@ -104,6 +104,27 @@ extension Checks {
             }
         }
 
+        @Test func whatScrollsSays() async throws {
+            try await with(.light, short) { hako in
+                try await openText()
+                try TextEdit.select(paragraphs[0])
+                tell("TextEdit", try TextEdit.process())
+                let at = try TextEdit.frame()
+                try await Pointer.wheel(at: CGPoint(x: at.midX, y: at.midY), pixels: -60)
+                try await pause(.seconds(2), while: "it scrolls")
+                tell("TextEdit scrolled", try TextEdit.process())
+                try await Browser.open(html: page, ready: "page-ready")
+                defer { try? Browser.quit() }
+                try await Keyboard.type("s")
+                try await pause(.seconds(2), while: "it is selected")
+                tell(
+                    "Safari",
+                    NSRunningApplication.runningApplications(
+                        withBundleIdentifier: "com.apple.Safari"
+                    ).first?.processIdentifier)
+            }
+        }
+
         @Test func goesWithTheTextInTextEdit() async throws {
             try await with(.light, short) { hako in
                 try await openText()
@@ -205,4 +226,36 @@ private func show(_ name: String, _ mode: MacLook.Mode) async throws {
     let file = FileManager.default.temporaryDirectory.appending(path: "picture-\(name).png")
     try Screen.shootAll(to: file)
     print("PICTURE \(name)-\(mode.rawValue) \(try Data(contentsOf: file).base64EncodedString())")
+}
+
+private func tell(_ name: String, _ process: pid_t?) {
+    guard let process else { return }
+    func read(_ one: AXUIElement, _ what: String) -> AnyObject? {
+        var value: AnyObject?
+        AXUIElementCopyAttributeValue(one, what as CFString, &value)
+        return value
+    }
+    func frame(_ one: AXUIElement) -> CGRect {
+        var origin = CGPoint.zero
+        var size = CGSize.zero
+        if let value = read(one, "AXPosition") {
+            AXValueGetValue(value as! AXValue, .cgPoint, &origin)
+        }
+        if let value = read(one, "AXSize") { AXValueGetValue(value as! AXValue, .cgSize, &size) }
+        return CGRect(origin: origin, size: size)
+    }
+    var one = read(AXUIElementCreateApplication(process), "AXFocusedUIElement")
+    while let element = one.map({ $0 as! AXUIElement }) {
+        let bar = read(element, "AXVerticalScrollBar").map { frame($0 as! AXUIElement) }
+        print("SAYS \(name)", read(element, "AXRole") ?? "-", frame(element), bar ?? "no bar")
+        if let range = read(element, "AXSelectedTextRange") {
+            var bounds: AnyObject?
+            AXUIElementCopyParameterizedAttributeValue(
+                element, "AXBoundsForRange" as CFString, range, &bounds)
+            var at = CGRect.zero
+            if let bounds { AXValueGetValue(bounds as! AXValue, .cgRect, &at) }
+            print("SAYS text", at)
+        }
+        one = read(element, "AXParent")
+    }
 }
