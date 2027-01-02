@@ -17,9 +17,12 @@ use tauri::AppHandle;
 
 use super::reading::app_in_front;
 use crate::base::copying::{self, ForHako};
+use crate::support::clipboard::image;
 use crate::support::clipboard::message::{self, Content, End, Received, Sender};
-use crate::support::clipboard::{self, Board, CONCEALED, FILE, General, OF_WEB_APPS, Put, TEXT};
-use crate::support::keyboard;
+use crate::support::clipboard::{
+    self, Board, CONCEALED, FILE, General, OF_THE_FINDER, OF_WEB_APPS, Put, TEXT,
+};
+use crate::support::keyboard::{self, Letter};
 use crate::support::system::{end_this_process_after, on_main_thread};
 
 /// What Hako is started with to read the clipboard, followed by what of it and by the count
@@ -34,7 +37,7 @@ const NEXT: &str = "next";
 const LIMIT: Duration = Duration::from_secs(1);
 
 /// How long an app has to copy. The slowest of Safari, Chrome, Firefox and Electron took
-/// 115 ms.
+/// 149 ms.
 const COPIES_WITHIN: Duration = Duration::from_millis(300);
 /// How long what is copied after that is still put away.
 const COPIES_LATE_WITHIN: Duration = Duration::from_secs(1);
@@ -103,15 +106,14 @@ pub fn selected(app: &AppHandle, process: i32) -> Option<Copied> {
     let count = on_main_thread(app, clipboard::count)?;
     let before = read_before(count)?;
     // It waits for the copy from before the keys are pressed.
-    let next = start(NEXT, count)?;
-    let pressed = on_main_thread(app, move || {
-        // The user can have gone to another app by now.
-        (app_in_front() == Some(process)).then(|| keyboard::press_with_command(keyboard::C))
-    })??;
-    let started = Instant::now();
-    if let Err(error) = pressed {
-        log::error!("failed to have an app copy what is selected: {error}");
+    let mut next = start(NEXT, count)?;
+    if press(app, process, keyboard::C).is_none() {
+        // Nothing is going to come.
+        let _ = next.kill();
+        let _ = next.wait();
+        return None;
     }
+    let started = Instant::now();
     let copied = copied(received(next).contents);
     let handle = app.clone();
     if on_main_thread(app, clipboard::count)? == count {
@@ -149,6 +151,16 @@ fn copied(contents: Vec<Content>) -> Option<Copied> {
     })
 }
 
+/// Presses the letter with ⌘ in the app. Gives nothing when the user went to another one.
+fn press(app: &AppHandle, process: i32, letter: Letter) -> Option<()> {
+    let pressed = on_main_thread(app, move || {
+        (app_in_front() == Some(process)).then(|| keyboard::press_with_command(letter))
+    })??;
+    pressed
+        .map_err(|error| log::error!("failed to press a key in an app: {error}"))
+        .ok()
+}
+
 /// Puts back what was there. What the app copied goes also when that is nothing.
 fn give_back(app: &AppHandle, before: Vec<Content>) {
     let handle = app.clone();
@@ -168,7 +180,7 @@ fn to_put_back(mut contents: Vec<Content>) -> Put {
         .filter(|content| content.form == FILE)
         .filter_map(|content| String::from_utf8(content.data.clone()).ok())
         .collect();
-    if !files.is_empty() {
+    if files.len() == contents.len() && !files.is_empty() {
         return Put::Files(files);
     }
     contents.sort_by_key(|content| (content.item, content.form == TEXT));
@@ -229,14 +241,16 @@ pub fn read_if_asked(arguments: impl Iterator<Item = String>) -> bool {
 }
 
 /// Reads each form of what is there, the text first, as the rest can take too long. Of files,
-/// only where they are. Nothing of a password: the app it was copied in clears it after a
-/// while, and not once Hako put it back.
+/// only where they are, but of an image that came from one, all of it. Nothing of a
+/// password: the app it was copied in clears it after a while, and not once Hako put it back.
 fn read_all(board: &impl Board, count: i64, mut to: Sender<impl Write>) -> io::Result<()> {
     let items = board.forms();
     if has(&items, CONCEALED) {
         return to.ended(End::NotKept);
     }
-    let is_files = has(&items, FILE);
+    let is_of_the_finder = board.all_forms().iter().any(|form| form == OF_THE_FINDER);
+    let has_image = items.iter().flatten().any(|form| image::is_one(form));
+    let is_files = has(&items, FILE) && (is_of_the_finder || !has_image);
     for texts in [true, false] {
         for (item, forms) in items.iter().enumerate() {
             for form in forms.iter().filter(|form| (*form == TEXT) == texts) {
@@ -328,6 +342,7 @@ mod tests {
     use crate::support::clipboard::message::testing::content;
 
     const HTML: &str = "public.html";
+    const PNG: &str = image::PNG;
     const COUNT: i64 = 7;
 
     type Form = (&'static str, &'static str);
@@ -458,6 +473,24 @@ mod tests {
         assert_eq!(to_put_back(read), Put::Files(vec![file.to_owned()]));
         assert_eq!(all_of(&[&[(TEXT, "secret"), (CONCEALED, "")]]), []);
         assert_eq!(to_put_back(Vec::new()), Put::Contents(Vec::new()));
+    }
+
+    #[test]
+    fn an_image_goes_back_with_the_place_it_came_from() {
+        let read = all_of(&[&[(FILE, "file:///a.png"), (PNG, "a")]]);
+        assert_eq!(
+            to_put_back(read),
+            Put::Contents(vec![
+                content(0, FILE, "file:///a.png"),
+                content(0, PNG, "a")
+            ])
+        );
+    }
+
+    #[test]
+    fn the_icon_of_a_file_does_not_make_it_an_image() {
+        let read = all_of(&[&[(FILE, "file:///a.png"), (PNG, "a"), (OF_THE_FINDER, "")]]);
+        assert_eq!(to_put_back(read), Put::Files(vec!["file:///a.png".into()]));
     }
 
     #[test]

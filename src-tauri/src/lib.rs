@@ -318,6 +318,7 @@ pub fn run() {
             features::translation::card::translation_card_sized,
             #[cfg(feature = "claude-code")]
             features::translation::card::close_translation_card,
+            features::translation::card::translation_card_takes_keyboard,
             #[cfg(feature = "claude-code")]
             features::bots::screen::follow_bots,
             #[cfg(feature = "claude-code")]

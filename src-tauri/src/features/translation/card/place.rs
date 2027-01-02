@@ -8,6 +8,20 @@
 
 use crate::support::placement::{Frame, Point};
 
+/// How high a line is taken to be around the pointer, for a text that no app says the place of.
+const LINE_OF_TEXT: f64 = 20.0;
+
+/// A line at the point, which is on one display.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn line_at(point: Point) -> Frame {
+    Frame {
+        x: point.x,
+        y: point.y - LINE_OF_TEXT / 2.0,
+        width: 1.0,
+        height: LINE_OF_TEXT,
+    }
+}
+
 /// How far the card is from the line above or below it.
 const GAP: f64 = 10.0;
 /// How far the card is from the text beside it.
@@ -179,6 +193,7 @@ fn height_of(text: &str, width: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::support::placement::Screen;
 
     const DISPLAY: Frame = Frame {
         x: 0.0,
@@ -196,6 +211,23 @@ mod tests {
             width,
             height,
         }
+    }
+
+    #[test]
+    fn a_text_of_no_place_is_on_the_display_with_the_pointer() {
+        let screen = |x: f64| {
+            let frame = Frame { x, ..DISPLAY };
+            Screen {
+                frame,
+                usable: frame,
+            }
+        };
+        let (first, second) = (screen(0.0), screen(1440.0));
+        let at = line_at(Point {
+            x: 1800.0,
+            y: 300.0,
+        });
+        assert_eq!(Screen::of(at, &[first, second]), Some(second));
     }
 
     #[test]

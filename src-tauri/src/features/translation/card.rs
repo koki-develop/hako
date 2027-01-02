@@ -107,18 +107,15 @@ struct Up {
 
 /// How large the card is, as its page drew it, in points.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Size {
     width: f64,
     height: f64,
     /// How far its menu goes past its top and its bottom.
     above: f64,
     below: f64,
-}
-
-impl Size {
-    fn has_menu(&self) -> bool {
-        self.above > 0.0 || self.below > 0.0
-    }
+    /// It can be open within the card.
+    has_menu: bool,
 }
 
 /// Whether the window with the label is that of a card.
@@ -151,7 +148,13 @@ pub fn translate_from_launcher(app: &AppHandle) {
 }
 
 fn find(app: &AppHandle, by: By) {
-    let Some(front) = reading::app_in_front() else {
+    // The card has the keyboard, and with it the keys that would have the app copy.
+    if PANEL.has_keyboard().unwrap_or(false) {
+        return;
+    }
+    // The keys are for the launcher while it has the keyboard, over the app in front.
+    let front = reading::app_in_front().filter(|_| !launcher::has_keyboard());
+    let Some(front) = front else {
         found_nothing(app, by);
         return;
     };
@@ -339,14 +342,17 @@ pub fn translation_card_sized(app: AppHandle, window: WebviewWindow, size: Size)
     if let Err(error) = crop(&place, size) {
         log::error!("failed to fit the card with a translation: {error}");
     }
-    if is_first {
-        let handle = app.clone();
-        let drawn = move || {
+    let handle = app.clone();
+    let drawn = move || {
+        if is_first {
             change(&handle, number, |up| up.showing.page_drew(Instant::now()));
-        };
-        if let Err(error) = windows::once_drawn(&window, drawn) {
-            log::error!("failed to wait for the card to draw: {error}");
+        } else if let Err(error) = PANEL.redraw_shadow() {
+            // The menu has one too.
+            log::error!("failed to draw the shadow of the card: {error}");
         }
+    };
+    if let Err(error) = windows::once_drawn(&window, drawn) {
+        log::error!("failed to wait for the card to draw: {error}");
     }
     place.has_room_below(size.height, MENU)
 }
@@ -415,7 +421,7 @@ fn pressed_escape(app: &AppHandle) {
     let Some(up) = &now.up else {
         return;
     };
-    let (number, has_menu) = (up.number, up.size.is_some_and(|size| size.has_menu()));
+    let (number, has_menu) = (up.number, up.size.is_some_and(|size| size.has_menu));
     drop(now);
     if !has_menu {
         close(app);
@@ -428,6 +434,12 @@ fn pressed_escape(app: &AppHandle) {
 #[tauri::command]
 pub fn close_translation_card(app: AppHandle) {
     close(&app);
+}
+
+/// The user selected some of the translation, which the keys are for from then on.
+#[tauri::command]
+pub fn translation_card_takes_keyboard() {
+    take_keyboard();
 }
 
 fn take_keyboard() {

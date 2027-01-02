@@ -28,6 +28,16 @@ extension Checks {
                 try await wait(for: "the translation is copied", in: hako) {
                     NSPasteboard.general.string(forType: .string) == answer
                 }
+                guard let card = TranslationCard.frame(of: hako) else {
+                    throw CheckFailure("the card did not stay")
+                }
+                // On the first word, which the keys are for from then on.
+                try await Pointer.doubleClick(at: CGPoint(x: card.minX + 28, y: card.minY + 24))
+                try await Keyboard.press(.c, .maskCommand)
+                try await wait(
+                    for: "the word is copied", in: hako,
+                    seen: NSPasteboard.general.string(forType: .string) ?? "nothing"
+                ) { NSPasteboard.general.string(forType: .string) == "Wir" }
                 try await holds("the card stays", in: hako, for: .seconds(1)) {
                     TranslationCard.frame(of: hako) != nil
                 }
@@ -154,7 +164,8 @@ extension Checks {
                     for: "the card goes with the window", in: hako,
                     seen: "\(String(describing: TranslationCard.frame(of: hako)))"
                 ) { TranslationCard.frame(of: hako) == before?.offsetBy(dx: 70, dy: 50) }
-                try await Keyboard.type("x")
+                // TextEdit offers to correct a letter on its own, and does not quit then.
+                try await Keyboard.press(.delete)
                 try await TranslationCard.waitClosed(hako, "it closes once the text is another")
             }
         }

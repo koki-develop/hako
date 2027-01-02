@@ -9,6 +9,8 @@ export type Size = {
   // How far what is open over the card goes past its top and its bottom.
   above: number;
   below: number;
+  // Whether its menu is open, which can be within the card.
+  hasMenu: boolean;
 };
 
 // The page has drawn what is this large, in pixels. The page itself is as large as the card can
@@ -21,6 +23,11 @@ export function cardSized(size: Size): Promise<boolean> {
 // The user pressed Escape in the card, which has the keyboard.
 export function closeCard(): Promise<void> {
   return invoke("close_translation_card");
+}
+
+// The user selected some of the translation, and the keys go to the app behind until this.
+export function takeKeyboard(): Promise<void> {
+  return invoke("translation_card_takes_keyboard");
 }
 
 // Rust has the keys while the card does not, and says so when they are to close its menu.

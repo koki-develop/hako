@@ -27,7 +27,7 @@ pub struct Panel {
     /// rest, which are on `NSFloatingWindowLevel`.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub above_floating: isize,
-    /// Whether it can have the keyboard, which it has while it is in sight alone.
+    /// Whether it can have the keyboard as it is made, which it has while it is in sight alone.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub takes_keyboard: bool,
 }

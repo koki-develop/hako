@@ -16,7 +16,7 @@ mod imp {
     use crate::support::clipboard::{Access, Board, Put};
 
     /// The clipboard every app copies to. Reading what is in it belongs in the
-    /// process that is there for it (`features/clipboard/read.rs`); the count is no part of that,
+    /// process that is there for it (`features/clipboard/read.rs`, `translation/card/borrowed.rs`); the count is no part of that,
     /// and is there at once.
     pub struct General;
 

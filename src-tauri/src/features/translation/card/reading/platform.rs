@@ -8,10 +8,11 @@ mod imp {
     use objc2_app_kit::{NSRunningApplication, NSWorkspace};
     use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
     use objc2_core_foundation::{CFBoolean, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
-    use objc2_core_graphics::CGEvent;
+    use objc2_core_graphics::{CGError, CGEvent, CGGetDisplaysWithRect};
     use tauri::AppHandle;
 
     use crate::features::translation::card::borrowed;
+    use crate::features::translation::card::place::line_at;
     use crate::features::translation::card::reading::{App, Look, Selected, is_same};
     use crate::support::keyboard;
     use crate::support::placement::{Frame, Point};
@@ -45,9 +46,6 @@ mod imp {
     /// and Chromium the second.
     const TELLS_MORE: [&str; 2] = ["AXManualAccessibility", "AXEnhancedUserInterface"];
 
-    /// How high a line is taken to be around the pointer, for a text that no app says the
-    /// place of.
-    const LINE: f64 = 20.0;
     /// How many parts deep a page is taken to be at most, from the text to the page.
     const DEEPEST: usize = 100;
     /// The range of what is selected, and what says where a range is: as WebKit and Chromium
@@ -271,7 +269,7 @@ mod imp {
         }
 
         /// The part of the text that is in sight: in its window, and in all that scrolls
-        /// around it.
+        /// around it. A window can be partly past the edge of the display.
         fn in_sight(&self) -> Option<Frame> {
             let text = bounds(&self.element, self.place?)?;
             let around = self.window.iter().chain(&self.areas);
@@ -279,8 +277,27 @@ mod imp {
                 .filter_map(|one| frame(one))
                 .try_fold(text, |text, around| text.within(around))?;
             // Chromium has one that is out of sight be a line at the edge.
-            (shown.height > 1.0 && shown.width > 1.0).then_some(shown)
+            (shown.height > 1.0 && shown.width > 1.0 && is_on_a_display(shown)).then_some(shown)
         }
+    }
+
+    fn is_on_a_display(frame: Frame) -> bool {
+        let rect = CGRect {
+            origin: CGPoint {
+                x: frame.x,
+                y: frame.y,
+            },
+            size: CGSize {
+                width: frame.width,
+                height: frame.height,
+            },
+        };
+        let mut count = 0;
+        // SAFETY: it writes how many there are to where the pointer says, and none of them, as
+        // there is room for none.
+        let status = unsafe { CGGetDisplaysWithRect(rect, 0, std::ptr::null_mut(), &mut count) };
+        // It is taken to be there when macOS does not say.
+        status != CGError::Success || count > 0
     }
 
     /// Whether the keys go to another app than that with the process, which is not Hako.
@@ -299,18 +316,13 @@ mod imp {
     /// A line at the pointer, or in the middle of the window when that is elsewhere: for a text
     /// that no app says the place of.
     fn where_the_user_is(window: Frame) -> Frame {
-        let Point { x, y } = pointer()
+        let at = pointer()
             .filter(|at| window.contains(*at))
             .unwrap_or(Point {
                 x: window.x + window.width / 2.0,
                 y: window.y + window.height / 2.0,
             });
-        Frame {
-            x,
-            y: y - LINE / 2.0,
-            width: 0.0,
-            height: LINE,
-        }
+        line_at(at)
     }
 
     /// Where the pointer is, in points from the top left corner of the primary display.
