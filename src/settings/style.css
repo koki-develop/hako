@@ -178,6 +178,29 @@ select:focus-visible,
   margin-top: 12px;
 }
 
+.of-ai {
+  position: relative;
+}
+
+.of-ai > [inert] {
+  opacity: 0.5;
+}
+
+/* All of it is the button. */
+.of-ai > button {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-frame);
+}
+
+.of-ai > button:hover {
+  background: var(--lit);
+}
+
+.of-ai > button:active {
+  background: var(--fill);
+}
+
 /* In line with the names of the rows under it. */
 .group-heading {
   margin: 14px 12px 10px;

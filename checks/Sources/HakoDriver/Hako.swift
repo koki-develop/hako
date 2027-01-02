@@ -49,10 +49,11 @@ public final class Hako {
         self.running = running
     }
 
-    /// Starts Hako with the arguments.
-    public static func start(_ arguments: [String], _ start: Start = .executable) async throws
-        -> Hako
-    {
+    /// Starts Hako with the arguments. Only one started by its executable gets `environment`,
+    /// besides what the checks have.
+    public static func start(
+        _ arguments: [String], _ start: Start = .executable, environment: [String: String] = [:]
+    ) async throws -> Hako {
         let standardError = FileManager.default.temporaryDirectory
             .appending(path: "hako-stderr-\(UUID().uuidString).txt")
         FileManager.default.createFile(atPath: standardError.path, contents: nil)
@@ -61,6 +62,7 @@ public final class Hako {
             let process = Process()
             process.executableURL = try HakoApp.executable()
             process.arguments = arguments
+            process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
             process.standardError = try FileHandle(forWritingTo: standardError)
             try process.run()
             return Hako(

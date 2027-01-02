@@ -32,9 +32,11 @@ use crate::base::launcher;
 use crate::support::{displays, placement};
 use opening::{Ask, Opening, Openings};
 pub use platform::{keep_running, let_go, once_drawn};
+use stood::Among;
+#[cfg(not(feature = "claude-code"))]
+use stood::Frame;
 #[cfg(feature = "claude-code")]
-pub use stood::Stood;
-use stood::{Among, Frame};
+pub use stood::{Frame, Stood};
 
 /// How long a window waits for its page to draw what it has to show, before it
 /// shows as it is. The first page of a Hako just installed is the slowest there
@@ -57,12 +59,18 @@ pub struct State {
 /// sight would count as open: opening Hako again would bring that forward and
 /// not show the launcher.
 pub fn open(app: &AppHandle, label: &str) -> bool {
+    open_at(app, label, None)
+}
+
+/// The same, with the window at this place as it is made, unless that is on no display any
+/// more.
+pub fn open_at(app: &AppHandle, label: &str, frame: Option<Frame>) -> bool {
     log::info!("the window of {label} is asked for");
     launcher::hide(app);
     // The lock is let go before a window is touched, which can come back here.
     let ask = with_opening(app, label, Opening::ask);
     match ask {
-        Ask::Make(window) => return make_and_wait(app, label, window, None),
+        Ask::Make(window) => return make_and_wait(app, label, window, frame),
         Ask::Wait => {}
         Ask::BringForward => show(app, label),
     }
@@ -166,6 +174,10 @@ fn make_and_wait(app: &AppHandle, label: &str, window: u64, frame: Option<Frame>
 fn try_make(app: &AppHandle, label: &str, frame: Option<Frame>) -> tauri::Result<()> {
     let config = config(app, label);
     let mut builder = WebviewWindowBuilder::from_config(app, config)?;
+    let frame = match frame {
+        Some(frame) if is_in_reach(app, &frame)? => Some(frame),
+        _ => None,
+    };
     if let Some(frame) = frame {
         builder = builder
             .position(frame.x, frame.y)
@@ -180,6 +192,16 @@ fn try_make(app: &AppHandle, label: &str, frame: Option<Frame>) -> tauri::Result
     }
     let window = builder.build()?;
     AsRef::<Webview>::as_ref(&window).set_focus()
+}
+
+/// Whether a window there has its top on a display, where the user can move it.
+fn is_in_reach(app: &AppHandle, frame: &Frame) -> tauri::Result<bool> {
+    let middle = placement::Point {
+        x: frame.x + frame.width / 2.0,
+        y: frame.y,
+    };
+    let on = displays::place(app, |_, _, displays| placement::is_on(middle, displays))?;
+    Ok(on == Some(true))
 }
 
 /// Hides the buttons macOS draws, of a window that has its own to close it. ⌘W still does.

@@ -12,31 +12,32 @@
 
 The parts there are, and what each is for. Take one of these before you make another:
 
-| To                                                   | Take                                                                                                                                            |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| end a group of parts with the act it is for          | the strong button (`--strong`), one to a group                                                                                                  |
-| do anything else                                     | a grey button (`--fill`)                                                                                                                        |
-| go back, close, copy, add                            | an icon, with a surface only under the pointer                                                                                                  |
-| take away a row, or what a field holds               | the round × of `CrossButton.tsx`; in the Bots `CrossMark`                                                                                       |
-| find something in a long list                        | `SearchField.tsx`, at the end of the line of its heading                                                                                        |
-| write, press a key or choose a value                 | a field: `--field-edge` and the shade of the page                                                                                               |
-| turn on or off                                       | a switch, strong when on, which acts at once                                                                                                    |
-| choose one or some of a few that are all shown       | the marks of `bots/asking/Choices.tsx`                                                                                                          |
-| choose one of many in what is asked                  | the menu of macOS, with the edge of a field (`bots/asking/Form.tsx`)                                                                            |
-| choose one of many by how it looks                   | the grid of `launcher/emoji/`, with the name of the one that is selected in words below                                                         |
-| show which row or thing is chosen                    | `--chosen` in a list, a ✓ in a menu, a dark line around a picture                                                                               |
-| show what is decided on: a command, a plan, a URL    | a grey surface with a faint line, below the question (`bots/asking/Asking.tsx`)                                                                 |
-| ask before something is lost                         | `Question.tsx`                                                                                                                                  |
-| say what failed                                      | one line in `--danger` where it happened; in a conversation `bots/conversation/Trouble.tsx`, above the box to write in `bots/composer/Held.tsx` |
-| say in a conversation what is no failure             | the quiet line of a step (`bots/conversation/Line.tsx`), which opens what it is about                                                           |
-| say what went between two Bots, or was told a worker | the same line with a picture of the other Bot (`bots/conversation/MessageLine.tsx`), which opens the message                                    |
-| say that something began at its time                 | the same line with a clock (`bots/conversation/ScheduleLine.tsx`), which opens what is to be done                                               |
-| warn of what may deceive the user                    | `AlertMark` and a line in `--danger`, below the question (`bots/asking/OfServer.tsx`)                                                           |
-| say that a list is empty                             | one quiet line in its place                                                                                                                     |
-| let something float                                  | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                                                                                             |
-| go back to where a page goes on by itself            | the round ↓ above the box to write in (`bots/conversation/ToEnd.tsx`)                                                                           |
-| say what is not seen yet                             | the blue dot (`--unread`)                                                                                                                       |
-| say that something goes on once the user answers     | the filled speech bubble with a ? (`AskMark` in `bots/marks/marks.tsx`)                                                                         |
+| To                                                   | Take                                                                                                                                                  |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| end a group of parts with the act it is for          | the strong button (`--strong`), one to a group                                                                                                        |
+| do anything else                                     | a grey button (`--fill`)                                                                                                                              |
+| go back, close, copy, add                            | an icon, with a surface only under the pointer                                                                                                        |
+| take away a row, or what a field holds               | the round × of `CrossButton.tsx`; in the Bots `CrossMark`                                                                                             |
+| find something in a long list                        | `SearchField.tsx`, at the end of the line of its heading                                                                                              |
+| write, press a key or choose a value                 | a field: `--field-edge` and the shade of the page                                                                                                     |
+| turn on or off                                       | a switch, strong when on, which acts at once                                                                                                          |
+| choose one or some of a few that are all shown       | the marks of `bots/asking/Choices.tsx`                                                                                                                |
+| choose one of many in what is asked                  | the menu of macOS, with the edge of a field (`bots/asking/Form.tsx`)                                                                                  |
+| choose what the text below is in                     | its name and a ∨ as the heading of that text (`translation/Target.tsx`), with a surface only under the pointer: an edge would be seen before the text |
+| choose one of many by how it looks                   | the grid of `launcher/emoji/`, with the name of the one that is selected in words below                                                               |
+| show which row or thing is chosen                    | `--chosen` in a list, a ✓ in a menu, a dark line around a picture                                                                                     |
+| show what is decided on: a command, a plan, a URL    | a grey surface with a faint line, below the question (`bots/asking/Asking.tsx`)                                                                       |
+| ask before something is lost                         | `Question.tsx`                                                                                                                                        |
+| say what failed                                      | one line in `--danger` where it happened; in a conversation `bots/conversation/Trouble.tsx`, above the box to write in `bots/composer/Held.tsx`       |
+| say in a conversation what is no failure             | the quiet line of a step (`bots/conversation/Line.tsx`), which opens what it is about                                                                 |
+| say what went between two Bots, or was told a worker | the same line with a picture of the other Bot (`bots/conversation/MessageLine.tsx`), which opens the message                                          |
+| say that something began at its time                 | the same line with a clock (`bots/conversation/ScheduleLine.tsx`), which opens what is to be done                                                     |
+| warn of what may deceive the user                    | `AlertMark` and a line in `--danger`, below the question (`bots/asking/OfServer.tsx`)                                                                 |
+| say that a list is empty                             | one quiet line in its place                                                                                                                           |
+| let something float                                  | `--shadow-menu`, `--shadow-dialog`, `--shadow-rest`                                                                                                   |
+| go back to where a page goes on by itself            | the round ↓ above the box to write in (`bots/conversation/ToEnd.tsx`)                                                                                 |
+| say what is not seen yet                             | the blue dot (`--unread`)                                                                                                                             |
+| say that something goes on once the user answers     | the filled speech bubble with a ? (`AskMark` in `bots/marks/marks.tsx`)                                                                               |
 
 Not decided, as nothing has needed it: a form or a field of several lines in the settings, and a dialog that is filled in. Whoever needs one shows it to the owner first, and adds it here.
 

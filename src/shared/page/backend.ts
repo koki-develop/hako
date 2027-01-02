@@ -49,6 +49,9 @@ export type Period = "day" | "week" | "month" | "threeMonths";
 // The color of the skin of the emoji that have one, or none for the yellow ones.
 export type Tone = "none" | "light" | "mediumLight" | "medium" | "mediumDark" | "dark";
 
+// The models that can translate.
+export type Model = "opus" | "sonnet" | "haiku";
+
 // Everything the user can choose, as Rust gives it. The AI features are null in a Hako that
 // has none.
 export type Values = {
@@ -57,11 +60,13 @@ export type Values = {
   aiFeatures: boolean | null;
   keepClipsFor: Period;
   emojiTone: Tone;
+  // Not in a Hako without AI features.
+  translationModel?: Model;
 };
 
 // What can be changed by naming it: a hotkey is chosen by pressing it, and what a
 // shorter period deletes is asked about first, as is turning the AI features on or off.
-export type Change = Partial<Pick<Values, "launchAtLogin" | "emojiTone">>;
+export type Change = Partial<Pick<Values, "launchAtLogin" | "emojiTone" | "translationModel">>;
 
 export function readSettings(): Promise<Values> {
   return invoke<Values>("read_settings");

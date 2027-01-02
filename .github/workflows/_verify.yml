@@ -227,6 +227,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/claude"
           export HAKO_CLAUDE_CODE="$RUNNER_TEMP/claude"
           cargo test --package hako-runner real -- --ignored
+          cargo test ai::ask::real -- --ignored
           cargo test bots::talks::real -- --ignored
         working-directory: src-tauri
 

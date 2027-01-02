@@ -11,6 +11,8 @@ use crate::base::hotkey;
 use crate::base::windows;
 use crate::features::clipboard::period::{self, Period};
 use crate::features::emoji::tone::{self, Tone};
+#[cfg(feature = "claude-code")]
+use crate::features::translation::model::{self, Model};
 use crate::support::system;
 
 /// The label `tauri.conf.json` gives the window of the settings.
@@ -35,6 +37,9 @@ pub struct Settings {
     keep_clips_for: Period,
     /// The color of the skin of the emoji that have one.
     emoji_tone: Tone,
+    /// The model that translates.
+    #[cfg(feature = "claude-code")]
+    translation_model: Model,
 }
 
 /// What to change: the settings it names, and no other.
@@ -43,6 +48,8 @@ pub struct Settings {
 pub struct Change {
     launch_at_login: Option<bool>,
     emoji_tone: Option<Tone>,
+    #[cfg(feature = "claude-code")]
+    translation_model: Option<Model>,
 }
 
 /// Where the settings are kept.
@@ -53,6 +60,10 @@ trait Kept {
     fn keeps_clips_for(&self) -> Period;
     fn emoji_tone(&self) -> Tone;
     fn set_emoji_tone(&self, tone: Tone) -> Result<(), String>;
+    #[cfg(feature = "claude-code")]
+    fn translation_model(&self) -> Model;
+    #[cfg(feature = "claude-code")]
+    fn set_translation_model(&self, model: Model) -> Result<(), String>;
     /// Gives what macOS says of it then, which may not be what was asked.
     fn set_launch_at_login(&self, on: bool) -> Result<Status, String>;
 }
@@ -82,6 +93,16 @@ impl Kept for AppHandle {
         tone::write(tone)
     }
 
+    #[cfg(feature = "claude-code")]
+    fn translation_model(&self) -> Model {
+        model::read()
+    }
+
+    #[cfg(feature = "claude-code")]
+    fn set_translation_model(&self, model: Model) -> Result<(), String> {
+        model::write(model)
+    }
+
     fn set_launch_at_login(&self, on: bool) -> Result<Status, String> {
         autostart::set_enabled(self, on)
     }
@@ -106,6 +127,8 @@ fn read(kept: &impl Kept) -> Settings {
         ai_features: kept.has_ai_on(),
         keep_clips_for: kept.keeps_clips_for(),
         emoji_tone: kept.emoji_tone(),
+        #[cfg(feature = "claude-code")]
+        translation_model: kept.translation_model(),
     }
 }
 
@@ -120,6 +143,12 @@ fn apply(kept: &impl Kept, change: &Change) -> Result<(), String> {
         kept.set_emoji_tone(tone)
             .map_err(|error| format!("failed to change the skin tone of the emoji: {error}"))?;
         log::info!("set the skin tone of the emoji");
+    }
+    #[cfg(feature = "claude-code")]
+    if let Some(model) = change.translation_model {
+        kept.set_translation_model(model)
+            .map_err(|error| format!("failed to change the model that translates: {error}"))?;
+        log::info!("set the model that translates: {model:?}");
     }
     Ok(())
 }
@@ -160,6 +189,8 @@ mod tests {
         launch_at_login: RefCell<bool>,
         set: RefCell<Vec<bool>>,
         emoji_tone: RefCell<Tone>,
+        #[cfg(feature = "claude-code")]
+        translation_model: RefCell<Model>,
         fails: bool,
     }
 
@@ -193,6 +224,17 @@ mod tests {
             Ok(())
         }
 
+        #[cfg(feature = "claude-code")]
+        fn translation_model(&self) -> Model {
+            *self.translation_model.borrow()
+        }
+
+        #[cfg(feature = "claude-code")]
+        fn set_translation_model(&self, model: Model) -> Result<(), String> {
+            *self.translation_model.borrow_mut() = model;
+            Ok(())
+        }
+
         fn set_launch_at_login(&self, on: bool) -> Result<Status, String> {
             if self.fails {
                 return Err("no room".to_owned());
@@ -211,16 +253,17 @@ mod tests {
     fn gives_the_page_every_setting_by_the_name_it_knows() {
         let kept = Memory::default();
         let settings = read(&kept);
-        assert_eq!(
-            serde_json::to_value(settings).expect("JSON"),
-            serde_json::json!({
-                "hotkeys": { "launcher": "⌥ Space", "clipboardHistory": null },
-                "launchAtLogin": false,
-                "aiFeatures": true,
-                "keepClipsFor": "threeMonths",
-                "emojiTone": "none",
-            })
-        );
+        let mut named = serde_json::json!({
+            "hotkeys": { "launcher": "⌥ Space", "clipboardHistory": null },
+            "launchAtLogin": false,
+            "aiFeatures": true,
+            "keepClipsFor": "threeMonths",
+            "emojiTone": "none",
+        });
+        if cfg!(feature = "claude-code") {
+            named["translationModel"] = "sonnet".into();
+        }
+        assert_eq!(serde_json::to_value(settings).expect("JSON"), named);
     }
 
     #[test]
@@ -232,6 +275,14 @@ mod tests {
         assert!(!read(&kept).launch_at_login);
         apply(&kept, &change(r#"{"emojiTone": "mediumLight"}"#)).expect("changed");
         assert_eq!(read(&kept).emoji_tone, Tone::MediumLight);
+    }
+
+    #[cfg(feature = "claude-code")]
+    #[test]
+    fn changes_the_model_that_translates() {
+        let kept = Memory::default();
+        apply(&kept, &change(r#"{"translationModel": "opus"}"#)).expect("changed");
+        assert_eq!(read(&kept).translation_model, Model::Opus);
     }
 
     #[test]

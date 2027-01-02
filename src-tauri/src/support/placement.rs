@@ -51,6 +51,11 @@ pub fn centre(
     screen.centre(window_width, window_height)
 }
 
+/// Whether the place is on one of the displays.
+pub fn is_on(place: Point, displays: &[Display]) -> bool {
+    the_one_with(place, displays).is_some()
+}
+
 /// The display under the cursor, which is found as for the launcher.
 pub fn under(cursor: Point, primary: Display, displays: &[Display]) -> Display {
     let cursor = Point {

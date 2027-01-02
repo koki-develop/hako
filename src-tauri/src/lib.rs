@@ -98,11 +98,14 @@ pub fn run() {
     // (`Feature::hand_on`).
     let ai_features: Vec<Box<dyn base::ai::Feature>> = vec![
         #[cfg(feature = "claude-code")]
+        Box::new(features::translation::screen::Feature),
+        #[cfg(feature = "claude-code")]
         Box::new(features::bots::screen::Feature),
     ];
     let builder = tauri::Builder::default();
     #[cfg(feature = "claude-code")]
     let builder = builder
+        .manage(features::translation::screen::State::new(taken.as_mut()))
         .manage(features::bots::screen::State::new(taken.as_mut()))
         .manage(schedules.clone());
     // What nothing took ends with this.
@@ -294,6 +297,20 @@ pub fn run() {
             base::permissions::steps::read_steps,
             base::permissions::steps::steps_drawn,
             #[cfg(feature = "claude-code")]
+            features::translation::screen::follow_translation,
+            #[cfg(feature = "claude-code")]
+            features::translation::screen::write_to_translate,
+            #[cfg(feature = "claude-code")]
+            features::translation::screen::translate_text,
+            #[cfg(feature = "claude-code")]
+            features::translation::screen::stop_translating,
+            #[cfg(feature = "claude-code")]
+            features::translation::screen::translate_into,
+            #[cfg(feature = "claude-code")]
+            features::translation::screen::go_on_translating,
+            #[cfg(feature = "claude-code")]
+            features::translation::screen::copy_translation,
+            #[cfg(feature = "claude-code")]
             features::bots::screen::follow_bots,
             #[cfg(feature = "claude-code")]
             features::bots::screen::open_bot,
@@ -378,6 +395,8 @@ pub fn run() {
             app::quit::on_window_event(window, event);
             features::switcher::on_window_event(window, event);
             #[cfg(feature = "claude-code")]
+            features::translation::screen::on_window_event(window, event);
+            #[cfg(feature = "claude-code")]
             features::bots::screen::on_window_event(window, event);
         })
         .setup(move |app| {
@@ -417,6 +436,8 @@ pub fn run() {
             remember(app, &remembered);
             features::clipboard::screen::start(app);
             #[cfg(feature = "claude-code")]
+            features::translation::screen::start(app);
+            #[cfg(feature = "claude-code")]
             features::bots::screen::start(app);
             base::items::refresh(app);
             base::launcher::finish(app);
@@ -454,6 +475,7 @@ pub fn run() {
     app.run(|app, event| {
         #[cfg(feature = "claude-code")]
         if matches!(event, tauri::RunEvent::Exit) {
+            features::translation::screen::end(app);
             features::bots::screen::end(app);
         }
         app::quit::on_event(app, &event);

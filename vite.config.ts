@@ -24,6 +24,7 @@ export default defineConfig({
         "ai.html",
         "quit.html",
         "bots.html",
+        "translation.html",
       ],
     },
   },
