@@ -86,7 +86,7 @@ test("says so when nothing is found, or the history cannot be opened", async () 
 
   rust.state = "failed";
   await type("");
-  expect(said()).toBe("履歴を開けません");
+  expect(said()).toBe("履歴の読み込みに失敗しました");
 });
 
 const announced = () => callsOf("announce").map(({ text }) => text);
@@ -131,7 +131,7 @@ test("has macOS announce that the history cannot be opened", async () => {
   rust.state = "failed";
   await openHistory();
   await pass(1400);
-  expect(announced()).toEqual(["履歴を開けません"]);
+  expect(announced()).toEqual(["履歴の読み込みに失敗しました"]);
 });
 
 test("has macOS announce nothing while an input method composes, until it is done", async () => {

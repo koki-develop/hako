@@ -274,7 +274,7 @@ fn tell(app: &AppHandle, answer: Answer) {
             decline: None,
         },
         Answer::Failed => Dialog {
-            title: "アップデートを確認できません".to_owned(),
+            title: "アップデートの確認に失敗しました".to_owned(),
             message: "しばらく待ってから再度試してください。".to_owned(),
             accept: "OK",
             decline: None,
@@ -371,7 +371,7 @@ fn take(app: &AppHandle, step: Step) -> Result<Option<Step>, Dialog> {
 fn failed_to_update(version: &str, error: &str) -> Dialog {
     log::error!("failed to update to Hako {version}: {error}");
     Dialog {
-        title: "アップデートできませんでした".to_owned(),
+        title: "アップデートに失敗しました".to_owned(),
         message: "Hako は今のバージョンのまま使えます。".to_owned(),
         accept: "OK",
         decline: None,
@@ -381,7 +381,7 @@ fn failed_to_update(version: &str, error: &str) -> Dialog {
 fn failed_to_open(error: &str, message: &str) -> Dialog {
     log::error!("failed to open the next Hako: {error}");
     Dialog {
-        title: "Hako を再起動できませんでした".to_owned(),
+        title: "Hako の再起動に失敗しました".to_owned(),
         message: message.to_owned(),
         accept: "OK",
         decline: None,

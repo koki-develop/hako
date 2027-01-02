@@ -21,7 +21,7 @@ export function UninstallExtension({ extension: { title, icon } }: { extension: 
       icon={icon}
       title={
         failed
-          ? `「${title}」をアンインストールできませんでした`
+          ? `「${title}」のアンインストールに失敗しました`
           : `「${title}」をアンインストールしますか？`
       }
       failed={failed}

@@ -1985,7 +1985,7 @@ fn makes_the_conversation_shorter_and_says_so_or_why_not() {
     for text in ["/compact", "one", "/compact now", "/compact", "two"] {
         hako.say(text);
     }
-    let failed = "コンテキストを圧縮できませんでした。";
+    let failed = "コンテキストの圧縮に失敗しました。";
     let mut expected = vec![
         "/compact", failed, "one", "fine", "/compact", "shorter", "/compact", failed, "two", "fine",
     ];

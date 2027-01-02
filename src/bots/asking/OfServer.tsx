@@ -174,7 +174,7 @@ function Link({ shown: { page, opened }, press, onAnswer, onOpenPage }: LinkProp
       <Address page={page} />
       {hasFailed && (
         <p ref={folds} className="wrong" role="alert">
-          ブラウザで開けませんでした
+          ブラウザで開くのに失敗しました
         </p>
       )}
       <Answers>
