@@ -111,6 +111,13 @@ struct Hold<A> {
     paused: bool,
 }
 
+/// Keys that are registered for a while.
+struct Extra {
+    to: &'static str,
+    hotkey: Hotkey,
+    id: u32,
+}
+
 enum Stage<A, T> {
     Choosing(Choosing<A, T>),
     /// Ended with keys that are not let go yet. They repeat, which would press
@@ -142,8 +149,8 @@ pub struct Listener<M, A, T> {
     last_id: u32,
     holds: Vec<Hold<A>>,
     stage: Option<Stage<A, T>>,
-    /// What is registered while the others are paused.
-    extra: Option<u32>,
+    /// What is registered for a while, and for whom ([`Listener::lend`]).
+    lent: Vec<Extra>,
 }
 
 impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
@@ -153,7 +160,7 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
             last_id: 0,
             holds: Vec::new(),
             stage: None,
-            extra: None,
+            lent: Vec::new(),
         }
     }
 
@@ -209,9 +216,8 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
     }
 
     /// Lets go of the hotkeys until [`Listener::resume`], but for those of the actions that
-    /// `stay`, and has macOS tell of `extra` in their place ([`Listener::is_extra`]). Those
-    /// that were not listened for stay so.
-    pub fn pause(&mut self, stay: impl Fn(&A) -> bool, extra: Option<Hotkey>) {
+    /// `stay`. Those that were not listened for stay so.
+    pub fn pause(&mut self, stay: impl Fn(&A) -> bool) {
         self.resume();
         for hold in &mut self.holds {
             if !stay(&hold.action)
@@ -221,20 +227,29 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
                 hold.paused = true;
             }
         }
-        self.extra = extra.and_then(|extra| {
-            let registered = self.register(extra.into());
-            registered
-                .inspect_err(|error| {
-                    log::error!("failed to register a hotkey for a while: {error}")
-                })
-                .ok()
-        });
+    }
+
+    /// Has macOS tell of these keys for something that shows, in the place of those it had
+    /// before. They are no hotkey of an action ([`Listener::lent`]).
+    pub fn lend(&mut self, to: &'static str, hotkeys: impl IntoIterator<Item = Hotkey>) {
+        for given_back in self.lent.extract_if(.., |extra| extra.to == to) {
+            self.mac.unregister(given_back.id);
+        }
+        for hotkey in hotkeys {
+            match self.register(hotkey.into()) {
+                Ok(id) => self.lent.push(Extra { to, hotkey, id }),
+                Err(error) => log::error!("failed to register a hotkey for a while: {error}"),
+            }
+        }
+    }
+
+    /// Who has the keys with the number, and which they are.
+    pub fn lent(&self, id: u32) -> Option<(&'static str, Hotkey)> {
+        let extra = self.lent.iter().find(|extra| extra.id == id)?;
+        Some((extra.to, extra.hotkey))
     }
 
     pub fn resume(&mut self) {
-        if let Some(extra) = self.extra.take() {
-            self.mac.unregister(extra);
-        }
         let paused: Vec<_> = self
             .holds
             .iter()
@@ -246,10 +261,6 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
                 log::error!("failed to register a hotkey again: {error}");
             }
         }
-    }
-
-    pub fn is_extra(&self, id: u32) -> bool {
-        self.extra == Some(id)
     }
 
     pub fn hotkey(&self, action: &A) -> Option<Hotkey> {
@@ -747,8 +758,8 @@ mod tests {
     fn pauses_what_is_not_to_stay_and_goes_on_with_it_after() {
         let mac = Rc::new(FakeMac::default());
         let mut listener: Listener<_, _, ()> = Listener::new(Rc::clone(&mac));
-        let [launcher, history, app, extra] = [(SPACE, "⌥"), (V, "⇧⌘"), (UP, "⌥"), (TAB, "⇧⌥")]
-            .map(|(key, held)| keys(key, held).hotkey);
+        let [launcher, history, app] =
+            [(SPACE, "⌥"), (V, "⇧⌘"), (UP, "⌥")].map(|(key, held)| keys(key, held).hotkey);
         listener.start([
             (Action::Launcher, Kept::First(launcher)),
             (Action::History, Kept::First(history)),
@@ -757,10 +768,8 @@ mod tests {
         // The one of the app is not listened for yet.
         listener.listen(|action| *action != Action::App("Notes"));
 
-        listener.pause(|action| *action == Action::Launcher, Some(extra));
-        assert_eq!(mac.now(), [launcher, extra]);
-        assert!(listener.is_extra(mac.id_of(extra)));
-        assert!(!listener.is_extra(mac.id_of(launcher)));
+        listener.pause(|action| *action == Action::Launcher);
+        assert_eq!(mac.now(), [launcher]);
         assert_eq!(listener.hotkey(&Action::History), Some(history));
 
         for _ in 0..2 {
@@ -771,6 +780,26 @@ mod tests {
         assert_eq!(act, Some(Action::History));
     }
 
+    /// Two things that show at once each have their own.
+    #[test]
+    fn lends_keys_to_more_than_one() {
+        let mac = Rc::new(FakeMac::default());
+        let mut listener: Listener<_, Action, ()> = Listener::new(Rc::clone(&mac));
+        let [tab, up, space] =
+            [(TAB, "⇧⌥"), (UP, "⌥"), (SPACE, "⌥")].map(|(key, held)| keys(key, held).hotkey);
+        listener.lend("one", [tab]);
+        listener.lend("other", [up]);
+        assert_eq!(listener.lent(mac.id_of(tab)), Some(("one", tab)));
+        assert_eq!(listener.lent(mac.id_of(up)), Some(("other", up)));
+        listener.lend("one", [space]);
+        assert_eq!(mac.now(), [up, space]);
+        listener.pause(|_| false);
+        listener.resume();
+        listener.lend("other", []);
+        assert_eq!(mac.now(), [space]);
+        assert_eq!(listener.lent(99), None);
+    }
+
     #[test]
     fn pausing_twice_loses_none() {
         let mac = Rc::new(FakeMac::default());
@@ -779,7 +808,7 @@ mod tests {
         listener.start([(Action::History, Kept::First(history))]);
         listener.listen(|_| true);
         for _ in 0..2 {
-            listener.pause(|_| false, None);
+            listener.pause(|_| false);
             assert_eq!(mac.now(), []);
         }
         listener.resume();

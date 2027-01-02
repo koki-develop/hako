@@ -22,6 +22,7 @@ mod imp {
         fn TISCopyCurrentKeyboardLayoutInputSource() -> *const CFType;
         fn TISGetInputSourceProperty(source: &CFType, property: &CFString) -> *const c_void;
         fn LMGetKbdType() -> u8;
+        safe fn IsSecureEventInputEnabled() -> u8;
         fn UCKeyTranslate(
             layout: *const u8,
             key: u16,
@@ -148,6 +149,11 @@ mod imp {
             CGEvent::post(CGEventTapLocation::SessionEventTap, Some(&event));
         }
         Ok(())
+    }
+
+    /// Whether an app has macOS keep the keys from all others, as for a password.
+    pub fn is_secured() -> bool {
+        IsSecureEventInputEnabled() != 0
     }
 
     /// Whether Enter is down, on the letters or on the number pad.

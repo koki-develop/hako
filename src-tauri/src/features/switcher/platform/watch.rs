@@ -12,24 +12,22 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use block2::RcBlock;
-use objc2::rc::Retained;
-use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2_app_kit::{
-    NSRunningApplication, NSWorkspace, NSWorkspaceApplicationKey,
-    NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidTerminateApplicationNotification,
+    NSWorkspace, NSWorkspaceDidActivateApplicationNotification,
+    NSWorkspaceDidTerminateApplicationNotification,
 };
 use objc2_application_services::{AXError, AXObserver, AXUIElement};
 use objc2_core_foundation::{
     CFRetained, CFRunLoop, CFRunLoopRunResult, CFString, kCFRunLoopDefaultMode,
 };
-use objc2_foundation::{NSNotification, NSNotificationName, NSOperationQueue};
+use objc2_foundation::NSNotificationName;
 
 use super::ax::{self, Focused};
 use super::private::{Functions, functions};
 use super::thread::Waiting;
 use crate::features::switcher::early::Early;
 use crate::features::switcher::order::{App, Id, Known};
+use crate::support::system::Hearing;
 
 /// The first wait before an app that did not answer is asked again, as one does not
 /// while it starts, and the longest. It is asked as long as it is in front.
@@ -53,10 +51,10 @@ enum Heard {
 /// Follows the windows until it is dropped.
 pub struct Watching {
     to: To,
-    observers: Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
+    hearing: Vec<Hearing>,
 }
 
-// SAFETY: `To` can be sent, and the observers are only handed back.
+// SAFETY: `To` can be sent, and what hears is only let go of.
 unsafe impl Send for Watching {}
 
 /// The thread that hears.
@@ -76,11 +74,7 @@ impl To {
 
 impl Drop for Watching {
     fn drop(&mut self) {
-        let center = NSWorkspace::sharedWorkspace().notificationCenter();
-        for observer in &self.observers {
-            // SAFETY: it is what adding the observer gave.
-            unsafe { center.removeObserver((**observer).as_ref()) };
-        }
+        self.hearing.clear();
         self.to.tell(Heard::Over);
     }
 }
@@ -111,7 +105,7 @@ pub fn watch(
             NSWorkspaceDidTerminateApplicationNotification,
         )
     };
-    watching.observers = vec![
+    watching.hearing = vec![
         watching.pass_on(in_front, move |app| {
             let at = Instant::now();
             came(app);
@@ -146,7 +140,7 @@ pub(super) fn watch_told(
             heard,
             thread: Arc::new(started.recv().ok()??),
         },
-        observers: Vec::new(),
+        hearing: Vec::new(),
     })
 }
 
@@ -155,34 +149,13 @@ impl Watching {
         &self,
         name: &NSNotificationName,
         heard: impl Fn(App) -> Heard + 'static,
-    ) -> Retained<ProtocolObject<dyn NSObjectProtocol>> {
+    ) -> Hearing {
         let to = self.to.clone();
-        let block = RcBlock::new(move |notification: NonNull<NSNotification>| {
-            // SAFETY: the notification lives until the block returns, and the key is
-            // a constant of AppKit.
-            let app = unsafe {
-                notification
-                    .as_ref()
-                    .userInfo()
-                    .and_then(|info| info.objectForKey(NSWorkspaceApplicationKey))
-            };
-            if let Some(app) = app.and_then(|app| app.downcast::<NSRunningApplication>().ok()) {
+        Hearing::of_apps(name, move |app| {
+            if let Some(app) = app {
                 to.tell(heard(app.processIdentifier()));
             }
-        });
-        // SAFETY: no object is given, so none has the wrong type, and the main queue
-        // runs the block on the main thread alone. What it holds may be let go of on
-        // any thread.
-        unsafe {
-            NSWorkspace::sharedWorkspace()
-                .notificationCenter()
-                .addObserverForName_object_queue_usingBlock(
-                    Some(name),
-                    None,
-                    Some(&NSOperationQueue::mainQueue()),
-                    &block,
-                )
-        }
+        })
     }
 }
 

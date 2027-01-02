@@ -7,9 +7,9 @@ use std::time::Duration;
 // `tests/layouts.rs` asks it of layouts the user does not have.
 pub mod platform;
 
-#[cfg(target_os = "macos")]
-pub use platform::modifiers;
 pub use platform::printed;
+#[cfg(target_os = "macos")]
+pub use platform::{is_secured, modifiers};
 
 /// How often Hako looks whether Enter is still down.
 const KEY_WAIT: Duration = Duration::from_millis(5);

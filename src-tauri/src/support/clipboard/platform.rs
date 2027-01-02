@@ -1,8 +1,10 @@
-//! What only macOS can do: putting something on the clipboard, and telling whether Hako may
-//! read it.
+//! What only macOS can do: reading the clipboard, putting something on it, and telling
+//! whether Hako may read it.
 
 #[cfg(target_os = "macos")]
 mod imp {
+    use std::path::PathBuf;
+
     use objc2::rc::{Retained, autoreleasepool};
     use objc2::runtime::{NSObjectProtocol, ProtocolObject};
     use objc2::sel;
@@ -11,7 +13,67 @@ mod imp {
     };
     use objc2_foundation::{NSArray, NSData, NSString, NSURL};
 
-    use crate::support::clipboard::{Access, Put};
+    use crate::support::clipboard::{Access, Board, Put};
+
+    /// The clipboard every app copies to. Reading what is in it belongs in the
+    /// process that is there for it (`features/clipboard/read.rs`); the count is no part of that,
+    /// and is there at once.
+    pub struct General;
+
+    impl Board for General {
+        fn count(&self) -> i64 {
+            count()
+        }
+
+        fn forms(&self) -> Vec<Vec<String>> {
+            autoreleasepool(|_| {
+                NSPasteboard::generalPasteboard()
+                    .pasteboardItems()
+                    .map(|items| {
+                        items
+                            .iter()
+                            .map(|item| item.types().iter().map(|form| form.to_string()).collect())
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            })
+        }
+
+        fn all_forms(&self) -> Vec<String> {
+            autoreleasepool(|_| {
+                NSPasteboard::generalPasteboard()
+                    .types()
+                    .map(|forms| forms.iter().map(|form| form.to_string()).collect())
+                    .unwrap_or_default()
+            })
+        }
+
+        fn path(&self, url: &str) -> Option<PathBuf> {
+            autoreleasepool(|_| {
+                NSURL::URLWithString(&NSString::from_str(url))?
+                    .filePathURL()?
+                    .path()
+                    .map(|path| PathBuf::from(path.to_string()))
+            })
+        }
+
+        fn data(&self, item: usize, form: &str) -> Option<Vec<u8>> {
+            autoreleasepool(|_| {
+                NSPasteboard::generalPasteboard()
+                    .pasteboardItems()?
+                    .iter()
+                    .nth(item)?
+                    .dataForType(&NSString::from_str(form))
+                    .map(|data| data.to_vec())
+            })
+        }
+    }
+
+    /// The count of the clipboard. Called on the main thread, as nothing says
+    /// that the clipboard may be used on another.
+    pub fn count() -> i64 {
+        NSPasteboard::generalPasteboard().changeCount() as i64
+    }
 
     /// Puts something in the place of what is on the clipboard, and says whether it
     /// is all there. `cleared` gets the count the clipboard has from then on, also
@@ -148,7 +210,37 @@ mod imp {
 // Linux has no clipboard Hako could use.
 #[cfg(not(target_os = "macos"))]
 mod imp {
-    use crate::support::clipboard::{Access, Put};
+    use std::path::PathBuf;
+
+    use crate::support::clipboard::{Access, Board, Put};
+
+    pub struct General;
+
+    impl Board for General {
+        fn count(&self) -> i64 {
+            0
+        }
+
+        fn forms(&self) -> Vec<Vec<String>> {
+            Vec::new()
+        }
+
+        fn all_forms(&self) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn path(&self, _url: &str) -> Option<PathBuf> {
+            None
+        }
+
+        fn data(&self, _item: usize, _form: &str) -> Option<Vec<u8>> {
+            None
+        }
+    }
+
+    pub fn count() -> i64 {
+        0
+    }
 
     pub fn put(_what: &Put, _cleared: impl FnOnce(i64)) -> bool {
         false
@@ -161,4 +253,4 @@ mod imp {
     pub fn read_any() {}
 }
 
-pub use imp::{access, put, read_any};
+pub use imp::{General, access, count, put, read_any};

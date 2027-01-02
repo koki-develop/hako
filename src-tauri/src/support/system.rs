@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use tauri::AppHandle;
 
+#[cfg(target_os = "macos")]
+pub use platform::hearing::Hearing;
 #[cfg(feature = "claude-code")]
 pub use platform::open_file;
 #[cfg(target_os = "macos")]
