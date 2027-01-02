@@ -56,7 +56,7 @@ function shown(node: Html | RootContent): string {
 }
 
 // Tables, struck out text and lists of tasks. One tilde is none, as in 3~5. `remark-gfm` has them too, but its links
-// are found with a lookbehind, which stops the whole page before macOS 13.3.
+// are found with a lookbehind, which throws before macOS 13.3.
 function remarkGithub(this: { data: () => object }) {
   const data: { micromarkExtensions?: unknown[]; fromMarkdownExtensions?: unknown[] } = this.data();
   (data.micromarkExtensions ??= []).push(
