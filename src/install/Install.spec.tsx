@@ -152,7 +152,7 @@ test("leaves it by Escape and by the button", async () => {
 test("says that a file cannot be installed", async () => {
   question = { file: "npm (1).hakoext", extension: null };
   await start();
-  expect(heading().textContent).toBe("npm (1).hakoext をインストールできませんでした");
+  expect(heading().textContent).toBe("npm (1).hakoext のインストールに失敗しました");
   expect(document.querySelector("p")).toBeNull();
   expect(buttons()).toEqual(["閉じる ↵"]);
   expect(callsOf("fit_install")).toEqual([{ height: 140 }]);
@@ -169,7 +169,7 @@ test("says so when installing fails", async () => {
   await start();
   looked += 1_000;
   await press("Enter");
-  expect(heading().textContent).toBe("npm.hakoext をインストールできませんでした");
+  expect(heading().textContent).toBe("npm.hakoext のインストールに失敗しました");
   expect(document.activeElement).toBe(heading());
   expect(buttons()).toEqual(["閉じる ↵"]);
   expect(callsOf("fit_install")).toEqual([{ height: 296 }, { height: 140 }]);

@@ -12,9 +12,9 @@ use super::workers::{self, bot_of};
 use super::{All, FIRST, Listed, Row, SIGN_IN_TIME, SignIn, Stage, State, Talk, Talks, Told};
 
 /// What the list and the notices say of what a hook held back.
-const NOT_SENT: &str = "送信できませんでした。";
+const NOT_SENT: &str = "送信に失敗しました。";
 
-const NOT_SENT_TO_WORKER: &str = "ワーカーに送信できませんでした。";
+const NOT_SENT_TO_WORKER: &str = "ワーカーへの送信に失敗しました。";
 
 impl Talks {
     /// What the list shows of each Bot. The last thing one said comes later, as

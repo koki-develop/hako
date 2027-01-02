@@ -118,9 +118,9 @@ function titleOf({ name, stage, runs, files }: Uninstalling): string {
     case "moving":
       return `${name} をゴミ箱に入れています…`;
     case "stuck":
-      return `${name} を終了できませんでした`;
+      return `${name} の終了に失敗しました`;
     case "left":
-      return `${name} の ${files.length} 項目をゴミ箱に入れられませんでした`;
+      return `${name} の ${files.length} 項目をゴミ箱に入れるのに失敗しました`;
     default:
       return `${name} を${runs ? "終了して" : ""}アンインストールしますか？`;
   }

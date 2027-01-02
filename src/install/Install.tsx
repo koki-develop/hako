@@ -59,7 +59,7 @@ export function Install() {
     return (
       <Asking
         ref={mainRef}
-        says={`${question.file} をインストールできませんでした`}
+        says={`${question.file} のインストールに失敗しました`}
         action="閉じる"
         onAct={leave}
         onLeave={leave}
