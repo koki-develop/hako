@@ -298,14 +298,24 @@ extension Checks {
 
         @Test("Japanese finds one while it is composed, and Enter ends the composing first")
         func composes() async throws {
-            try await withTestApps(Self.one) { apps in
-                try await apps.start("HakoOf1n1")
+            let name = "ねこはこ"
+            let make = {
+                let apps = try TestApps()
+                try apps.make(name, stays: true)
+                return apps
+            }
+            try await withTestApps(make) { apps in
+                try await apps.start(name)
                 try await withHako(japanese) { hako in
                     try await InputSource.withJapanese {
-                        // It shows with Japanese to type with, which would compose the name.
+                        // It has to show with Japanese to type with.
                         try await showLauncher(hako)
-                        try await Keyboard.paste("hakoof1n", into: hako)
-                        try await waitListed(1, hako)
+                        // n e k o
+                        try await Keyboard.type(codes: [45, 14, 40, 31])
+                        try await waitView(hako, "the app is listed alone") {
+                            $0.input == "ねこ" && $0.drawn == 1 && $0.selected == name
+                        }
+                        try await Keyboard.press(.enter)
                         let launcher = try body(of: hako)
                         // h o t t o, first once the actions show, and then right after the key.
                         for atOnce in [false, true] {
@@ -325,7 +335,7 @@ extension Checks {
                                     && Accessibility.hotkeyChoice(in: hako) == nil
                             }
                             try await Keyboard.press(.enter)
-                            try await waitChoice("HakoOf1n1 のホットキー\(waiting)", hako)
+                            try await waitChoice("\(name)のホットキー\(waiting)", hako)
                             try await Keyboard.press(.k, .maskCommand)
                             try await waitChoice(nil, hako)
                             try await waitClosed(hako, launcher)
@@ -341,7 +351,7 @@ extension Checks {
                         try await holds(
                             "none of what was composed goes into the search", in: hako,
                             for: .seconds(1)
-                        ) { Accessibility.view(of: hako)?.input == "hakoof1n" }
+                        ) { Accessibility.view(of: hako)?.input == "ねこ" }
                     }
                 }
             }
@@ -364,12 +374,8 @@ extension Checks {
         }
 
         private func listApps(_ count: Int, _ hako: Hako) async throws {
-            try await Keyboard.type("hakoof\(count)n")
-            try await waitListed(count, hako)
-        }
-
-        private func waitListed(_ count: Int, _ hako: Hako) async throws {
             let typed = "hakoof\(count)n"
+            try await Keyboard.type(typed)
             try await waitView(hako, "\(count) apps are listed") {
                 $0.input == typed && $0.whole == count && $0.drawn == count
                     && $0.selected == "HakoOf\(count)n1"
