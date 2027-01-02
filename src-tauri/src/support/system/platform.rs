@@ -1,5 +1,7 @@
 #[cfg(target_os = "macos")]
 pub mod accessibility;
+#[cfg(target_os = "macos")]
+pub mod hearing;
 
 #[cfg(target_os = "macos")]
 mod imp {

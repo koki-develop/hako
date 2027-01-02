@@ -109,7 +109,7 @@ impl Clipboard {
         );
         let following = Arc::new(Mutex::new(Following {
             stopped,
-            watch: Watch::new(platform::count(), platform::in_front()),
+            watch: Watch::new(clipboard::count(), platform::in_front()),
             recorder,
             was_allowed: is_allowed(),
             is_allowed: Box::new(is_allowed),
@@ -158,7 +158,7 @@ impl Following {
         if self.stopped.load(Ordering::Relaxed) {
             return false;
         }
-        let count = platform::count();
+        let count = clipboard::count();
         let found = self.watch.look(count, || {
             is_kept(count, &self.is_allowed, &mut self.was_allowed)
         });
@@ -167,7 +167,7 @@ impl Following {
     }
 
     fn came_to_front(&mut self, app: Option<String>) {
-        let count = platform::count();
+        let count = clipboard::count();
         let found = self.watch.came_to_front(app, count, || {
             is_kept(count, &self.is_allowed, &mut self.was_allowed)
         });
@@ -240,7 +240,7 @@ mod tests {
         let stopped = Arc::new(AtomicBool::new(false));
         let mut following = Following {
             stopped: Arc::clone(&stopped),
-            watch: Watch::new(platform::count(), None),
+            watch: Watch::new(clipboard::count(), None),
             recorder: Recorder::new(recorder::testing::plays, OnTheWay::default(), |_| {}),
             is_allowed: Box::new(|| true),
             was_allowed: true,
@@ -273,7 +273,7 @@ mod tests {
         let is_allowed = Arc::clone(&allowed);
         let mut following = Following {
             stopped: Arc::default(),
-            watch: Watch::new(platform::count(), None),
+            watch: Watch::new(clipboard::count(), None),
             recorder: Recorder::new(
                 recorder::testing::plays,
                 OnTheWay::default(),

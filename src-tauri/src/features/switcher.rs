@@ -594,7 +594,8 @@ impl Act {
                     hotkey: back,
                     pressed: press_back,
                 });
-                hotkey::hold(app, HOTKEY, extra);
+                hotkey::hold(app, HOTKEY);
+                hotkey::lend(app, HOTKEY, extra.into_iter().collect());
                 Ok(())
             }
             Act::Place(size, display) => place(size, display),
@@ -605,6 +606,7 @@ impl Act {
             Act::Show(hotkey) => show(app, hotkey),
             Act::Hide => {
                 platform::stop_hearing();
+                hotkey::lend(app, HOTKEY, Vec::new());
                 hotkey::give_back(app);
                 PANEL.hide()
             }

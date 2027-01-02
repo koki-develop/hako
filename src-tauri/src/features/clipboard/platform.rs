@@ -1,92 +1,29 @@
-//! What only macOS can do for the clipboard: the clipboard itself, looking at
-//! it every now and then, and telling which app is in front and what one is
+//! What only macOS can do for the clipboard history: looking at the clipboard
+//! every now and then, and telling which app is in front and what one is
 //! called.
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use std::path::PathBuf;
+    use std::cell::Cell;
     use std::ptr::NonNull;
     use std::sync::Mutex;
     use std::time::Duration;
 
     use block2::RcBlock;
-    use objc2::rc::Retained;
     use objc2::rc::autoreleasepool;
-    use objc2::runtime::{NSObjectProtocol, ProtocolObject};
     use objc2_app_kit::{
-        NSPasteboard, NSRunningApplication, NSWorkspace, NSWorkspaceApplicationKey,
-        NSWorkspaceDidActivateApplicationNotification,
+        NSRunningApplication, NSWorkspace, NSWorkspaceDidActivateApplicationNotification,
     };
     use objc2_foundation::{
-        NSActivityOptions, NSFileManager, NSNotification, NSOperationQueue, NSProcessInfo,
-        NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, NSURL,
+        NSActivityOptions, NSFileManager, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString,
+        NSTimer,
     };
     use objc2_uniform_type_identifiers::{UTType, UTTypeData, UTTypeDirectory, UTTypeFolder};
 
     use crate::features::clipboard::lock;
     use crate::features::clipboard::pictures::Icon;
-    use crate::features::clipboard::read::Board;
     use crate::support::icon::png_of;
-
-    /// The clipboard every app copies to. Reading what is in it belongs in the
-    /// process that is there for it (`read.rs`); the count is no part of that,
-    /// and is there at once.
-    pub struct General;
-
-    impl Board for General {
-        fn count(&self) -> i64 {
-            count()
-        }
-
-        fn forms(&self) -> Vec<Vec<String>> {
-            autoreleasepool(|_| {
-                NSPasteboard::generalPasteboard()
-                    .pasteboardItems()
-                    .map(|items| {
-                        items
-                            .iter()
-                            .map(|item| item.types().iter().map(|form| form.to_string()).collect())
-                            .collect()
-                    })
-                    .unwrap_or_default()
-            })
-        }
-
-        fn all_forms(&self) -> Vec<String> {
-            autoreleasepool(|_| {
-                NSPasteboard::generalPasteboard()
-                    .types()
-                    .map(|forms| forms.iter().map(|form| form.to_string()).collect())
-                    .unwrap_or_default()
-            })
-        }
-
-        fn path(&self, url: &str) -> Option<PathBuf> {
-            autoreleasepool(|_| {
-                NSURL::URLWithString(&NSString::from_str(url))?
-                    .filePathURL()?
-                    .path()
-                    .map(|path| PathBuf::from(path.to_string()))
-            })
-        }
-
-        fn data(&self, item: usize, form: &str) -> Option<Vec<u8>> {
-            autoreleasepool(|_| {
-                NSPasteboard::generalPasteboard()
-                    .pasteboardItems()?
-                    .iter()
-                    .nth(item)?
-                    .dataForType(&NSString::from_str(form))
-                    .map(|data| data.to_vec())
-            })
-        }
-    }
-
-    /// The count of the clipboard. Called on the main thread, as nothing says
-    /// that the clipboard may be used on another.
-    pub fn count() -> i64 {
-        NSPasteboard::generalPasteboard().changeCount() as i64
-    }
+    use crate::support::system::Hearing;
 
     /// The identifier of the app in front. Called on the main thread.
     pub fn in_front() -> Option<String> {
@@ -155,20 +92,22 @@ mod imp {
             NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
             &NSString::from_str("Following what is copied"),
         );
-        let observer = observe(came_to_front);
+        // SAFETY: the name is a constant of AppKit.
+        let in_front = unsafe { NSWorkspaceDidActivateApplicationNotification };
+        let hearing = Hearing::of_apps(in_front, move |app| {
+            came_to_front(app.and_then(|app| identifier(&app)));
+        });
+        let hearing = Cell::new(Some(hearing));
 
         let block = RcBlock::new(move |timer: NonNull<NSTimer>| {
             if look() {
                 return;
             }
-            // SAFETY: these are what began the observing and the activity, and
-            // the timer lives until the block returns. All three end on the main
-            // thread, where they began. The timer comes last, as it lets go of
-            // this block, which has the other two.
+            drop(hearing.take());
+            // SAFETY: this is what began the activity, and the timer lives until the
+            // block returns. Both end on the main thread, where they began. The timer
+            // comes last, as it lets go of this block, which has the activity.
             unsafe {
-                NSWorkspace::sharedWorkspace()
-                    .notificationCenter()
-                    .removeObserver(observer.as_ref());
                 NSProcessInfo::processInfo().endActivity(&activity);
                 timer.as_ref().invalidate();
             }
@@ -183,40 +122,6 @@ mod imp {
             // Lets macOS wake up for several timers at once.
             timer.setTolerance(interval / 10.0);
             NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
-        }
-    }
-
-    /// Calls `came_to_front` as [`follow`] says, until what this gives is
-    /// removed.
-    fn observe(
-        came_to_front: impl Fn(Option<String>) + Send + Sync + 'static,
-    ) -> Retained<ProtocolObject<dyn NSObjectProtocol>> {
-        let block = RcBlock::new(move |notification: NonNull<NSNotification>| {
-            // SAFETY: the notification lives until the block returns, and the
-            // key is a constant of AppKit.
-            let app = unsafe {
-                notification
-                    .as_ref()
-                    .userInfo()
-                    .and_then(|info| info.objectForKey(NSWorkspaceApplicationKey))
-            };
-            came_to_front(
-                app.and_then(|app| app.downcast::<NSRunningApplication>().ok())
-                    .and_then(|app| identifier(&app)),
-            );
-        });
-        // SAFETY: no object is given, so none has the wrong type; the main
-        // queue runs the block on the main thread; and the block is Send and
-        // Sync, as it captures only `came_to_front`.
-        unsafe {
-            NSWorkspace::sharedWorkspace()
-                .notificationCenter()
-                .addObserverForName_object_queue_usingBlock(
-                    Some(NSWorkspaceDidActivateApplicationNotification),
-                    None,
-                    Some(&NSOperationQueue::mainQueue()),
-                    &block,
-                )
         }
     }
 
@@ -263,39 +168,9 @@ mod imp {
 // Linux has no clipboard Hako could follow.
 #[cfg(not(target_os = "macos"))]
 mod imp {
-    use std::path::PathBuf;
     use std::time::Duration;
 
     use crate::features::clipboard::pictures::Icon;
-    use crate::features::clipboard::read::Board;
-
-    pub struct General;
-
-    impl Board for General {
-        fn count(&self) -> i64 {
-            0
-        }
-
-        fn forms(&self) -> Vec<Vec<String>> {
-            Vec::new()
-        }
-
-        fn all_forms(&self) -> Vec<String> {
-            Vec::new()
-        }
-
-        fn path(&self, _url: &str) -> Option<PathBuf> {
-            None
-        }
-
-        fn data(&self, _item: usize, _form: &str) -> Option<Vec<u8>> {
-            None
-        }
-    }
-
-    pub fn count() -> i64 {
-        0
-    }
 
     pub fn in_front() -> Option<String> {
         None
