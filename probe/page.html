@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>probe</title>
+    <style>
+      body {
+        margin: 20px 60px;
+        font: 17px/1.6 sans-serif;
+        width: 600px;
+      }
+      textarea {
+        width: 600px;
+        height: 120px;
+        font: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <p id="text">Most people open a new tool expecting it to work the way the last one did.</p>
+    <p id="other">Another paragraph, which is selected later in place of the first one.</p>
+    <textarea id="area">
+The first sentence. The second sentence is selected. The third one.</textarea>
+    <div id="tall"></div>
+    <script>
+      for (let i = 0; i < 40; i++) {
+        const p = document.createElement("p");
+        p.textContent = `Paragraph ${i} of the rest, to have something to scroll.`;
+        document.getElementById("tall").append(p);
+      }
+      // Where the text is while the page scrolls, told once it stands still.
+      let scrolled = [],
+        still;
+      addEventListener("scroll", () => {
+        scrolled.push([Date.now(), document.getElementById("text").getBoundingClientRect().top]);
+        clearTimeout(still);
+        still = setTimeout(() => {
+          tell({ scrolled });
+          scrolled = [];
+        }, 400);
+      });
+      const app = new URLSearchParams(location.search).get("app");
+      const tell = (what) =>
+        fetch("/tell", { method: "POST", body: JSON.stringify({ app, at: Date.now(), ...what }) });
+      const area = document.getElementById("area");
+      const select = (id) => {
+        area.blur();
+        getSelection().selectAllChildren(document.getElementById(id));
+      };
+      const doing = {
+        text: () => select("text"),
+        other: () => select("other"),
+        none: () => {
+          area.blur();
+          getSelection().removeAllRanges();
+        },
+        area: () => {
+          area.focus();
+          area.setSelectionRange(20, 52);
+        },
+        caret: () => {
+          area.focus();
+          area.setSelectionRange(5, 5);
+        },
+      };
+      addEventListener("keydown", (e) => {
+        if (e.key === "j" || e.key === "J")
+          tell({ key: e.key, meta: e.metaKey, trusted: e.isTrusted });
+      });
+      addEventListener("paste", () => tell({ pasted: true }));
+      let last = "";
+      setInterval(async () => {
+        const answer = await fetch("/say");
+        if (!answer.ok) return;
+        const said = await answer.text();
+        if (said === last) return;
+        last = said;
+        doing[said.split(" ")[0]]?.();
+        tell({ did: said, focused: document.hasFocus() });
+      }, 100);
+    </script>
+  </body>
+</html>

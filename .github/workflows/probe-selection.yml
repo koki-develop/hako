@@ -1,0 +1,29 @@
+# A throwaway measurement on a branch, never merged: how other apps answer for
+# the text that is selected in them.
+name: Probe selection
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-996z4l-probe]
+
+concurrency:
+  group: probe-selection
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - run: |
+          git init -q .
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - run: probe/run.sh
+        timeout-minutes: 27
