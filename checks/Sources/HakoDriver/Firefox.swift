@@ -1,9 +1,10 @@
+import ApplicationServices
 import Foundation
 
 /// The browser that says nothing of its pages to an app which reads the screen. It is on the Macs
 /// of CI.
 public final class Firefox {
-    private static let identifier = "org.mozilla.firefox"
+    private let process = Process()
 
     /// Opens the page in it, with nothing of an earlier time, and waits until the page is there.
     public init(html: String, ready title: String) async throws {
@@ -17,24 +18,21 @@ public final class Firefox {
         try Data(lines.joined().utf8).write(to: profile.appending(path: "user.js"))
         let page = folder.appending(path: "page.html")
         try Data(html.utf8).write(to: page)
-        // Started as a process, it stays behind the app in front. It keeps what `open` was given
-        // to write to, which `run` would wait for the end of.
-        let open = Process()
-        open.executableURL = URL(filePath: "/usr/bin/open")
-        open.arguments = [
-            "-n", "-b", Self.identifier, "--args",
-            "-profile", profile.path, "-no-remote", page.absoluteString,
-        ]
-        open.standardOutput = FileHandle.nullDevice
-        open.standardError = FileHandle.nullDevice
-        try open.run()
+        // Opened through Launch Services, macOS would ask first whether to, as it was downloaded.
+        process.executableURL = URL(filePath: "/Applications/Firefox.app/Contents/MacOS/firefox")
+        process.arguments = ["-profile", profile.path, "-no-remote", page.absoluteString]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let app = AXUIElementCreateApplication(process.processIdentifier)
         do {
             try await wait(for: "the page in Firefox", seen: Evidence.onScreenWindows()) {
-                guard let process = try Desktop.processes(of: Self.identifier).first else {
+                guard ScreenWindow.onScreen().contains(where: { $0.title.hasPrefix(title) }) else {
                     return false
                 }
-                return try Desktop.isInFront(process)
-                    && ScreenWindow.onScreen().contains { $0.title.hasPrefix(title) }
+                // Started like this, it stays behind the app in front.
+                AXUIElementSetAttributeValue(app, "AXFrontmost" as CFString, kCFBooleanTrue)
+                return try Desktop.isInFront(process.processIdentifier)
             }
         } catch {
             quit()
@@ -46,8 +44,6 @@ public final class Firefox {
 
     /// Asked to quit, it can ask back.
     public func quit() {
-        for process in (try? Desktop.processes(of: Self.identifier)) ?? [] {
-            kill(process, SIGKILL)
-        }
+        kill(process.processIdentifier, SIGKILL)
     }
 }
