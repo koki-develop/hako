@@ -36,7 +36,7 @@ page() {
   quit "$process"
 }
 
-only="${ONLY:-keys textedit finder safari chrome firefox electron code}"
+only="${ONLY:-code}"
 wants() { [[ " $only " == *" $1 "* ]]; }
 
 if wants keys; then
@@ -91,7 +91,11 @@ if wants code; then
   sleep 8
   # macOS asks before it opens what was downloaded.
   osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1'
-  sleep 15
+  sleep 10
+  # The first start, which is asked about, forgets the file.
+  "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" --user-data-dir "$work/code" \
+    --extensions-dir "$work/extensions" --use-mock-keychain "$work/files/text.txt"
+  sleep 10
   pid="$(pgrep -fo 'Visual Studio Code.app/Contents/MacOS/')"
   LIMIT=200 probe code "$pid" "VS Code"
   pkill -f 'Visual Studio Code.app'
