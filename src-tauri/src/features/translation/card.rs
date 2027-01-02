@@ -142,6 +142,9 @@ impl Up {
     }
 
     fn was_replaced(&mut self, replaced: Replaced) -> Option<Do> {
+        // How far it goes is told from here on.
+        let by = std::mem::take(&mut self.by);
+        self.place = self.place.moved(by);
         let Replaced::With { end, went_up } = replaced else {
             self.replacing.ended(false);
             self.tell_offer();
@@ -149,14 +152,11 @@ impl Up {
         };
         // The page draws it anew, and says then how large it is.
         let of = end.unwrap_or(Frame {
-            y: self.at.y + self.by.y,
+            y: self.at.y + by.y,
             ..self.at
         });
-        self.place =
-            self.place
-                .moved(self.by)
-                .after(self.at.x + self.by.x, of.y + of.height, went_up);
-        self.by = Point::default();
+        let end = of.y + of.height;
+        self.place = self.place.after(self.at.x + by.x, end, went_up);
         self.replacing.ended(true);
         self.tell_offer();
         None

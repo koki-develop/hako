@@ -104,8 +104,8 @@ trait App {
     /// Whether the user can write where the text is. None while the app does not say.
     fn is_in_field(&self) -> Option<bool>;
 
-    /// Puts another text in the place of what is selected. What is looked at from then on is
-    /// the field that it is in.
+    /// Puts another text in the place of what is selected. Once the app was to paste it, what
+    /// is looked at is the field that it is in, whether it got there or not.
     fn replace(&mut self, with: &str) -> Replaced;
 
     /// Has the app undo that, if the keys are still for the field.
@@ -195,7 +195,8 @@ fn follow(app: &mut impl App, asked: &Receiver<Ask>, tell: &impl Fn(Told)) {
     let mut held: Option<(Look, bool)> = None;
     let mut last = Text::InSight;
     let mut going = Going::default();
-    let mut is_replaced = false;
+    // Whether the user had the text replaced, or that failed.
+    let mut is_over = false;
     // It can go on while the card is made.
     going.saw(app.look());
     let mut has_keyboard = true;
@@ -233,18 +234,17 @@ fn follow(app: &mut impl App, asked: &Receiver<Ask>, tell: &impl Fn(Told)) {
                 tell(Told::Replaced(replaced));
                 match replaced {
                     Replaced::Gone => return,
-                    Replaced::Not => continue,
-                    Replaced::With { .. } => {}
+                    Replaced::Not | Replaced::With { .. } => {}
                 }
-                is_replaced = true;
+                is_over = true;
                 going = Going::default();
             }
             Some(Ask::TakeBack) => {
                 app.take_back();
                 return;
             }
-            // The user is done with the button that takes it back.
-            Some(Ask::Typed) if is_replaced => {
+            // The user is done with the button that takes it back, or knows that it failed.
+            Some(Ask::Typed) if is_over => {
                 tell(Told::Text(Text::Gone));
                 return;
             }
@@ -550,10 +550,10 @@ mod tests {
     }
 
     #[test]
-    fn stays_on_the_text_that_is_not_replaced_and_ends_once_something_else_is_selected() {
-        let mut app = replacing(Replaced::Not, &[THERE, Look::Gone]);
+    fn stays_after_a_failure_until_a_key_is_pressed_but_not_once_something_else_is_selected() {
+        let mut app = replacing(Replaced::Not, &[THERE]);
         assert_eq!(
-            told_by(&mut app, vec![replace(), Ask::Typed, Ask::Typed]),
+            told_by(&mut app, vec![replace(), Ask::Typed]),
             [
                 Told::InField(true),
                 Told::Replaced(Replaced::Not),

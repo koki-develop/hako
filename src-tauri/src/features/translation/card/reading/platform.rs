@@ -7,7 +7,9 @@ mod imp {
 
     use objc2_app_kit::{NSRunningApplication, NSWorkspace};
     use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
-    use objc2_core_foundation::{CFBoolean, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
+    use objc2_core_foundation::{
+        CFBoolean, CFRange, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
+    };
     use objc2_core_graphics::{CGError, CGEvent, CGGetDisplaysWithRect};
     use tauri::AppHandle;
 
@@ -87,8 +89,8 @@ mod imp {
         areas: Vec<Element>,
         is_late: bool,
         is_field: bool,
-        /// Another text is in the place of it.
-        is_replaced: bool,
+        /// Another text is in the place of it, or was to be.
+        is_pasted: bool,
     }
 
     impl Front {
@@ -231,19 +233,22 @@ mod imp {
             let before = || part.is_to_be_replaced(app, process);
             let is_there =
                 |before: &String| text_of(&part.element, VALUE).is_some_and(|now| now != *before);
-            match borrowed::paste(&self.hako, process, with, before, is_there) {
-                Some(Ok(true)) => {}
+            let is_there = match borrowed::paste(&self.hako, process, with, before, is_there) {
+                Some(Ok(is_there)) => is_there,
                 Some(Err(why)) => return why,
-                // Without an answer, the user copies something right now.
-                Some(Ok(false)) | None => return Replaced::Not,
+                // The user copies something right now.
+                None => return Replaced::Not,
+            };
+            // A field that takes nothing can have let go of what was selected all the same.
+            part.is_pasted = true;
+            if !is_there {
+                return Replaced::Not;
             }
-            part.is_replaced = true;
-            let caret = part.place.and_then(|place| bounds(&part.element, place));
             let went_up = field
                 .zip(frame(&part.element))
                 .map_or(0.0, |(before, now)| (before.y - now.y).max(0.0));
             Replaced::With {
-                end: caret.filter(|caret| caret.height > 1.0),
+                end: before_the_caret(&part.element).filter(|end| end.height > 1.0),
                 went_up,
             }
         }
@@ -252,7 +257,7 @@ mod imp {
             let is_there = self
                 .part
                 .as_ref()
-                .is_some_and(|part| part.is_replaced && part.has_keyboard(&self.app, self.process));
+                .is_some_and(|part| part.is_pasted && part.has_keyboard(&self.app, self.process));
             if !is_there || !borrowed::take_back(&self.hako, self.process) {
                 log::info!("a translation is not taken back, as its field lost the keyboard");
             }
@@ -279,7 +284,7 @@ mod imp {
                 areas,
                 is_late,
                 is_field,
-                is_replaced: false,
+                is_pasted: false,
             }
         }
 
@@ -306,7 +311,7 @@ mod imp {
         fn look(&self, app: &Element) -> Look {
             match selected_in(&self.element) {
                 Err(AXError::InvalidUIElement) => return Look::Gone,
-                _ if self.is_replaced => {}
+                _ if self.is_pasted => {}
                 Ok(Some(text)) if text == self.text => {}
                 // What had it is gone, or something else is selected there.
                 Ok(_) => return Look::Gone,
@@ -339,9 +344,9 @@ mod imp {
                 .any(|one| one == self.element)
         }
 
-        /// Where the text is. Once it is another one, it goes by the field.
+        /// Where the text is. Once the app pasted, it goes by the field.
         fn whole(&self) -> Option<Frame> {
-            if self.is_replaced {
+            if self.is_pasted {
                 frame(&self.element)
             } else {
                 bounds(&self.element, self.place?)
@@ -462,7 +467,32 @@ mod imp {
     /// Where the range that is selected is, which `place` says how to ask for.
     fn bounds(element: &AXUIElement, (range, of): (&'static str, &'static str)) -> Option<Frame> {
         let range = accessibility::value(element, range).ok()??;
-        let bounds = accessibility::value_for(element, of, &range).ok()??;
+        bounds_of(element, of, &range)
+    }
+
+    /// Where the letter before the caret is. Of the caret itself, TextEdit says that it is a
+    /// line further up.
+    fn before_the_caret(field: &AXUIElement) -> Option<Frame> {
+        let [_, (range, of)] = RANGES;
+        let selected = accessibility::value(field, range).ok()??;
+        let selected = selected.downcast::<AXValue>().ok()?;
+        let mut caret = CFRange::new(0, 0);
+        read_into(
+            &selected,
+            AXValueType::CFRange,
+            NonNull::from(&mut caret).cast(),
+        )?;
+        if caret.location < 1 {
+            return None;
+        }
+        let before = CFRange::new(caret.location - 1, 1);
+        // SAFETY: it reads a range from where the pointer says.
+        let before = unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&before).cast()) }?;
+        bounds_of(field, of, &before)
+    }
+
+    fn bounds_of(element: &AXUIElement, of: &'static str, range: &CFType) -> Option<Frame> {
+        let bounds = accessibility::value_for(element, of, range).ok()??;
         let bounds = bounds.downcast::<AXValue>().ok()?;
         let mut at = CGRect::default();
         read_into(&bounds, AXValueType::CGRect, NonNull::from(&mut at).cast())?;

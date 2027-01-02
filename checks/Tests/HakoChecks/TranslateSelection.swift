@@ -191,9 +191,25 @@ extension Checks {
             }
         }
 
-        /// The card is on the first field still, and what it has is not for the other.
-        @Test func leavesAnotherFieldAsItIs() async throws {
+        /// The text stays selected in TextEdit while its field for a search has the keyboard.
+        @Test func pastesNothingInAnotherField() async throws {
             try await withModel(on: true, after: 3) { hako in
+                try await TextEdit.typeInEmptyDocument(text)
+                try await Keyboard.press(.a, .maskCommand)
+                try await Keyboard.press(.j, .maskCommand)
+                try await wait(for: "the card shows", in: hako, timeout: .seconds(60)) {
+                    TranslationCard.frame(of: hako) != nil
+                }
+                try await Keyboard.press(.f, .maskCommand)
+                try await TranslationCard.waitShows(
+                    answer, hako, "it is translated", timeout: .seconds(120))
+                try await TranslationCard.press("置き換える", in: hako)
+                try await TranslationCard.waitShows(
+                    "置き換えに失敗しました。", hako, "the card says so")
+                try await Keyboard.type("x")
+                try await TranslationCard.waitClosed(hako, "a key closes the card")
+                try await TextEdit.wait(toHold: text, in: hako, "the text is as it was")
+
                 let page = """
                     <title>\(text) / other</title><textarea id=t>\(text)</textarea><textarea id=o>other</textarea>
                     <script>t.select(); oninput = () => { document.title = `${t.value} / ${o.value}` }</script>
@@ -202,17 +218,12 @@ extension Checks {
                 defer { try? Browser.quit() }
                 try await Keyboard.press(.a, .maskCommand)
                 try await Keyboard.press(.j, .maskCommand)
-                try await wait(for: "the card shows", in: hako, timeout: .seconds(60)) {
+                try await wait(for: "the card shows in Safari", in: hako) {
                     TranslationCard.frame(of: hako) != nil
                 }
                 try await Keyboard.press(.tab)
-                try await TranslationCard.waitShows(
-                    answer, hako, "it is translated", timeout: .seconds(120))
-                try await TranslationCard.press("置き換える", in: hako)
-                try await wait(
-                    for: "the card says so", in: hako, seen: "\(TranslationCard.texts(in: hako))"
-                ) { TranslationCard.texts(in: hako).contains("置き換えに失敗しました。") }
-                try await holds("both fields are as they were", in: hako, for: .seconds(1)) {
+                try await TranslationCard.waitClosed(hako, "the next field closes the card")
+                try await holds("both fields are as they were", in: hako, for: .seconds(4)) {
                     ScreenWindow.onScreen().contains { $0.title == "\(text) / other" }
                 }
             }
@@ -227,6 +238,7 @@ extension Checks {
             try await Keyboard.press(.j, .maskCommand)
             try await TranslationCard.waitShows(
                 answer, hako, "the card shows in \(app)", timeout: .seconds(120))
+            let before = TranslationCard.frame(of: hako)
             try await Keyboard.press(.enter)
             try await waitToHold(answer, "Enter replaces the text in \(app)")
             try await wait(for: "what was copied before is back", in: hako) {
@@ -235,6 +247,11 @@ extension Checks {
             try await wait(for: "the card is small", in: hako) {
                 TranslationCard.frame(of: hako).map { $0.width < 200 } ?? false
             }
+            // Both texts are of one line.
+            let after = TranslationCard.frame(of: hako)
+            try check(
+                abs((after?.minY ?? 0) - (before?.minY ?? .infinity)) < 8,
+                "the card went from \(String(describing: before)) to \(String(describing: after))")
             try await TranslationCard.press("取り消す", in: hako)
             try await waitToHold(text, "the text is back in \(app)")
             try await TranslationCard.waitClosed(hako, "the card is gone")

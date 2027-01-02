@@ -4,6 +4,7 @@ import Foundation
 /// The keys the checks press, by their key codes.
 public enum Key: CGKeyCode, Sendable {
     case a = 0
+    case f = 3
     case h = 4
     case x = 7
     case c = 8
