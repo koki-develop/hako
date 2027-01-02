@@ -193,7 +193,8 @@ expect_not "a run on a file that is merged as a document" "no run of #7 passed"
 differs 'chmod +x src/main.ts'
 expect_not "a run on a file that is merged as not executable" "no run of #7 passed"
 
-# When a test fails, the jobs that need it are skipped, until it is run again.
+# When the build of the Swift checks fails, the jobs that need it are skipped,
+# until it is run again.
 start
 run 1 "$same" success
 attempt 1 1 success success success success success failure success success success skipped skipped skipped skipped skipped success
