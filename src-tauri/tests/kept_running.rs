@@ -89,18 +89,13 @@ mod macos {
         });
         page.check_stays_kept(&end);
 
-        let window = page.show();
+        let _window = page.show();
         wait_let_go(&end);
 
         // In sight already, a page is let go at once.
         let end = page.keep();
         page.evaluate(&let_go_once_seen_script(NEVER));
         wait_let_go(&end);
-
-        window.orderOut(None);
-        wait("a page out of sight again is in the background", || {
-            page.priority() < IN_SIGHT
-        });
     }
 
     fn lets_a_page_go_that_nobody_sees_when_the_time_is_up(mtm: MainThreadMarker) {

@@ -169,7 +169,7 @@
   "HakoChecks.Checks/UsedFirst/everyApp()": 8,
   "HakoChecks.Checks/UsedFirst/openedFirst()": 13,
   "HakoChecks.Checks/Welcome/chooses()": 22,
-  "HakoChecks.Checks/Welcome/firstShown()": 10,
+  "HakoChecks.Checks/Welcome/firstShown(opensWithMotion:)": 20,
   "HakoChecks.Checks/Welcome/goesBack()": 20,
   "HakoChecks.Checks/Welcome/hidden()": 14,
   "HakoChecks.Checks/Welcome/hotkeyChosenInTheSettings()": 47,

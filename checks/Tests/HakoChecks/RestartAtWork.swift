@@ -130,10 +130,14 @@ extension Checks {
                 try await holds("it stays there", in: hako, for: .seconds(2)) {
                     BotsWindow.windows(of: hako).isEmpty && Desktop.isInFront("TextEdit")
                 }
-                // Once for each time it opened: nobody sees it in the Dock.
+                // Once for each time it opened.
+                let letGo = "the page of bots is no longer kept running"
                 try await Record.wait(
-                    for: "its page is let go there too", in: hako,
-                    lines: "the page of bots is no longer kept running", count: 3)
+                    for: "its page is let go there too", in: hako, lines: letGo, count: 3)
+                let kept = try recorded(letGo).timeIntervalSince(
+                    recorded("showed the window of bots"))
+                try check(
+                    kept >= 5, "its page was kept running for \(kept) s although nobody saw it")
                 try await waitHotkeys(hako, starts: 3)
                 try await openBots(hako)
                 try await waitText("Said before.", hako, "it comes out of the Dock whole")
@@ -150,6 +154,18 @@ extension Checks {
             }
         }
     }
+}
+
+/// When the last line of the record with the text was written, to the second.
+private func recorded(_ text: String) throws -> Date {
+    let line = try (Record.text() ?? "").split(separator: "\n").last { $0.contains(text) }
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.dateFormat = "'['yyyy-MM-dd']['HH:mm:ss']'"
+    guard let line, let date = format.date(from: String(line.prefix(22))) else {
+        throw CheckFailure("the record does not say when \"\(text)\": \(line ?? "no line")")
+    }
+    return date
 }
 
 /// Opens the settings, and does `before` in them. No window opens after the restart.

@@ -189,6 +189,12 @@ import Testing
         #expect(problems.first?.contains("in 1 of 4 frames, first at 3.000") == true)
     }
 
+    @Test("fails when what the window shows is gone for good")
+    func goneForGood() {
+        let problems = Self.problemsWithMotion([Self.small, Self.grown, Self.bare])
+        #expect(problems.first?.contains("in 1 of 3 frames, first at 3.000") == true)
+    }
+
     @Test("fails when the window opens with motion and nothing on it")
     func opensBare() {
         let bareSmall: Kind = (true, false, 12, 50)

@@ -51,8 +51,8 @@ extension Checks {
         /// window from a smaller picture of it, which a busy Mac holds for seconds: Hako is
         /// started without that too, to be judged by all that its page shows. With it, what
         /// the page shows has to stay, although WebKit throws away what a page has drawn that
-        /// nobody sees yet. `kept_running.rs` looks for why: a Mac that has memory left
-        /// seldom has WebKit do so.
+        /// nobody sees yet. It seldom does on a Mac that has memory left: that the page is kept
+        /// running against it is looked for in `kept_running.rs` and `RestartAtWork`.
         @Test(
             "the window shows with all of it from the first frame",
             arguments: [false, true])

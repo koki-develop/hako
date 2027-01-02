@@ -266,7 +266,8 @@ public struct ShowLook: Sendable, CustomStringConvertible, FilmedFrame {
 /// first frame on the screen, it is as tall as it is once it has settled, and
 /// has as much on it. A frame of the whole launcher fading in, as macOS shows
 /// it the first time Hako comes forward, has all of it at less contrast over
-/// the desktop: it is lighter all over, and counts as whole.
+/// the desktop: it is lighter all over, and counts as whole. A window that macOS
+/// opens with motion is judged by less (`motion`).
 public struct FirstShowVerdict {
     /// The share of the edges of the settled launcher a frame of it needs to
     /// count as having its content: icons of other apps can come and go. On the
@@ -284,8 +285,8 @@ public struct FirstShowVerdict {
     /// settled one. On a Mac of CI, whole settings had none, and settings that
     /// lacked their version alone had 58.
     static let unlike = 10
-    /// The share of the edges of the settled window a frame needs when macOS opens it with
-    /// motion, from a smaller picture of it. In 349 films on the Macs of CI, a frame had 82% and
+    /// The share of the edges of the fullest frame that each needs when macOS opens the window
+    /// with motion, from a smaller picture of it. In 349 films on the Macs of CI, a frame had 82% and
     /// more, or 2% and less when what the page shows was gone.
     static let opening = 0.5
 
@@ -310,8 +311,10 @@ public struct FirstShowVerdict {
     /// The frames that show it without all of it.
     public var partial: [ShowLook] {
         guard let settled = looks.last else { return [] }
+        // What the page showed may be gone for good.
+        let whole = motion ? shown.map(\.edges).max() ?? 0 : settled.edges
         return shown.filter { look in
-            let share = Double(look.edges) / Double(settled.edges)
+            let share = Double(look.edges) / Double(whole)
             if !motion && (!look.top || !look.bottom) { return true }
             if look.grey >= settled.grey + Self.fading { return share < Self.fadingContent }
             return share < (motion ? Self.opening : Self.content)
