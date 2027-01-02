@@ -203,8 +203,8 @@ mod imp {
         ) -> Result<(), String> {
             let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
             let pointer = window.ns_window().map_err(|error| error.to_string())?;
-            // SAFETY: Tauri hands out the NSWindow it made, which stays
-            // until Hako quits; retaining it keeps it for as long as it is used here.
+            // SAFETY: Tauri hands out the NSWindow it made, which is there
+            // as long as the window; retaining it keeps it for as long as it is used here.
             let tauris = unsafe { Retained::retain(pointer.cast::<NSWindow>()) }
                 .ok_or_else(|| format!("the {} has no NSWindow", self.label))?;
             let content = tauris

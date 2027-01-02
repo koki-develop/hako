@@ -118,6 +118,15 @@ test("its window goes on fitting the card once the user pressed the button", asy
   expect(watched).toContain(screen.getByRole("region", { name: "訳文" }).closest(".card"));
 });
 
+test("says that its menu is open, also within the card", async () => {
+  await show({ translating: null, shown: shown("では、また明日。", true) });
+  const last = () => calls.findLast(({ command }) => command === "translation_card_sized")!.args;
+  expect(last()).toMatchObject({ size: { hasMenu: false } });
+  fireEvent.click(screen.getByRole("button", { name: /^翻訳先/ }));
+  await settle();
+  expect(last()).toMatchObject({ size: { hasMenu: true } });
+});
+
 test("Escape closes the menu first, and then the card", async () => {
   await show({ translating: null, shown: shown("では、また明日。", true) });
   fireEvent.click(screen.getByRole("button", { name: /^翻訳先/ }));

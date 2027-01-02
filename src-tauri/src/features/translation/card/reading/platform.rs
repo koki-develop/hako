@@ -12,6 +12,7 @@ mod imp {
     use tauri::AppHandle;
 
     use crate::features::translation::card::borrowed;
+    use crate::features::translation::card::place::line_at;
     use crate::features::translation::card::reading::{App, Look, Selected, is_same};
     use crate::support::keyboard;
     use crate::support::placement::{Frame, Point};
@@ -45,9 +46,6 @@ mod imp {
     /// and Chromium the second.
     const TELLS_MORE: [&str; 2] = ["AXManualAccessibility", "AXEnhancedUserInterface"];
 
-    /// How high a line is taken to be around the pointer, for a text that no app says the
-    /// place of.
-    const LINE: f64 = 20.0;
     /// How many parts deep a page is taken to be at most, from the text to the page.
     const DEEPEST: usize = 100;
     /// The range of what is selected, and what says where a range is: as WebKit and Chromium
@@ -299,18 +297,13 @@ mod imp {
     /// A line at the pointer, or in the middle of the window when that is elsewhere: for a text
     /// that no app says the place of.
     fn where_the_user_is(window: Frame) -> Frame {
-        let Point { x, y } = pointer()
+        let at = pointer()
             .filter(|at| window.contains(*at))
             .unwrap_or(Point {
                 x: window.x + window.width / 2.0,
                 y: window.y + window.height / 2.0,
             });
-        Frame {
-            x,
-            y: y - LINE / 2.0,
-            width: 0.0,
-            height: LINE,
-        }
+        line_at(at)
     }
 
     /// Where the pointer is, in points from the top left corner of the primary display.

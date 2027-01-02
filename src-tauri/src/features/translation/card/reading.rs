@@ -181,6 +181,8 @@ fn follow(app: &mut impl App, asked: &Receiver<Ask>, tell: &impl Fn(Told)) {
                 continue;
             }
             Some(Ask::Up) => is_pressed = held.is_some(),
+            // They are for another app.
+            Some(Ask::Typed | Ask::Turned(..)) if rests => continue,
             Some(Ask::Typed) if app.look() == Look::Untold => {
                 tell(Told::Typed);
                 continue;
@@ -423,6 +425,12 @@ mod tests {
     fn a_text_is_the_same_whatever_is_between_its_words() {
         assert!(is_same("See you.\n\nKoki", "See you.\u{a0}Koki\n"));
         assert!(!is_same("See you.", "See you"));
+    }
+
+    #[test]
+    fn hears_nothing_of_the_keys_of_another_app() {
+        let asks = vec![Ask::Rest(true), Ask::Typed, Ask::Turned(ELSEWHERE, -6.0)];
+        assert_eq!(told(&[], asks), []);
     }
 
     /// The press that brought another app to the front is over once the app rests.

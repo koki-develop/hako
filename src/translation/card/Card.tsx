@@ -156,6 +156,8 @@ function useSized() {
     },
     [fit],
   );
+  // The menu is elsewhere then.
+  useEffect(fit, [fit, isUp]);
   // A menu that closed is still seen going.
   const onMenu = useCallback(() => {
     fit();
@@ -169,11 +171,11 @@ const SHADOW = 24;
 
 function pastOf(card: HTMLElement) {
   const menu = card.querySelector<HTMLElement>(".menu");
-  if (!menu) return { above: 0, below: 0 };
+  if (!menu) return { above: 0, below: 0, hasMenu: false };
   // Where it is once it opened, as it gets larger until then.
   const around = menu.offsetParent!.getBoundingClientRect().top - card.getBoundingClientRect().top;
   const top = around + menu.offsetTop;
   const bottom = top + menu.offsetHeight;
   const past = (by: number) => (by > 0 ? by + SHADOW : 0);
-  return { above: past(-top), below: past(bottom - card.offsetHeight) };
+  return { above: past(-top), below: past(bottom - card.offsetHeight), hasMenu: true };
 }

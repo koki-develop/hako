@@ -107,18 +107,15 @@ struct Up {
 
 /// How large the card is, as its page drew it, in points.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Size {
     width: f64,
     height: f64,
     /// How far its menu goes past its top and its bottom.
     above: f64,
     below: f64,
-}
-
-impl Size {
-    fn has_menu(&self) -> bool {
-        self.above > 0.0 || self.below > 0.0
-    }
+    /// It can be open within the card.
+    has_menu: bool,
 }
 
 /// Whether the window with the label is that of a card.
@@ -151,7 +148,9 @@ pub fn translate_from_launcher(app: &AppHandle) {
 }
 
 fn find(app: &AppHandle, by: By) {
-    let Some(front) = reading::app_in_front() else {
+    // The keys are for the launcher while it has the keyboard, over the app in front.
+    let front = reading::app_in_front().filter(|_| !launcher::has_keyboard());
+    let Some(front) = front else {
         found_nothing(app, by);
         return;
     };
@@ -415,7 +414,7 @@ fn pressed_escape(app: &AppHandle) {
     let Some(up) = &now.up else {
         return;
     };
-    let (number, has_menu) = (up.number, up.size.is_some_and(|size| size.has_menu()));
+    let (number, has_menu) = (up.number, up.size.is_some_and(|size| size.has_menu));
     drop(now);
     if !has_menu {
         close(app);
