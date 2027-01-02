@@ -318,12 +318,14 @@ fn listen_for(app: &AppHandle, wanted: impl Fn(&Name) -> bool) {
 
 /// Leaves the keys to what the action with the `name` shows, which has some that can be the
 /// hotkey of something else, until [`give_back`]. The hotkey of the launcher works on, and
-/// that of the action.
-pub fn hold(app: &AppHandle, name: &str) {
+/// that of the action, and so do the keys lent to it, which [`lend`] does next. Those lent
+/// to anything else wait.
+pub fn hold(app: &AppHandle, name: &'static str) {
     let stay = |action: &Name| action.is_launcher() || action.0 == name;
-    listener(app).pause(stay);
+    listener(app).pause(name, stay);
 }
 
+/// Once the keys lent to it are given back, which can be those of a hotkey.
 pub fn give_back(app: &AppHandle) {
     listener(app).resume();
 }

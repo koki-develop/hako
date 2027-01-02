@@ -54,7 +54,8 @@ pub struct Watching {
     hearing: Vec<Hearing>,
 }
 
-// SAFETY: `To` can be sent, and what hears is only let go of.
+// SAFETY: it is kept in the state of Hako, which is shared, and made and let go of on the
+// main thread alone, as what hears is to be.
 unsafe impl Send for Watching {}
 
 /// The thread that hears.
