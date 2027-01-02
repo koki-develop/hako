@@ -180,6 +180,7 @@ pub fn ask(app: &AppHandle, next: impl FnOnce(&AppHandle) + Send + 'static) {
 
 /// Does `then` once the window that asks is gone, which is now when there is none: for what
 /// is about the app that the user came from. On the main thread.
+#[cfg(feature = "claude-code")]
 pub fn once_closed(app: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static) {
     if app.get_webview_window(LABEL).is_some() {
         *lock(&app.state::<State>().after) = Some(Box::new(then));
