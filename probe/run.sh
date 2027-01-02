@@ -2,7 +2,7 @@
 # A probe, not for merge: what it is to find out, in a line.
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
-LIMIT=840 # seconds for all of it, less than timeout-minutes in probe.yml
+LIMIT=900 # seconds for all of it, less than timeout-minutes in probe.yml
 
 sw_vers
 sysctl -n machdep.cpu.brand_string
@@ -15,10 +15,6 @@ part() { echo "--- $* ($(date +%T))"; }
 at_most() { perl -e 'alarm shift; exec @ARGV or die "$ARGV[0]: $!\n"' "$@"; }
 
 
-# The CPU that the agents that make the icons took so far, in seconds.
-agent_cpu() {
-  ps -Ao time=,comm= | awk 'tolower($0) ~ /iconservices/ {n=split($1,t,":"); s+=t[n-1]*60+t[n]} END {printf "%.2f", s+0}'
-}
 # As on a Mac that made none of them yet.
 cold() {
   sudo rm -rf /Library/Caches/com.apple.iconservices.store
@@ -26,44 +22,25 @@ cold() {
   sudo pkill -9 -i iconservices
   sleep 1.5
 }
-with_agent() {
-  local before after
-  before=$(agent_cpu)
-  at_most 60 "$@"
-  after=$(agent_cpu)
-  echo "   agents: $before s before, $after s after"
-}
 style() { defaults write -g AppleIconAppearanceTheme "$1"; killall cfprefsd; sleep 1; }
 
 measure() {
-  part "what there is"
-  ps -Ao pid,user,time,comm | awk 'tolower($0) ~ /iconservices/'
-  sudo find /private/var/folders /Library/Caches -maxdepth 4 -iname '*iconservices*' 2>/dev/null
-  part "first time on this Mac, then again in a new process"
-  with_agent "$p" all 1 56 400
-  with_agent "$p" all 1 56 400
-  with_agent "$p" all 1 56 400
-  for i in 1 2; do
-    part "cold, round $i"
-    for n in 1 3 2 4; do cold; with_agent "$p" all $n 56 400; done
+  local how
+  part "one that takes long and 8 others, cold: in turn on one thread, then on two"
+  for _ in 1 2 3 4; do
+    cold; at_most 60 "$p" beside 0
+    cold; at_most 60 "$p" beside 1
   done
-  part "cold, other sides"
-  for side in 64 128 32; do cold; with_agent "$p" all 1 $side 400; done
-  for i in 1 2; do
-    part "asked while it makes them ahead, cold, round $i"
-    cold; with_agent "$p" ask 0 goon 5
-    cold; with_agent "$p" ask 1 goon 5
-    cold; with_agent "$p" ask 4 goon 5
-    cold; with_agent "$p" ask 4 pause 5
-  done
-  part "tinted"
+  part "as after a new style: the Dock and the Finder ask for theirs at the same time"
   style TintedLight
-  with_agent "$p" all 1 56 400
-  with_agent "$p" all 1 56 400
-  cold; with_agent "$p" ask 0 goon 5
-  cold; with_agent "$p" ask 4 goon 5
-  cold; with_agent "$p" ask 1 goon 5
-  cold; with_agent "$p" all 3 56 400
+  for _ in 1 2 3 4 5 6; do
+    for how in "0 goon" "1 goon" "1 pause" "4 pause"; do
+      cold
+      killall Dock Finder
+      # shellcheck disable=SC2086 # two arguments
+      at_most 60 "$p" ask $how 3
+    done
+  done
   part "end"
 }
 
