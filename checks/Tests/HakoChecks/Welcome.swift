@@ -49,12 +49,17 @@ extension Checks {
         /// Dark, on a white desktop, as an empty window stands out there, and with
         /// motion, as the words of the next screens fade in. That has macOS open the
         /// window from a smaller picture of it, which a busy Mac holds for seconds: Hako is
-        /// started without that, to be judged by what its page shows. With it, the window
-        /// was once without anything on it after that too, which this does not look for.
-        @Test("the window shows with all of it from the first frame")
-        func firstShown() async throws {
+        /// started without that too, to be judged by all that its page shows. With it, what
+        /// the page shows has to stay, although WebKit throws away what a page has drawn that
+        /// nobody sees yet. It seldom does on a Mac that has memory left: that the page is kept
+        /// running against it is looked for in `kept_running.rs` and `RestartAtWork`.
+        @Test(
+            "the window shows with all of it from the first frame",
+            arguments: [false, true])
+        func firstShown(opensWithMotion: Bool) async throws {
             let look = MacLook(.dark, .white, reduceMotion: false)
-            let arguments = japanese + ["-NSAutomaticWindowAnimationsEnabled", "NO"]
+            let arguments =
+                japanese + ["-NSAutomaticWindowAnimationsEnabled", opensWithMotion ? "YES" : "NO"]
             // The film begins before Hako runs, with the desktop as it was.
             var from = 0.0
             let looks = try await ShowLook.film { film in
@@ -70,7 +75,8 @@ extension Checks {
                 }
                 return frame
             }.filter { $0.time >= from }
-            try await judge(FirstShowVerdict(looks), of: "the welcome")
+            try await judge(
+                FirstShowVerdict(looks, motion: opensWithMotion), of: "the welcome")
         }
 
         @Test("the hotkey does nothing before it is asked for, but one chosen in the settings does")

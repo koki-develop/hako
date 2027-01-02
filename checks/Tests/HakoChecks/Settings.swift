@@ -125,7 +125,7 @@ extension Checks {
                 try check(
                     try Record.lines(after: "showed the window of settings")
                         .contains { $0.contains(letGo) },
-                    "the page of the settings is let go once they show")
+                    "the page of the settings is let go once they are seen")
                 try await holds(
                     "the settings stay, without the launcher", in: hako, for: .seconds(1)
                 ) {
