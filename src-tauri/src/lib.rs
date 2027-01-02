@@ -319,6 +319,12 @@ pub fn run() {
             #[cfg(feature = "claude-code")]
             features::translation::card::close_translation_card,
             #[cfg(feature = "claude-code")]
+            features::translation::card::follow_offer,
+            #[cfg(feature = "claude-code")]
+            features::translation::card::replace_with_translation,
+            #[cfg(feature = "claude-code")]
+            features::translation::card::take_back_translation,
+            #[cfg(feature = "claude-code")]
             features::translation::card::translation_card_takes_keyboard,
             #[cfg(feature = "claude-code")]
             features::bots::screen::follow_bots,

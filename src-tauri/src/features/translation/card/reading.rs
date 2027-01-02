@@ -48,8 +48,27 @@ pub enum Told {
     Typed,
     /// The text, and the card with it, is that far from where it was at first.
     Moved(Point),
+    /// Whether the text is where the user can write, once the app says so.
+    InField(bool),
+    /// How replacing it ended.
+    Replaced(Replaced),
     /// The user pressed something outside the card, which neither scrolled nor moved the text.
     Pressed,
+}
+
+/// What came of replacing the text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub enum Replaced {
+    /// The other one is there, and ends in the frame, where the app tells. Its field begins
+    /// that much higher than before: that of a chat grows up.
+    With {
+        end: Option<Frame>,
+        went_up: f64,
+    },
+    Not,
+    /// Something else is selected by then, and nothing was pasted.
+    Gone,
 }
 
 /// What the thread is asked.
@@ -61,6 +80,8 @@ enum Ask {
     Typed,
     /// The wheel was turned at the point, by that many points.
     Turned(Point, f64),
+    Replace(String),
+    TakeBack,
 }
 
 /// The app in front, whose text a card is on.
@@ -79,6 +100,16 @@ trait App {
 
     /// Whether the wheel scrolls the text there, in an app that tells of that late.
     fn is_late_at(&self, point: Point) -> bool;
+
+    /// Whether the user can write where the text is. None while the app does not say.
+    fn is_in_field(&self) -> Option<bool>;
+
+    /// Puts another text in the place of what is selected. Once the app was to paste it, what
+    /// is looked at is the field that it is in, whether it got there or not.
+    fn replace(&mut self, with: &str) -> Replaced;
+
+    /// Has the app undo that, if the keys are still for the field.
+    fn take_back(&mut self);
 }
 
 /// What became of the text.
@@ -129,6 +160,15 @@ impl Reader {
         self.ask(Ask::Turned(at, by));
     }
 
+    pub fn replace(&self, with: String) {
+        self.ask(Ask::Replace(with));
+    }
+
+    /// The last that is asked of it.
+    pub fn take_back(&self) {
+        self.ask(Ask::TakeBack);
+    }
+
     fn ask(&self, ask: Ask) {
         // The text is gone when it fails, and the card about to go.
         let _ = self.0.send(ask);
@@ -155,9 +195,15 @@ fn follow(app: &mut impl App, asked: &Receiver<Ask>, tell: &impl Fn(Told)) {
     let mut held: Option<(Look, bool)> = None;
     let mut last = Text::InSight;
     let mut going = Going::default();
+    // Whether the user had the text replaced, or that failed.
+    let mut is_over = false;
     // It can go on while the card is made.
     going.saw(app.look());
     let mut has_keyboard = true;
+    let mut in_field = app.is_in_field();
+    if let Some(is) = in_field {
+        tell(Told::InField(is));
+    }
     loop {
         let ask = if rests {
             asked.recv().map_err(|_| RecvTimeoutError::Disconnected)
@@ -183,6 +229,25 @@ fn follow(app: &mut impl App, asked: &Receiver<Ask>, tell: &impl Fn(Told)) {
             Some(Ask::Up) => is_pressed = held.is_some(),
             // They are for another app.
             Some(Ask::Typed | Ask::Turned(..)) if rests => continue,
+            Some(Ask::Replace(with)) => {
+                let replaced = app.replace(&with);
+                tell(Told::Replaced(replaced));
+                match replaced {
+                    Replaced::Gone => return,
+                    Replaced::Not | Replaced::With { .. } => {}
+                }
+                is_over = true;
+                going = Going::default();
+            }
+            Some(Ask::TakeBack) => {
+                app.take_back();
+                return;
+            }
+            // The user is done with the button that takes it back, or knows that it failed.
+            Some(Ask::Typed) if is_over => {
+                tell(Told::Text(Text::Gone));
+                return;
+            }
             Some(Ask::Typed) if app.look() == Look::Untold => {
                 tell(Told::Typed);
                 continue;
@@ -206,6 +271,12 @@ fn follow(app: &mut impl App, asked: &Receiver<Ask>, tell: &impl Fn(Told)) {
         }
         let look = app.look();
         going.saw(look);
+        if in_field.is_none() {
+            in_field = app.is_in_field();
+            if let Some(is) = in_field {
+                tell(Told::InField(is));
+            }
+        }
         if is_pressed
             && let Some((before, scrolled)) = held.take()
             && !scrolled
@@ -296,7 +367,10 @@ mod tests {
     /// An app whose text is where each look finds it, in turn.
     struct Fake {
         looks: Vec<Look>,
+        in_field: Option<bool>,
         has_keyboard: bool,
+        replaced: Replaced,
+        is_taken_back: bool,
     }
 
     impl App for Fake {
@@ -323,31 +397,58 @@ mod tests {
         fn is_late_at(&self, _: Point) -> bool {
             true
         }
+
+        fn is_in_field(&self) -> Option<bool> {
+            self.in_field
+        }
+
+        fn replace(&mut self, _with: &str) -> Replaced {
+            self.replaced
+        }
+
+        fn take_back(&mut self) {
+            self.is_taken_back = true;
+        }
     }
 
     /// What is told when this is asked, one after another, until the card is closed.
     fn told(looks: &[Look], asks: Vec<Ask>) -> Vec<Told> {
-        told_of(true, looks, asks)
+        told_of(true, None, looks, asks)
     }
 
-    fn told_of(has_keyboard: bool, looks: &[Look], asks: Vec<Ask>) -> Vec<Told> {
+    fn told_of(
+        has_keyboard: bool,
+        in_field: Option<bool>,
+        looks: &[Look],
+        asks: Vec<Ask>,
+    ) -> Vec<Told> {
+        told_by(&mut fake(has_keyboard, in_field, looks), asks)
+    }
+
+    fn fake(has_keyboard: bool, in_field: Option<bool>, looks: &[Look]) -> Fake {
+        Fake {
+            // The first look is at once.
+            looks: [&[THERE], looks].concat(),
+            in_field,
+            has_keyboard,
+            replaced: Replaced::Not,
+            is_taken_back: false,
+        }
+    }
+
+    fn told_by(app: &mut Fake, asks: Vec<Ask>) -> Vec<Told> {
         let (ask, asked) = channel();
         for one in asks {
             ask.send(one).unwrap();
         }
         let told = RefCell::<Vec<Told>>::default();
         let left = Cell::new(Some(ask));
-        let mut app = Fake {
-            // The first look is at once.
-            looks: [&[THERE], looks].concat(),
-            has_keyboard,
-        };
         let tell = |one| {
             // All was asked already.
             left.take();
             told.borrow_mut().push(one);
         };
-        follow(&mut app, &asked, &tell);
+        follow(app, &asked, &tell);
         let mut told = told.into_inner();
         assert!(matches!(told.remove(0), Told::Found(Some(_))));
         told
@@ -407,6 +508,65 @@ mod tests {
         );
     }
 
+    fn replace() -> Ask {
+        Ask::Replace("Bis morgen.".into())
+    }
+
+    /// An app in which the text is replaced, and the other one is where each look finds it.
+    fn replacing(replaced: Replaced, looks: &[Look]) -> Fake {
+        Fake {
+            replaced,
+            ..fake(true, Some(true), looks)
+        }
+    }
+
+    const REPLACED: Replaced = Replaced::With {
+        end: Some(AT),
+        went_up: 0.0,
+    };
+
+    #[test]
+    fn goes_by_the_field_once_another_text_is_there_until_a_key_is_pressed() {
+        let mut app = replacing(REPLACED, &[THERE, THERE, moved()]);
+        assert_eq!(
+            told_by(&mut app, vec![Ask::Typed, replace(), Ask::Typed]),
+            [
+                Told::InField(true),
+                Told::Replaced(REPLACED),
+                Told::Text(Text::Gone)
+            ]
+        );
+        assert!(!app.is_taken_back);
+    }
+
+    #[test]
+    fn has_the_app_take_it_back_and_ends() {
+        let mut app = replacing(REPLACED, &[THERE]);
+        assert_eq!(
+            told_by(&mut app, vec![replace(), Ask::TakeBack]),
+            [Told::InField(true), Told::Replaced(REPLACED)]
+        );
+        assert!(app.is_taken_back);
+    }
+
+    #[test]
+    fn stays_after_a_failure_until_a_key_is_pressed_but_not_once_something_else_is_selected() {
+        let mut app = replacing(Replaced::Not, &[THERE]);
+        assert_eq!(
+            told_by(&mut app, vec![replace(), Ask::Typed]),
+            [
+                Told::InField(true),
+                Told::Replaced(Replaced::Not),
+                Told::Text(Text::Gone)
+            ]
+        );
+        let mut app = replacing(Replaced::Gone, &[]);
+        assert_eq!(
+            told_by(&mut app, vec![replace(), Ask::Typed]),
+            [Told::InField(true), Told::Replaced(Replaced::Gone)]
+        );
+    }
+
     #[test]
     fn a_key_ends_it_only_in_an_app_that_does_not_tell_of_its_text() {
         assert_eq!(told(&[Look::Untold], vec![Ask::Typed]), [Told::Typed]);
@@ -416,7 +576,7 @@ mod tests {
     #[test]
     fn tells_once_that_another_app_has_the_keys() {
         assert_eq!(
-            told_of(false, &[THERE; 4], vec![Ask::Typed, Ask::Typed]),
+            told_of(false, None, &[THERE; 4], vec![Ask::Typed, Ask::Typed]),
             [Told::HasKeyboard(false)]
         );
     }

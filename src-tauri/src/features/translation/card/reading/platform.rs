@@ -7,13 +7,15 @@ mod imp {
 
     use objc2_app_kit::{NSRunningApplication, NSWorkspace};
     use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
-    use objc2_core_foundation::{CFBoolean, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
+    use objc2_core_foundation::{
+        CFBoolean, CFRange, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
+    };
     use objc2_core_graphics::{CGError, CGEvent, CGGetDisplaysWithRect};
     use tauri::AppHandle;
 
     use crate::features::translation::card::borrowed;
     use crate::features::translation::card::place::line_at;
-    use crate::features::translation::card::reading::{App, Look, Selected, is_same};
+    use crate::features::translation::card::reading::{App, Look, Replaced, Selected, is_same};
     use crate::support::keyboard;
     use crate::support::placement::{Frame, Point};
     use crate::support::system::accessibility::{self, Element, FOCUSED_WINDOW};
@@ -39,6 +41,8 @@ mod imp {
     const POSITION: &str = "AXPosition";
     const SIZE: &str = "AXSize";
     const SELECTED: &str = "AXSelectedText";
+    /// All that is in a field. It can be set where the user can write.
+    const VALUE: &str = "AXValue";
     /// The text of a range, which WebKit has in the place of `SELECTED` for a page.
     const TEXT_OF_RANGE: &str = "AXStringForTextMarkerRange";
     /// The app that gets the keys, which need not be the one in front: Spotlight never is.
@@ -84,6 +88,9 @@ mod imp {
         /// What scrolls that it is in.
         areas: Vec<Element>,
         is_late: bool,
+        is_field: bool,
+        /// Another text is in the place of it, or was to be.
+        is_pasted: bool,
     }
 
     impl Front {
@@ -219,6 +226,49 @@ mod imp {
             let turned = scrolls_in(part_at(&self.app, point));
             turned.is_some() && turned == scrolls_in(Some(part.element.clone()))
         }
+
+        fn is_in_field(&self) -> Option<bool> {
+            self.part.as_ref().map(|part| part.is_field)
+        }
+
+        fn replace(&mut self, with: &str) -> Replaced {
+            let Some(part) = &mut self.part else {
+                return Replaced::Not;
+            };
+            let (app, process) = (&self.app, self.process);
+            let field = frame(&part.element);
+            let before = || part.is_to_be_replaced(app, process);
+            let is_there =
+                |before: &String| text_of(&part.element, VALUE).is_some_and(|now| now != *before);
+            let is_there = match borrowed::paste(&self.hako, process, with, before, is_there) {
+                Some(Ok(is_there)) => is_there,
+                Some(Err(why)) => return why,
+                // The user copies something right now.
+                None => return Replaced::Not,
+            };
+            // A field that takes nothing can have let go of what was selected all the same.
+            part.is_pasted = true;
+            if !is_there {
+                return Replaced::Not;
+            }
+            let went_up = field
+                .zip(frame(&part.element))
+                .map_or(0.0, |(before, now)| (before.y - now.y).max(0.0));
+            Replaced::With {
+                end: before_the_caret(&part.element).filter(|end| end.height > 1.0),
+                went_up,
+            }
+        }
+
+        fn take_back(&mut self) {
+            let is_there = self
+                .part
+                .as_ref()
+                .is_some_and(|part| part.is_pasted && part.has_keyboard(&self.app, self.process));
+            if !is_there || !borrowed::take_back(&self.hako, self.process) {
+                log::info!("a translation is not taken back, as its field lost the keyboard");
+            }
+        }
     }
 
     impl Part {
@@ -231,6 +281,7 @@ mod imp {
                 .filter(|one| text_of(one, ROLE).as_deref() == Some(SCROLL_AREA))
                 .collect();
             let window = part_of(&element, WINDOW);
+            let is_field = accessibility::can_be_written(&element, VALUE);
             let is_late = matches!(accessibility::value(&element, OF_CHROMIUM), Ok(Some(_)));
             Part {
                 element,
@@ -239,14 +290,38 @@ mod imp {
                 window,
                 areas,
                 is_late,
+                is_field,
+                is_pasted: false,
             }
+        }
+
+        /// Whether the keys are for it. An app can have several fields with something selected.
+        fn has_keyboard(&self, app: &Element, process: i32) -> bool {
+            !keyboard::is_secured()
+                && !keys_go_elsewhere(process)
+                && part_of(app, FOCUSED).as_ref() == Some(&self.element)
+        }
+
+        /// Gives all that the field has, when what is pasted would be in the place of the text.
+        fn is_to_be_replaced(&self, app: &Element, process: i32) -> Result<String, Replaced> {
+            match self.look(app) {
+                Look::Gone => return Err(Replaced::Gone),
+                Look::At(None) => return Err(Replaced::Not),
+                Look::At(Some(_)) | Look::Untold => {}
+            }
+            if !self.has_keyboard(app, process) {
+                return Err(Replaced::Not);
+            }
+            text_of(&self.element, VALUE).ok_or(Replaced::Not)
         }
 
         fn look(&self, app: &Element) -> Look {
             match selected_in(&self.element) {
+                Err(AXError::InvalidUIElement) => return Look::Gone,
+                _ if self.is_pasted => {}
                 Ok(Some(text)) if text == self.text => {}
                 // What had it is gone, or something else is selected there.
-                Ok(_) | Err(AXError::InvalidUIElement) => return Look::Gone,
+                Ok(_) => return Look::Gone,
                 // It is busy, and answers the next time.
                 Err(_) => return Look::At(None),
             }
@@ -261,7 +336,7 @@ mod imp {
             // That of another tab says so too, in Safari also in which window it is.
             let has_keyboard = part_of(app, FOCUSED).as_ref() == Some(&self.element);
             let shows = shown.is_some_and(|at| has_keyboard || self.is_at(app, at));
-            let whole = || bounds(&self.element, self.place?);
+            let whole = || self.whole();
             Look::At(shows.then(whole).flatten())
         }
 
@@ -276,10 +351,19 @@ mod imp {
                 .any(|one| one == self.element)
         }
 
+        /// Where the text is. Once the app pasted, it goes by the field.
+        fn whole(&self) -> Option<Frame> {
+            if self.is_pasted {
+                frame(&self.element)
+            } else {
+                bounds(&self.element, self.place?)
+            }
+        }
+
         /// The part of the text that is in sight: in its window, and in all that scrolls
         /// around it. A window can be partly past the edge of the display.
         fn in_sight(&self) -> Option<Frame> {
-            let text = bounds(&self.element, self.place?)?;
+            let text = self.whole()?;
             let window = self.window.as_deref().and_then(frame);
             let areas = self.areas.iter().filter_map(|one| seen_of(one));
             let shown = window
@@ -390,7 +474,32 @@ mod imp {
     /// Where the range that is selected is, which `place` says how to ask for.
     fn bounds(element: &AXUIElement, (range, of): (&'static str, &'static str)) -> Option<Frame> {
         let range = accessibility::value(element, range).ok()??;
-        let bounds = accessibility::value_for(element, of, &range).ok()??;
+        bounds_of(element, of, &range)
+    }
+
+    /// Where the letter before the caret is. Of the caret itself, TextEdit says that it is a
+    /// line further up.
+    fn before_the_caret(field: &AXUIElement) -> Option<Frame> {
+        let [_, (range, of)] = RANGES;
+        let selected = accessibility::value(field, range).ok()??;
+        let selected = selected.downcast::<AXValue>().ok()?;
+        let mut caret = CFRange::new(0, 0);
+        read_into(
+            &selected,
+            AXValueType::CFRange,
+            NonNull::from(&mut caret).cast(),
+        )?;
+        if caret.location < 1 {
+            return None;
+        }
+        let before = CFRange::new(caret.location - 1, 1);
+        // SAFETY: it reads a range from where the pointer says.
+        let before = unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&before).cast()) }?;
+        bounds_of(field, of, &before)
+    }
+
+    fn bounds_of(element: &AXUIElement, of: &'static str, range: &CFType) -> Option<Frame> {
+        let bounds = accessibility::value_for(element, of, range).ok()??;
         let bounds = bounds.downcast::<AXValue>().ok()?;
         let mut at = CGRect::default();
         read_into(&bounds, AXValueType::CGRect, NonNull::from(&mut at).cast())?;
@@ -477,7 +586,7 @@ mod imp {
     use tauri::AppHandle;
 
     use crate::features::translation::card::borrowed;
-    use crate::features::translation::card::reading::{App, Look, Selected};
+    use crate::features::translation::card::reading::{App, Look, Replaced, Selected};
     use crate::support::placement::{Frame, Point};
 
     pub struct Front {
@@ -510,6 +619,25 @@ mod imp {
 
         fn is_late_at(&self, _point: Point) -> bool {
             false
+        }
+
+        fn is_in_field(&self) -> Option<bool> {
+            None
+        }
+
+        fn replace(&mut self, with: &str) -> Replaced {
+            match borrowed::paste(&self.hako, self.process, with, || Ok(()), |()| true) {
+                Some(Ok(true)) => Replaced::With {
+                    end: None,
+                    went_up: 0.0,
+                },
+                Some(Err(why)) => why,
+                Some(Ok(false)) | None => Replaced::Not,
+            }
+        }
+
+        fn take_back(&mut self) {
+            borrowed::take_back(&self.hako, self.process);
         }
 
         fn scrolls_at(&self, _point: Point) -> bool {

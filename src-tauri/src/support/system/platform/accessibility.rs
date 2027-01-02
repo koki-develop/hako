@@ -83,6 +83,20 @@ pub fn write(
     succeeded(unsafe { element.set_attribute_value(&CFString::from_static_str(attribute), value) })
 }
 
+/// Whether the attribute can be set.
+#[cfg(feature = "claude-code")]
+pub fn can_be_written(element: &AXUIElement, attribute: &'static str) -> bool {
+    let mut can_be = 0;
+    // SAFETY: it writes to where the pointer says.
+    let status = unsafe {
+        element.is_attribute_settable(
+            &CFString::from_static_str(attribute),
+            NonNull::from(&mut can_be),
+        )
+    };
+    succeeded(status).is_ok() && can_be != 0
+}
+
 /// Whether it is a window, and not something in one or a sheet over it.
 pub fn is_a_window(element: &AXUIElement) -> Result<bool, AXError> {
     Ok(value(element, ROLE)?

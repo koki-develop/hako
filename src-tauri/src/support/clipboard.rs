@@ -37,6 +37,10 @@ pub const OF_WEB_APPS: [&str; 3] = [
 /// going soon as well.
 pub const CONCEALED: &str = "org.nspasteboard.ConcealedType";
 
+/// What is there for a moment is marked with (nspasteboard.org).
+#[cfg(all(feature = "claude-code", target_os = "macos"))]
+pub const TRANSIENT: &str = "org.nspasteboard.TransientType";
+
 /// The clipboard, as macOS has it now.
 pub trait Board {
     /// Goes up with each copy, before what was copied is there, and not when it
@@ -61,6 +65,11 @@ pub enum Put {
     Contents(Vec<Content>),
     /// Files, by their URLs.
     Files(Vec<String>),
+    /// A text that is there for a moment, to be pasted, and what was there comes back after:
+    /// marked as such for those who keep what is copied, and not for the other devices of the
+    /// user.
+    #[cfg(feature = "claude-code")]
+    Passing(String),
 }
 
 impl Put {
@@ -70,6 +79,8 @@ impl Put {
         match self {
             Put::Contents(contents) => contents.iter().any(|content| content.form == TEXT),
             Put::Files(_) => false,
+            #[cfg(feature = "claude-code")]
+            Put::Passing(_) => true,
         }
     }
 }

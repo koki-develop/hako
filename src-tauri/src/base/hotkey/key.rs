@@ -132,6 +132,20 @@ impl Hotkey {
         ..Hotkey::COMMAND_J
     };
 
+    /// Return alone, for the same.
+    #[cfg(feature = "claude-code")]
+    pub const RETURN: Hotkey = Hotkey {
+        key: RETURN,
+        ..Hotkey::ESCAPE
+    };
+
+    /// The same key on a keypad.
+    #[cfg(feature = "claude-code")]
+    pub const ENTER: Hotkey = Hotkey {
+        key: ENTER,
+        ..Hotkey::ESCAPE
+    };
+
     pub const fn control_option(key: u16) -> Hotkey {
         Hotkey {
             key,

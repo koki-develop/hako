@@ -1,6 +1,6 @@
 //! Reads the text that is selected in an app which says nothing of it, by having the app copy
-//! it. What was on the clipboard before is read first and put back after, so that the user
-//! finds it as it was.
+//! it, and puts another in its place, by having the app paste that. What was on the clipboard
+//! before is read first and put back after, so that the user finds it as it was.
 //!
 //! The clipboard is read in a process of its own, the executable of Hako started with
 //! [`ARGUMENT`], as the clipboard history does and for the same reason: an app can promise
@@ -44,6 +44,10 @@ const COPIES_LATE_WITHIN: Duration = Duration::from_secs(1);
 /// How long the text has to come once something is copied: on a busy Mac, it can be later
 /// than its style.
 const TEXT_COMES_WITHIN: Duration = Duration::from_millis(500);
+
+/// How long an app has to paste. The slowest of Safari, Chrome, Electron and TextEdit took
+/// 85 ms.
+const PASTES_WITHIN: Duration = Duration::from_secs(5);
 
 /// How often the clipboard is looked at.
 const LOOKS_EVERY: Duration = Duration::from_millis(5);
@@ -159,6 +163,61 @@ fn press(app: &AppHandle, process: i32, letter: Letter) -> Option<()> {
     pressed
         .map_err(|error| log::error!("failed to press a key in an app: {error}"))
         .ok()
+}
+
+/// Pastes the text in the app with the process, unless it is not to get it any more right
+/// before, by then `before` says what the field has. Then it waits until `is_there` says that
+/// this changed: put back sooner, what the user copied before would be pasted. When it does
+/// not get there, the text stays on the clipboard. Not on the main thread.
+pub fn paste<T, E>(
+    app: &AppHandle,
+    process: i32,
+    text: &str,
+    before: impl FnOnce() -> Result<T, E>,
+    is_there: impl Fn(&T) -> bool,
+) -> Option<Result<bool, E>> {
+    let _turn = Turn::take()?;
+    copying::wait_for_copies(app)?;
+    let _for_hako = ForHako::begin(app)?;
+    let count = on_main_thread(app, clipboard::count)?;
+    let copied_before = read_before(count)?;
+    let (handle, text) = (app.clone(), Put::Passing(text.to_owned()));
+    let count = on_main_thread(app, move || {
+        copying::put(&handle, &text, None).then(clipboard::count)
+    })?;
+    let Some(count) = count else {
+        log::error!("macOS did not take a translation to be pasted");
+        return Some(Ok(false));
+    };
+    // All of this took a while, in which the user can have gone elsewhere.
+    let before = match before() {
+        Ok(before) => before,
+        Err(why) => {
+            give_back(app, copied_before);
+            return Some(Err(why));
+        }
+    };
+    if press(app, process, keyboard::V).is_none() {
+        give_back(app, copied_before);
+        return Some(Ok(false));
+    }
+    let started = Instant::now();
+    while !is_there(&before) {
+        if started.elapsed() > PASTES_WITHIN {
+            return Some(Ok(false));
+        }
+        thread::sleep(LOOKS_EVERY);
+    }
+    // The user can have copied something meanwhile.
+    if on_main_thread(app, clipboard::count)? == count {
+        give_back(app, copied_before);
+    }
+    Some(Ok(true))
+}
+
+/// Has the app undo that. Says whether it was asked. Not on the main thread.
+pub fn take_back(app: &AppHandle, process: i32) -> bool {
+    press(app, process, keyboard::Z).is_some()
 }
 
 /// Puts back what was there. What the app copied goes also when that is nothing.

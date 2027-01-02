@@ -174,6 +174,95 @@ extension Checks {
             }
         }
 
+        @Test func replacesTheTextWhereTheUserWrites() async throws {
+            try await withModel(on: true) { hako in
+                try await TextEdit.typeInEmptyDocument(text)
+                try await replaceAndTakeBack(hako, "TextEdit") {
+                    try await TextEdit.wait(toHold: $0, in: hako, $1)
+                }
+
+                let page = """
+                    <title>\(text)</title><textarea id=t style="width:600px;height:80px">\(text)</textarea>
+                    <script>t.focus(); oninput = () => { document.title = t.value }</script>
+                    """
+                try await Browser.open(html: page, ready: text)
+                defer { try? Browser.quit() }
+                try await replaceAndTakeBack(hako, "Safari") { text, what in
+                    try await wait(for: what, in: hako, seen: Evidence.onScreenWindows()) {
+                        ScreenWindow.onScreen().contains { $0.title == text }
+                    }
+                }
+            }
+        }
+
+        /// The text stays selected in TextEdit while its field for a search has the keyboard.
+        @Test func pastesNothingInAnotherField() async throws {
+            try await withModel(on: true, after: 3) { hako in
+                try await TextEdit.typeInEmptyDocument(text)
+                try await Keyboard.press(.a, .maskCommand)
+                try await Keyboard.press(.j, .maskCommand)
+                try await wait(for: "the card shows", in: hako, timeout: .seconds(60)) {
+                    TranslationCard.frame(of: hako) != nil
+                }
+                try await Keyboard.press(.f, .maskCommand)
+                try await TranslationCard.waitShows(
+                    answer, hako, "it is translated", timeout: .seconds(120))
+                try await TranslationCard.waitToPress("置き換える", in: hako)
+                try await TranslationCard.press("置き換える", in: hako)
+                try await TranslationCard.waitShows(
+                    "置き換えに失敗しました。", hako, "the card says so")
+                try await Keyboard.type("x")
+                try await TranslationCard.waitClosed(hako, "a key closes the card")
+                try await TextEdit.wait(toHold: text, in: hako, "the text is as it was")
+
+                let page = """
+                    <title>\(text) / other</title><textarea id=t>\(text)</textarea><textarea id=o>other</textarea>
+                    <script>t.select(); oninput = () => { document.title = `${t.value} / ${o.value}` }</script>
+                    """
+                try await Browser.open(html: page, ready: "\(text) / other")
+                defer { try? Browser.quit() }
+                try await Keyboard.press(.a, .maskCommand)
+                try await Keyboard.press(.j, .maskCommand)
+                try await wait(for: "the card shows in Safari", in: hako) {
+                    TranslationCard.frame(of: hako) != nil
+                }
+                try await Keyboard.press(.tab)
+                try await TranslationCard.waitClosed(hako, "the next field closes the card")
+                try await holds("both fields are as they were", in: hako, for: .seconds(4)) {
+                    ScreenWindow.onScreen().contains { $0.title == "\(text) / other" }
+                }
+            }
+        }
+
+        private func replaceAndTakeBack(
+            _ hako: Hako, _ app: String, waitToHold: (String, String) async throws -> Void
+        ) async throws {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString("copied before", forType: .string)
+            try await Keyboard.press(.a, .maskCommand)
+            try await Keyboard.press(.j, .maskCommand)
+            try await TranslationCard.waitShows(
+                answer, hako, "the card shows in \(app)", timeout: .seconds(120))
+            try await TranslationCard.waitToPress("置き換える", in: hako)
+            let before = TranslationCard.frame(of: hako)
+            try await Keyboard.press(.enter)
+            try await waitToHold(answer, "Enter replaces the text in \(app)")
+            try await wait(for: "what was copied before is back", in: hako) {
+                NSPasteboard.general.string(forType: .string) == "copied before"
+            }
+            try await wait(for: "the card is small", in: hako) {
+                TranslationCard.frame(of: hako).map { $0.width < 200 } ?? false
+            }
+            // Both texts are of one line.
+            let after = TranslationCard.frame(of: hako)
+            try check(
+                abs((after?.minY ?? 0) - (before?.minY ?? .infinity)) < 8,
+                "the card went from \(String(describing: before)) to \(String(describing: after))")
+            try await TranslationCard.press("取り消す", in: hako)
+            try await waitToHold(text, "the text is back in \(app)")
+            try await TranslationCard.waitClosed(hako, "the card is gone")
+        }
+
         @Test func fromTheLauncherOnceTheFeaturesAreOn() async throws {
             try await withModel(on: false) { hako in
                 try await TextEdit.typeInEmptyDocument(text)
@@ -200,8 +289,10 @@ extension Checks {
     }
 }
 
-private func withModel(on: Bool, _ body: (Hako) async throws -> Void) async throws {
-    let server = try ModelServer(saying: answer)
+private func withModel(
+    on: Bool, after delay: Double = 0, _ body: (Hako) async throws -> Void
+) async throws {
+    let server = try ModelServer(saying: answer, after: delay)
     try await server.start()
     defer { server.stop() }
     let start = { try AiFeatures.write(on: on) }
