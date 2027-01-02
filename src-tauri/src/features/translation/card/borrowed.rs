@@ -19,7 +19,9 @@ use super::reading::app_in_front;
 use crate::base::copying::{self, ForHako};
 use crate::support::clipboard::image;
 use crate::support::clipboard::message::{self, Content, End, Received, Sender};
-use crate::support::clipboard::{self, Board, CONCEALED, FILE, General, OF_WEB_APPS, Put, TEXT};
+use crate::support::clipboard::{
+    self, Board, CONCEALED, FILE, General, OF_THE_FINDER, OF_WEB_APPS, Put, TEXT,
+};
 use crate::support::keyboard::{self, Letter};
 use crate::support::system::{end_this_process_after, on_main_thread};
 
@@ -239,14 +241,16 @@ pub fn read_if_asked(arguments: impl Iterator<Item = String>) -> bool {
 }
 
 /// Reads each form of what is there, the text first, as the rest can take too long. Of files,
-/// only where they are, but of an image that came from one, all of it. Nothing of a password: the app it was copied in clears it after a
-/// while, and not once Hako put it back.
+/// only where they are, but of an image that came from one, all of it. Nothing of a
+/// password: the app it was copied in clears it after a while, and not once Hako put it back.
 fn read_all(board: &impl Board, count: i64, mut to: Sender<impl Write>) -> io::Result<()> {
     let items = board.forms();
     if has(&items, CONCEALED) {
         return to.ended(End::NotKept);
     }
-    let is_files = has(&items, FILE) && !items.iter().flatten().any(|form| image::is_one(form));
+    let is_of_the_finder = board.all_forms().iter().any(|form| form == OF_THE_FINDER);
+    let has_image = items.iter().flatten().any(|form| image::is_one(form));
+    let is_files = has(&items, FILE) && (is_of_the_finder || !has_image);
     for texts in [true, false] {
         for (item, forms) in items.iter().enumerate() {
             for form in forms.iter().filter(|form| (*form == TEXT) == texts) {
@@ -481,6 +485,12 @@ mod tests {
                 content(0, PNG, "a")
             ])
         );
+    }
+
+    #[test]
+    fn the_icon_of_a_file_does_not_make_it_an_image() {
+        let read = all_of(&[&[(FILE, "file:///a.png"), (PNG, "a"), (OF_THE_FINDER, "")]]);
+        assert_eq!(to_put_back(read), Put::Files(vec!["file:///a.png".into()]));
     }
 
     #[test]

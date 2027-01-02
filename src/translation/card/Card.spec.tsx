@@ -118,6 +118,16 @@ test("its window goes on fitting the card once the user pressed the button", asy
   expect(watched).toContain(screen.getByRole("region", { name: "訳文" }).closest(".card"));
 });
 
+test("has the keys go to it once some of the translation is selected", async () => {
+  await show({ translating: null, shown: shown("では、また明日。", true) });
+  fireEvent.mouseUp(screen.getByText("では、また明日。"));
+  expect(asked("translation_card_takes_keyboard")).toBe(0);
+  getSelection()!.selectAllChildren(screen.getByText("では、また明日。"));
+  fireEvent.mouseUp(screen.getByText("では、また明日。"));
+  expect(asked("translation_card_takes_keyboard")).toBe(1);
+  getSelection()!.removeAllRanges();
+});
+
 test("says that its menu is open, also within the card", async () => {
   await show({ translating: null, shown: shown("では、また明日。", true) });
   const sizes = () => calls.filter(({ command }) => command === "translation_card_sized");

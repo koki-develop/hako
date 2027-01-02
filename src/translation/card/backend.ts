@@ -25,6 +25,11 @@ export function closeCard(): Promise<void> {
   return invoke("close_translation_card");
 }
 
+// The user selected some of the translation, and the keys go to the app behind until this.
+export function takeKeyboard(): Promise<void> {
+  return invoke("translation_card_takes_keyboard");
+}
+
 // Rust has the keys while the card does not, and says so when they are to close its menu.
 export function onCloseMenu(handler: () => void): Promise<UnlistenFn> {
   return listen("translation-card-close-menu", handler);

@@ -18,7 +18,7 @@ type TargetProps = {
   onChange?: () => void;
 };
 
-// What the text is translated into, as the heading of its translation, and the menu to choose it.
+// What the text is translated into, above or below its translation, and the menu to choose it.
 export function Target({ language, onLeave, isUp, onChange }: TargetProps) {
   const { open, close, button } = useMenuButton(onLeave);
   const isOpen = open !== null;

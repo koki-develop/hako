@@ -20,6 +20,9 @@ pub struct Following {
     last: Frame,
     /// The turns of the wheel that the app is still to tell of, in points.
     ahead: VecDeque<(Instant, f64)>,
+    /// Whether a turn up, and one down, moved nothing the last time: at the end of a page, or
+    /// over another part of it, as Chromium does not say what scrolls.
+    moves_nothing: [bool; 2],
 }
 
 impl Following {
@@ -28,13 +31,14 @@ impl Following {
             first,
             last: first,
             ahead: VecDeque::new(),
+            moves_nothing: [false; 2],
         }
     }
 
     /// The wheel was turned over what scrolls the text, in an app that tells of that late.
     pub fn turned(&mut self, by: f64, now: Instant) {
         // A trackpad tells of its start and its end with a turn of nothing.
-        if by != 0.0 {
+        if by != 0.0 && !self.moves_nothing[way(by)] {
             self.ahead.push_back((now, by));
         }
     }
@@ -43,6 +47,9 @@ impl Following {
     pub fn is_at(&mut self, at: Frame) {
         let mut told = moved(self.last, at).y;
         self.last = at;
+        if told != 0.0 {
+            self.moves_nothing = [false; 2];
+        }
         while let Some((_, by)) = self.ahead.front_mut() {
             if told * *by <= 0.0 {
                 break;
@@ -59,13 +66,17 @@ impl Following {
     /// How far the card is to be from where it was at first.
     pub fn by(&mut self, now: Instant) -> Point {
         let is_late = |since: &Instant| now.duration_since(*since) > LATE_AT_MOST;
-        while self.ahead.front().is_some_and(|(since, _)| is_late(since)) {
-            self.ahead.pop_front();
+        while let Some((_, by)) = self.ahead.pop_front_if(|(since, _)| is_late(since)) {
+            self.moves_nothing[way(by)] = true;
         }
         let Point { x, y } = moved(self.first, self.last);
         let ahead: f64 = self.ahead.iter().map(|(_, by)| by).sum();
         Point { x, y: y + ahead }
     }
+}
+
+fn way(by: f64) -> usize {
+    usize::from(by > 0.0)
 }
 
 /// How far a text went. Of one that is partly out of sight, some apps say where the rest is:
@@ -146,7 +157,17 @@ mod tests {
         following.turned(-6.0, now);
         following.is_at(FIRST);
         assert_eq!(following.by(now).y, -6.0);
-        assert_eq!(following.by(now + LATE_AT_MOST * 2).y, 0.0);
+        let later = now + LATE_AT_MOST * 2;
+        assert_eq!(following.by(later).y, 0.0);
+        // It does not do so again and again.
+        following.turned(-6.0, later);
+        assert_eq!(following.by(later).y, 0.0);
+        following.turned(6.0, later);
+        assert_eq!(following.by(later).y, 6.0);
+        // Once the text goes, the wheel is over what it is in.
+        following.is_at(lower(-10.0));
+        following.turned(-6.0, later);
+        assert_eq!(following.by(later).y, -10.0);
     }
 
     #[test]
