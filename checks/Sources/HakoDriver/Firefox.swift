@@ -17,13 +17,17 @@ public final class Firefox {
         try Data(lines.joined().utf8).write(to: profile.appending(path: "user.js"))
         let page = folder.appending(path: "page.html")
         try Data(html.utf8).write(to: page)
-        // Started as a process, it stays behind the app in front.
-        try run(
-            "/usr/bin/open",
-            [
-                "-n", "-b", Self.identifier, "--args",
-                "-profile", profile.path, "-no-remote", page.absoluteString,
-            ])
+        // Started as a process, it stays behind the app in front. It keeps what `open` was given
+        // to write to, which `run` would wait for the end of.
+        let open = Process()
+        open.executableURL = URL(filePath: "/usr/bin/open")
+        open.arguments = [
+            "-n", "-b", Self.identifier, "--args",
+            "-profile", profile.path, "-no-remote", page.absoluteString,
+        ]
+        open.standardOutput = FileHandle.nullDevice
+        open.standardError = FileHandle.nullDevice
+        try open.run()
         do {
             try await wait(for: "the page in Firefox", seen: Evidence.onScreenWindows()) {
                 guard let process = try Desktop.processes(of: Self.identifier).first else {
