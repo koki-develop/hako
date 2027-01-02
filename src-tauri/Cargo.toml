@@ -235,6 +235,7 @@ objc2-core-graphics = { version = "=0.3.2", default-features = false, features =
   "CGDataProvider",
   "CGDirectDisplay",
   "CGDisplayConfiguration",
+  "CGError",
   "CGEvent",
   "CGEventSource",
   "CGEventTypes",

@@ -121,6 +121,12 @@ body {
   }
 }
 
+/* macOS gives the window a shadow by what shows in it, the menu too. With one of its own, that of
+   the window would go around it. */
+.menu {
+  box-shadow: var(--edge-float);
+}
+
 /* As high as a line of the text. */
 .text > .working {
   min-height: calc(var(--text-body) * var(--lines-few));
@@ -128,6 +134,20 @@ body {
 
 .text > .working > .so-far {
   margin-left: auto;
+}
+
+/* Beside a narrow text there is no room for both in one line. */
+@media (max-width: 400px) {
+  .text > .working {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 10px;
+  }
+
+  .text > .working > .so-far {
+    grid-column: 2;
+    margin-left: 0;
+  }
 }
 
 .foot {

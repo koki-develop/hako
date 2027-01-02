@@ -20,6 +20,7 @@ import {
   onCloseMenu,
   replaceWithTranslation,
   takeBackTranslation,
+  takeKeyboard,
 } from "./backend";
 
 const leaves = () => {};
@@ -30,6 +31,7 @@ export function Card() {
   const { there } = useTranslation();
   const offer = useOffer();
   useKeys(offer);
+  useSelecting();
   if (there === null || offer === null) return null;
   if (offer === "undo") return <Undo />;
   return <Shown sight={there.sight} offer={offer} />;
@@ -146,6 +148,17 @@ function useKeys(offer: Offer | null) {
   }, [offer]);
 }
 
+// The keys go to the app behind, and would copy what is selected there.
+function useSelecting() {
+  useEffect(() => {
+    const onMouseUp = () => {
+      if (getSelection()?.isCollapsed === false) void takeKeyboard();
+    };
+    window.addEventListener("mouseup", onMouseUp);
+    return () => window.removeEventListener("mouseup", onMouseUp);
+  }, []);
+}
+
 // Whether the translation of a text is likely to fit in one line. It takes about as much room in
 // Japanese as in English, whose letters are half as wide.
 function isShort(text: string) {
@@ -225,13 +238,17 @@ function useSized() {
   // A menu that closed is still seen going.
   const onMenu = useCallback(() => {
     fit();
-    void whenStill().then(fit);
+    void whenStill().then(() => {
+      // It has its shadow once it is all there, which Rust draws as it hears of the size.
+      if (shown.current?.querySelector(".menu")) last.current = "";
+      fit();
+    });
   }, [fit]);
   return { card, onMenu, isUp };
 }
 
-// How far the shadow of a menu goes past it.
-const SHADOW = 24;
+// The line around a menu. Its shadow is that of the window.
+const EDGE = 1;
 
 function pastOf(card: HTMLElement) {
   const menu = card.querySelector<HTMLElement>(".menu");
@@ -240,6 +257,6 @@ function pastOf(card: HTMLElement) {
   const around = menu.offsetParent!.getBoundingClientRect().top - card.getBoundingClientRect().top;
   const top = around + menu.offsetTop;
   const bottom = top + menu.offsetHeight;
-  const past = (by: number) => (by > 0 ? by + SHADOW : 0);
+  const past = (by: number) => (by > 0 ? by + EDGE : 0);
   return { above: past(-top), below: past(bottom - card.offsetHeight), hasMenu: true };
 }

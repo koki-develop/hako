@@ -3,7 +3,7 @@ import Foundation
 /// The browser that says nothing of its pages to an app which reads the screen. It is on the Macs
 /// of CI.
 public final class Firefox {
-    private let process = Process()
+    private static let identifier = "org.mozilla.firefox"
 
     /// Opens the page in it, with nothing of an earlier time, and waits until the page is there.
     public init(html: String, ready title: String) async throws {
@@ -17,14 +17,19 @@ public final class Firefox {
         try Data(lines.joined().utf8).write(to: profile.appending(path: "user.js"))
         let page = folder.appending(path: "page.html")
         try Data(html.utf8).write(to: page)
-        process.executableURL = URL(filePath: "/Applications/Firefox.app/Contents/MacOS/firefox")
-        process.arguments = ["-profile", profile.path, "-no-remote", page.absoluteString]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try process.run()
+        // Started as a process, it stays behind the app in front.
+        try run(
+            "/usr/bin/open",
+            [
+                "-n", "-b", Self.identifier, "--args",
+                "-profile", profile.path, "-no-remote", page.absoluteString,
+            ])
         do {
             try await wait(for: "the page in Firefox", seen: Evidence.onScreenWindows()) {
-                try Desktop.isInFront(process.processIdentifier)
+                guard let process = try Desktop.processes(of: Self.identifier).first else {
+                    return false
+                }
+                return try Desktop.isInFront(process)
                     && ScreenWindow.onScreen().contains { $0.title.hasPrefix(title) }
             }
         } catch {
@@ -37,6 +42,8 @@ public final class Firefox {
 
     /// Asked to quit, it can ask back.
     public func quit() {
-        kill(process.processIdentifier, SIGKILL)
+        for process in (try? Desktop.processes(of: Self.identifier)) ?? [] {
+            kill(process, SIGKILL)
+        }
     }
 }

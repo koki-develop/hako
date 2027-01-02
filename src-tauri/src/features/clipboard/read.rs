@@ -368,7 +368,7 @@ mod tests {
     use crate::features::clipboard::files::testing::{
         DELETED, FOLDER, Fake as Disk, PHOTO, REPORT,
     };
-    use crate::features::clipboard::kind::OF_THE_FINDER;
+    use crate::support::clipboard::OF_THE_FINDER;
     use crate::support::clipboard::image::testing::{Fake as Images, image};
     use crate::support::clipboard::message::testing::content;
     use crate::support::clipboard::message::{Content, Received, receive};
