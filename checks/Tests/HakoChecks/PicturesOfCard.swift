@@ -185,7 +185,8 @@ private func with(
     defer { server.stop() }
     let start = { try AiFeatures.write(on: true) }
     try await withHako(
-        japanese + ["--login"], look: MacLook(mode, mode == .light ? .white : .black),
+        japanese + ["--login"],
+        look: MacLook(mode, mode == .light ? .white : .black, reduceMotion: false),
         environment: server.environment, before: start
     ) { hako in
         try await waitHotkeys(hako, starts: 1)
