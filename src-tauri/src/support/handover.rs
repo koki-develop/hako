@@ -60,7 +60,7 @@ struct Given {
 
 /// The same, with the input and the output of what works in them.
 #[cfg_attr(
-    not(feature = "bots"),
+    not(feature = "claude-code"),
     allow(dead_code, reason = "there is no AI feature")
 )]
 pub struct Taken {

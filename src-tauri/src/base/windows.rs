@@ -12,7 +12,7 @@
 mod opening;
 mod platform;
 #[cfg_attr(
-    not(feature = "bots"),
+    not(feature = "claude-code"),
     allow(dead_code, reason = "no other window opens again")
 )]
 mod stood;
@@ -32,7 +32,7 @@ use crate::base::launcher;
 use crate::support::{displays, placement};
 use opening::{Ask, Opening, Openings};
 pub use platform::{keep_running, let_go, once_drawn};
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 pub use stood::Stood;
 use stood::{Among, Frame};
 
@@ -71,7 +71,7 @@ pub fn open(app: &AppHandle, label: &str) -> bool {
 
 /// Where the window stands, for the next Hako to open it there. None when it is not open. On
 /// the main thread.
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 pub fn stands(app: &AppHandle, label: &str) -> Option<Stood> {
     let window = app.get_webview_window(label)?;
     let about_to = with_opening(app, label, |opening| opening.about_to_show());
@@ -82,7 +82,7 @@ pub fn stands(app: &AppHandle, label: &str) -> Option<Stood> {
 
 /// Opens the window where it stood in the Hako before, unless the user opened it already. On
 /// the main thread.
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 pub fn reopen(app: &AppHandle, label: &str, stood: &Stood) {
     log::info!("the window of {label} was open before: {:?}", stood.among);
     let window = with_opening(app, label, |opening| opening.reopen(stood.among));

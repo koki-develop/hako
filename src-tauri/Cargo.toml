@@ -35,24 +35,24 @@ harness = false
 name = "kept_running"
 harness = false
 
-# Whether Hako has the Bots, which run on Claude Code. Without this, Hako has
-# nothing of them. When it may not have them, take it out of the default, and
-# with it the app Hako Bots, which it comes with:
+# Whether Hako has what runs on Claude Code, which is the Bots. Without this,
+# Hako has nothing of that. When it may not have it, take it out of the default,
+# and with it the app Hako Bots, which it comes with:
 #
 # - runner in the workspace and default-run, above, and the steps in
 #   .github/workflows that name hako-runner or runner
 # - bots/, signing/HakoBots.entitlements and icons/HakoBots.icon, and what has to
 #   do with them in tauri.conf.json and package.json
-# - what is for Claude Code in src/base/ai.rs and src/base/ai/, as the Bots are
-#   all that works in it, and src/support/lock.rs
+# - what is for Claude Code in src/base/ai.rs and src/base/ai/, and
+#   src/support/lock.rs
 # - bots.html, src/bots/, BotMark.tsx and botMarks.tsx in src/shared/ui/, and
 #   public/bots.svg, and the window, the font-src and
 #   the picture: of the img-src in tauri.conf.json, capabilities/bots.json and
 #   vite.config.ts, and what Info.plist says of the folders of the user
 # - Hako Bots in .github/scripts/sign.sh, check-signature.sh and check-bundle.sh
 [features]
-default = ["bots"]
-bots = [
+default = ["claude-code"]
+claude-code = [
   "dep:base64",
   "dep:comrak",
   "dep:hako-runner",

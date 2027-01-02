@@ -67,7 +67,7 @@ pub fn run() {
     {
         return;
     }
-    #[cfg(feature = "bots")]
+    #[cfg(feature = "claude-code")]
     if features::bots::attach::look_if_asked(std::env::args()) {
         return;
     }
@@ -78,7 +78,7 @@ pub fn run() {
     // The Hako before goes on when this one does not take over.
     let taken = support::handover::asked(std::env::args())
         .map(|before| support::handover::take(&before).unwrap_or_else(|_| std::process::exit(1)));
-    #[cfg(not(feature = "bots"))]
+    #[cfg(not(feature = "claude-code"))]
     drop(taken);
     // Every source of the launcher's items is registered here.
     let icons = Arc::new(base::icons::of_the_mac());
@@ -89,7 +89,7 @@ pub fn run() {
     let drawn = Arc::clone(&icons);
     let offers = app::updates::Offers::new();
     let app_hotkeys = features::apps::hotkeys::Hotkeys::default();
-    #[cfg(feature = "bots")]
+    #[cfg(feature = "claude-code")]
     let schedules = features::bots::listing::Schedules::default();
     // What was used is remembered in memory from the start, and kept once the
     // database is open, in setup.
@@ -97,11 +97,11 @@ pub fn run() {
     let remembered = Arc::clone(&usage);
     // Every feature that works in Claude Code is registered here.
     let ai_features: Vec<Box<dyn base::ai::Feature>> = vec![
-        #[cfg(feature = "bots")]
+        #[cfg(feature = "claude-code")]
         Box::new(features::bots::screen::Feature),
     ];
     let builder = tauri::Builder::default();
-    #[cfg(feature = "bots")]
+    #[cfg(feature = "claude-code")]
     let builder = builder
         .manage(features::bots::screen::State::new(taken))
         .manage(schedules.clone());
@@ -117,7 +117,7 @@ pub fn run() {
                 Box::new(offers.clone()),
                 Box::new(features::window_management::Actions::new()),
                 Box::new(extensions),
-                #[cfg(feature = "bots")]
+                #[cfg(feature = "claude-code")]
                 Box::new(schedules),
             ],
             usage,
@@ -205,7 +205,7 @@ pub fn run() {
                 );
             },
         );
-    #[cfg(feature = "bots")]
+    #[cfg(feature = "claude-code")]
     let builder = builder.register_asynchronous_uri_scheme_protocol(
         features::bots::picture::SCHEME,
         |context, request, responder| {
@@ -291,73 +291,73 @@ pub fn run() {
             base::permissions::permissions_finished,
             base::permissions::steps::read_steps,
             base::permissions::steps::steps_drawn,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::follow_bots,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::open_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::expand_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::free_mark_for_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::make_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::setup_of_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::set_up_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::pause_schedule,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::delete_schedule,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::delete_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::bots_in_front,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::say_to_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::answer_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::earlier_with_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::output_of_step,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::commands_of_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::keep_draft,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::keep_choosing,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::stop_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::read_queue_now,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::go_on_with_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::open_settings_of_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::take_out_of_queue,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::choose_for_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::copy_from_bot,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::pasted_files,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::dropped_files,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::choose_files,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::attach_file,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::attach_data,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::show_file,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::open_link,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::open_page_of_question,
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::keep_filled,
         ])
         .on_menu_event(app::menu::on_event)
@@ -375,7 +375,7 @@ pub fn run() {
             base::ai::on_window_event(window, event);
             app::quit::on_window_event(window, event);
             features::switcher::on_window_event(window, event);
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::on_window_event(window, event);
         })
         .setup(move |app| {
@@ -414,7 +414,7 @@ pub fn run() {
             base::icons::watch_style(app, icons);
             remember(app, &remembered);
             features::clipboard::screen::start(app);
-            #[cfg(feature = "bots")]
+            #[cfg(feature = "claude-code")]
             features::bots::screen::start(app);
             base::items::refresh(app);
             base::launcher::finish(app);
@@ -446,11 +446,11 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-    #[cfg(feature = "bots")]
+    #[cfg(feature = "claude-code")]
     features::bots::screen::hear_of_notices(app.handle());
 
     app.run(|app, event| {
-        #[cfg(feature = "bots")]
+        #[cfg(feature = "claude-code")]
         if matches!(event, tauri::RunEvent::Exit) {
             features::bots::screen::end(app);
         }
@@ -477,9 +477,9 @@ pub fn run() {
 /// Whether a window is about to open for something the user pressed.
 #[cfg(target_os = "macos")]
 fn is_coming(app: &tauri::AppHandle) -> bool {
-    #[cfg(feature = "bots")]
+    #[cfg(feature = "claude-code")]
     return features::bots::screen::is_coming(app);
-    #[cfg(not(feature = "bots"))]
+    #[cfg(not(feature = "claude-code"))]
     {
         let _ = app;
         false

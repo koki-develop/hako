@@ -9,9 +9,9 @@
 //!   which has them lead to the window by themselves. What opens it otherwise looks whether
 //!   they are on ([`is_on`]) and has the user asked ([`ask`]).
 
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 mod claude_code;
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 mod sign_in;
 mod switch;
 
@@ -26,7 +26,7 @@ use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 use crate::base::{items, windows};
 use crate::support::preferences;
 use switch::Switch;
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 pub use switch::{Got, No};
 
 /// The label `tauri.conf.json` gives the window that asks.
@@ -139,7 +139,7 @@ pub fn is_any_busy(app: &AppHandle) -> bool {
 
 /// The Claude Code to work in. The first time it is a download, of which `got` is told how
 /// much is there, and how much there will be. So it is not for the main thread.
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 pub fn claude_code(app: &AppHandle, got: &dyn Fn(u64, u64)) -> Result<Got, No> {
     app.state::<State>().switch.get(|goes_on| {
         let data = app.path().app_data_dir();

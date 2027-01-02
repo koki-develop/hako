@@ -8,7 +8,7 @@ pub mod displays;
 pub mod handover;
 pub mod icon;
 pub mod keyboard;
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 pub mod lock;
 pub mod logging;
 pub mod motion;
