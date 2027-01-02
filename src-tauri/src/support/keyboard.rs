@@ -10,7 +10,7 @@ pub mod platform;
 #[cfg(target_os = "macos")]
 pub use platform::is_secured;
 #[cfg(feature = "claude-code")]
-pub use platform::{is_enter_down, press};
+pub use platform::{is_enter_down, press, since_a_press};
 pub use platform::{modifiers, printed};
 
 /// How often Hako looks whether Enter is still down.

@@ -27,7 +27,7 @@ It does not call it. The one above registers, in `lib.rs`, and the one below cal
 
 - `items::Source`: what the launcher lists, and what running it does
 - `ai::Feature`: what works in Claude Code
-- `copying::Follower`: what hears of what Hako puts on the clipboard itself, and knows when a copy was read
+- `copying::Follower`: what hears of what Hako puts on the clipboard itself, and knows when a copy was read and which are for Hako alone
 - `icons::serve`: where the icon of an item comes from
 - `permissions::Told`: what goes by the permissions, each time that they were read
 - `hotkey::Action`: what a hotkey does. All but the one of the launcher are in `app/hotkeys.rs`
@@ -44,7 +44,7 @@ A folder for each window, and `shared/` for what more than one of them uses:
 
 - A window uses its own folder and `shared/`, and no other window. The screens of the launcher are in its folder, and so are the parts of the window of the Bots in that of theirs: `sidebar/`, `conversation/`, `composer/` (the box to write in), `asking/` (what waits for an answer), `making/` (a new Bot, and what one is) and `marks/`. These may use each other, and what most of them use is directly in `bots/`.
 - `shared/` uses no window.
-- The clipboard history over the launcher (`launcher/over/`) is a window of its own, but shows a screen of the launcher, so it is in the launcher's folder.
+- The clipboard history over the launcher (`launcher/over/`) is a window of its own, but shows a screen of the launcher, so it is in the launcher's folder. So is the card with the translation of a selection in `translation/`.
 - What one window alone uses stays in its folder until a second one needs it.
 
 `bun run lint` checks the first two (`no-restricted-imports` in `.oxlintrc.json`), with a rule for each depth of folders. The specs directly in `src/` go over several windows.

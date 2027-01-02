@@ -41,11 +41,12 @@ pub struct Showing {
 }
 
 impl Showing {
-    /// For a card whose page is still to come.
-    pub fn new(now: Instant) -> Showing {
+    /// For a card whose page is still to come, on a text whose app can have gone behind another
+    /// while it was asked.
+    pub fn new(in_front: bool, now: Instant) -> Showing {
         Showing {
             is_drawn: false,
-            in_front: true,
+            in_front,
             is_text_in_sight: true,
             is_put_aside: false,
             is_seen: false,
@@ -98,6 +99,22 @@ impl Showing {
         self.follow(now)
     }
 
+    /// The user typed in an app that does not tell of what is selected in it. What was gives way
+    /// to that, but for what they type to sign in, which can be in the same app.
+    pub fn typed(&mut self, waits: bool, now: Instant) -> Option<Do> {
+        if !waits {
+            return Some(Do::Close);
+        }
+        self.is_put_aside = true;
+        self.follow(now)
+    }
+
+    /// What it waited for is there.
+    pub fn waited(&mut self, now: Instant) -> Option<Do> {
+        self.is_put_aside = false;
+        self.follow(now)
+    }
+
     /// Whether it was out of sight for so long that it closes.
     pub fn is_over(&self, now: Instant) -> bool {
         self.hidden
@@ -120,7 +137,7 @@ mod tests {
     use super::*;
 
     fn shown(now: Instant) -> Showing {
-        let mut showing = Showing::new(now);
+        let mut showing = Showing::new(true, now);
         assert_eq!(showing.page_drew(now), Some(Do::Show));
         showing
     }
@@ -128,7 +145,7 @@ mod tests {
     #[test]
     fn shows_once_its_page_drew_while_the_user_is_still_there() {
         let now = Instant::now();
-        let mut showing = Showing::new(now);
+        let mut showing = Showing::new(true, now);
         assert_eq!(showing.app_came(false, now), None);
         assert_eq!(showing.page_drew(now), None);
         assert_eq!(showing.app_came(true, now), Some(Do::Show));
@@ -171,10 +188,19 @@ mod tests {
     }
 
     #[test]
+    fn a_key_closes_it_but_while_the_user_signs_in() {
+        let now = Instant::now();
+        let mut showing = shown(now);
+        assert_eq!(showing.typed(true, now), Some(Do::Hide));
+        assert_eq!(showing.waited(now), Some(Do::Show));
+        assert_eq!(showing.typed(false, now), Some(Do::Close));
+    }
+
+    #[test]
     fn is_over_once_it_was_out_of_sight_for_long() {
         let now = Instant::now();
         // Also when its page never drew.
-        assert!(Showing::new(now).is_over(now + KEPT_FOR));
+        assert!(Showing::new(true, now).is_over(now + KEPT_FOR));
         let mut showing = shown(now);
         assert!(!showing.is_over(now + KEPT_FOR * 2));
         showing.app_came(false, now);

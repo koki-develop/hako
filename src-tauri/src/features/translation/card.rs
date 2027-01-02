@@ -17,6 +17,7 @@ use std::time::Instant;
 
 use serde::Deserialize;
 use tauri::ipc::Channel;
+use tauri::webview::{PageLoadEvent, PageLoadPayload};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use super::desk::{self, Which};
@@ -55,8 +56,7 @@ const CLOSE_MENU: &str = "translation-card-close-menu";
 /// (`--menu-room` in `style.css`).
 const MENU: f64 = 300.0;
 
-/// Over the windows other apps keep in front of the rest. No other window of Hako is on its
-/// level.
+/// Over the windows other apps keep in front of the rest, as the launcher is.
 const PANEL: Panel = Panel {
     label: LABEL,
     above_floating: 2,
@@ -81,6 +81,8 @@ struct Now {
 struct Finding {
     number: u64,
     by: By,
+    /// The app, by the number of its process.
+    process: i32,
     reader: Reader,
 }
 
@@ -109,6 +111,8 @@ struct Up {
     offers: Option<Channel<Offer>>,
     /// A window of Hako has the keyboard: the launcher, or the card.
     is_in_hako: bool,
+    /// Another app has it, without being in front.
+    is_over_it: bool,
     _hands: Hands,
 }
 
@@ -199,7 +203,12 @@ fn find(app: &AppHandle, by: By) {
     let reader = reading::start(app, front, move |told| {
         on_main_thread(&handle, move |app| heard(app, number, told));
     });
-    now.finding = Some(Finding { number, by, reader });
+    now.finding = Some(Finding {
+        number,
+        by,
+        process: front,
+        reader,
+    });
 }
 
 /// What the app in front says, for the card with the number.
@@ -212,11 +221,26 @@ fn heard(app: &AppHandle, number: u64, told: Told) {
             };
             match found {
                 Some(selected) => begin(app, finding, selected),
-                None => found_nothing(app, finding.by),
+                // The keys were not for the app that the user went to since.
+                None if reading::app_in_front() == Some(finding.process) => {
+                    found_nothing(app, finding.by);
+                }
+                None => {}
             }
         }
         Told::Text(text) => {
             change(app, number, |up| up.showing.text_is(text, Instant::now()));
+        }
+        Told::HasKeyboard(has) => {
+            change(app, number, |up| {
+                up.is_over_it = !has;
+                None
+            });
+            lend_keys(app);
+        }
+        Told::Typed => {
+            let waits = desk::waits_for_the_user(app, Which::Card);
+            change(app, number, |up| up.showing.typed(waits, Instant::now()));
         }
         Told::Moved(by) => {
             change(app, number, |up| {
@@ -292,10 +316,12 @@ fn begin(app: &AppHandle, finding: Finding, selected: Selected) {
     }
     desk::translate_this(app, Which::Card, selected.text.clone());
     let handle = app.clone();
+    let in_front = reading::app_in_front() == Some(selected.process);
+    reader.rest(!in_front);
     now(app).up = Some(Up {
         number,
         text: selected.text,
-        showing: Showing::new(Instant::now()),
+        showing: Showing::new(in_front, Instant::now()),
         at: selected.at,
         place,
         by: Point::default(),
@@ -304,6 +330,7 @@ fn begin(app: &AppHandle, finding: Finding, selected: Selected) {
         replacing: Replacing::new(Instant::now()),
         offers: None,
         is_in_hako: launcher::has_keyboard(),
+        is_over_it: false,
         _hands: Hands::watch(selected.process, move |what| {
             heard_of_hands(&handle, number, what);
         }),
@@ -328,12 +355,34 @@ fn make(app: &AppHandle, number: u64, place: &Place) -> Result<(), String> {
     config.width = most.width;
     config.height = most.height + 2.0 * MENU;
     let window = WebviewWindowBuilder::from_config(app, &config)
+        .map(|window| window.on_page_load(keep_running))
         .and_then(WebviewWindowBuilder::build)
         .map_err(|error| error.to_string())?;
-    windows::keep_running(window.as_ref()).map_err(|error| error.to_string())?;
-    PANEL.move_in_cropped(&window, |_| lost_keyboard())?;
-    PANEL.crop(most, MENU)?;
-    PANEL.show_unseen()
+    // macOS would not tell a screen reader of it.
+    launcher::unhide(app);
+    PANEL
+        .move_in_cropped(&window, |_| lost_keyboard())
+        .and_then(|()| PANEL.crop(most, MENU))
+        .and_then(|()| PANEL.show_unseen())
+        .inspect_err(|_| let_go(&window))
+}
+
+/// The page draws before anyone sees it.
+fn keep_running(window: WebviewWindow, load: PageLoadPayload) {
+    if matches!(load.event(), PageLoadEvent::Started)
+        && let Err(error) = windows::keep_running(window.as_ref())
+    {
+        log::error!("failed to keep the page of a card running: {error}");
+    }
+}
+
+fn let_go(window: &WebviewWindow) {
+    if let Err(error) = PANEL.move_out(window) {
+        log::error!("failed to close the card with a translation: {error}");
+    }
+    if let Err(error) = window.destroy() {
+        log::error!("failed to let go of the page of a card: {error}");
+    }
 }
 
 fn label(number: u64) -> String {
@@ -430,7 +479,7 @@ fn lend_keys(app: &AppHandle) {
     };
     let mut now = now(app);
     let up = now.up.as_ref();
-    let up = up.filter(|up| up.showing.is_seen() && !up.is_in_hako);
+    let up = up.filter(|up| up.showing.is_seen() && !up.is_in_hako && !up.is_over_it);
     let has_escape = up.is_some();
     let wants_enter = up.is_some_and(|up| {
         let now = Instant::now();
@@ -573,15 +622,25 @@ pub fn close(app: &AppHandle) {
     Which::Card.desk(app).stop();
     Which::Card.desk(app).leave();
     lend_keys(app);
-    let Some(window) = window(app, up.number) else {
-        return;
-    };
-    if let Err(error) = PANEL.move_out(&window) {
-        log::error!("failed to close the card with a translation: {error}");
+    if let Some(window) = window(app, up.number) {
+        let_go(&window);
     }
-    if let Err(error) = window.destroy() {
-        log::error!("failed to let go of the page of a card: {error}");
-    }
+}
+
+/// The same, and nothing that was asked for shows any more.
+pub fn turn_off(app: &AppHandle) {
+    now(app).finding = None;
+    close(app);
+}
+
+/// What the card waited for is there: a download, or the user signed in.
+pub fn waited(app: &AppHandle) {
+    on_main_thread(app, |app| {
+        let up = now(app).up.as_ref().map(|up| up.number);
+        if let Some(number) = up {
+            change(app, number, |up| up.showing.waited(Instant::now()));
+        }
+    });
 }
 
 /// Whether a card is there, in sight or not.
@@ -637,6 +696,7 @@ fn heard_of_hands(app: &AppHandle, number: u64, what: hands::What) {
             up.reader.let_go();
             None
         }),
+        What::AppGone => close(app),
         What::Typed => change(app, number, |up| {
             up.reader.typed();
             None

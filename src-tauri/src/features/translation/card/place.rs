@@ -25,7 +25,7 @@ const WIDTH_BESIDE: f64 = 352.0;
 /// How much higher than the text it begins beside it, for the first lines to be level.
 const ABOVE_THE_FIRST_LINE: f64 = 13.0;
 
-/// What a line of the translation and the rest of the card take (`card.css`).
+/// What a line of the translation and the rest of the card take (`style.css` of its page).
 const LINE: f64 = 22.5;
 const FULL_WIDTH: f64 = 15.0;
 const AROUND_THE_LINES: f64 = 55.0;

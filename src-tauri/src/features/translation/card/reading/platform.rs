@@ -108,30 +108,19 @@ mod imp {
             }
         }
 
-        /// What is selected, as the app copies it. The card goes where the user is.
+        /// What is selected, as the app copies it.
         fn have_copied(&mut self, says_nothing: bool) -> Option<Selected> {
             // Without a window, there is nothing to copy, and the key for it would beep.
             let window = frame(&*part_of(&self.app, FOCUSED_WINDOW)?)?;
-            let text = borrowed::selected(&self.hako)?;
+            let text = borrowed::selected(&self.hako, self.process)?;
             // Firefox would say only what is selected from then on.
             if says_nothing && self.have_say_more() {
                 self.copied = Some(text.clone());
             }
-            let Point { x, y } = pointer()
-                .filter(|at| window.contains(*at))
-                .unwrap_or(Point {
-                    x: window.x + window.width / 2.0,
-                    y: window.y + window.height / 2.0,
-                });
             Some(Selected {
                 process: self.process,
                 text,
-                at: Frame {
-                    x,
-                    y: y - LINE / 2.0,
-                    width: 0.0,
-                    height: LINE,
-                },
+                at: where_the_user_is(window),
             })
         }
 
@@ -166,7 +155,7 @@ mod imp {
 
     impl App for Front {
         fn find(&mut self) -> Option<Selected> {
-            if keyboard::is_secured() || keys_go_elsewhere(self.process) {
+            if keyboard::is_secured() || !self.has_keyboard() {
                 return None;
             }
             let element = match accessibility::value(&self.app, FOCUSED) {
@@ -189,7 +178,11 @@ mod imp {
                 return None;
             }
             let part = Part::new(element, text);
-            let at = part.in_sight()?;
+            let at = if part.place.is_some() {
+                part.in_sight()?
+            } else {
+                where_the_user_is(frame(part.window.as_ref()?)?)
+            };
             let selected = Selected {
                 process: self.process,
                 text: part.text.clone(),
@@ -197,6 +190,10 @@ mod imp {
             };
             self.part = Some(part);
             Some(selected)
+        }
+
+        fn has_keyboard(&self) -> bool {
+            !keys_go_elsewhere(self.process)
         }
 
         fn look(&mut self) -> Look {
@@ -246,10 +243,10 @@ mod imp {
             let before = text_of(&part.element, VALUE);
             let is_there =
                 || text_of(&part.element, VALUE).is_some_and(|now| before.as_ref() != Some(&now));
-            match borrowed::paste(&self.hako, with, is_there) {
+            match borrowed::paste(&self.hako, self.process, with, is_there) {
                 Some(true) => {}
                 Some(false) => return Replaced::Not,
-                // Hako quits.
+                // Hako quits, or the user copies something right now.
                 None => return Replaced::Gone,
             }
             part.is_replaced = true;
@@ -264,6 +261,7 @@ mod imp {
                 .into_iter()
                 .find(|way| bounds(&element, *way).is_some_and(|at| at.width > 0.0));
             let areas = outwards(part_of(&element, PARENT))
+                .take(DEEPEST)
                 .filter(|one| text_of(one, ROLE).as_deref() == Some(SCROLL_AREA))
                 .collect();
             let window = part_of(&element, WINDOW);
@@ -294,6 +292,9 @@ mod imp {
             let front = part_of(app, FOCUSED_WINDOW);
             if self.window.is_some() && front != part_of(&self.element, WINDOW) {
                 return Look::At(None);
+            }
+            if self.place.is_none() {
+                return Look::Untold;
             }
             let shown = self.in_sight();
             // That of another tab says so too, in Safari also in which window it is.
@@ -336,7 +337,7 @@ mod imp {
         }
     }
 
-    /// Whether the keys go to another app than that with the process.
+    /// Whether the keys go to another app than that with the process, which is not Hako.
     fn keys_go_elsewhere(process: i32) -> bool {
         // SAFETY: it takes nothing. Its time is left as it is, as it would be that of all.
         let everywhere = unsafe { AXUIElement::new_system_wide() };
@@ -346,7 +347,24 @@ mod imp {
         let mut of = 0;
         // SAFETY: it writes the number of the process to where the pointer says.
         let status = unsafe { app.pid(NonNull::from(&mut of)) };
-        status == AXError::Success && of != process
+        status == AXError::Success && of != process && of.cast_unsigned() != std::process::id()
+    }
+
+    /// A line at the pointer, or in the middle of the window when that is elsewhere: for a text
+    /// that no app says the place of.
+    fn where_the_user_is(window: Frame) -> Frame {
+        let Point { x, y } = pointer()
+            .filter(|at| window.contains(*at))
+            .unwrap_or(Point {
+                x: window.x + window.width / 2.0,
+                y: window.y + window.height / 2.0,
+            });
+        Frame {
+            x,
+            y: y - LINE / 2.0,
+            width: 0.0,
+            height: LINE,
+        }
     }
 
     /// Where the pointer is, in points from the top left corner of the primary display.
@@ -494,9 +512,13 @@ mod imp {
         fn find(&mut self) -> Option<Selected> {
             Some(Selected {
                 process: self.process,
-                text: borrowed::selected(&self.hako)?,
+                text: borrowed::selected(&self.hako, self.process)?,
                 at: Frame::default(),
             })
+        }
+
+        fn has_keyboard(&self) -> bool {
+            true
         }
 
         fn look(&mut self) -> Look {
@@ -512,7 +534,7 @@ mod imp {
         }
 
         fn replace(&mut self, with: &str) -> Replaced {
-            match borrowed::paste(&self.hako, with, || true) {
+            match borrowed::paste(&self.hako, self.process, with, || true) {
                 Some(true) => Replaced::With(None),
                 Some(false) => Replaced::Not,
                 None => Replaced::Gone,

@@ -18,6 +18,8 @@ pub enum What {
     Turned(Point, f64),
     /// A key was pressed in another app.
     Typed,
+    /// The app with the text ended.
+    AppGone,
 }
 
 pub use imp::Hands;
@@ -35,6 +37,7 @@ mod imp {
     use objc2_app_kit::{
         NSEvent, NSEventMask, NSEventType, NSScreen, NSWindowDidBecomeKeyNotification,
         NSWindowDidResignKeyNotification, NSWorkspaceDidActivateApplicationNotification,
+        NSWorkspaceDidTerminateApplicationNotification,
     };
     use objc2_core_graphics::{CGEvent, CGEventField};
     use objc2_foundation::NSNotificationCenter;
@@ -46,7 +49,7 @@ mod imp {
 
     /// Tells until it is dropped, on the main thread.
     pub struct Hands {
-        _hears: [Hearing; 3],
+        _hears: [Hearing; 4],
         monitors: Vec<Retained<AnyObject>>,
     }
 
@@ -58,10 +61,12 @@ mod imp {
         pub fn watch(process: i32, tell: impl Fn(What) + 'static) -> Hands {
             let tell = Rc::new(tell);
             let of_apps = Rc::clone(&tell);
+            let of_its_end = Rc::clone(&tell);
             // SAFETY: the names are constants of AppKit.
-            let (came, given, lost) = unsafe {
+            let (came, ended, given, lost) = unsafe {
                 (
                     NSWorkspaceDidActivateApplicationNotification,
+                    NSWorkspaceDidTerminateApplicationNotification,
                     NSWindowDidBecomeKeyNotification,
                     NSWindowDidResignKeyNotification,
                 )
@@ -69,6 +74,12 @@ mod imp {
             let apps = Hearing::of_apps(came, move |app| {
                 let is_it = app.is_some_and(|app| app.processIdentifier() == process);
                 of_apps(What::AppCame(is_it));
+            });
+
+            let ends = Hearing::of_apps(ended, move |app| {
+                if app.is_some_and(|app| app.processIdentifier() == process) {
+                    of_its_end(What::AppGone);
+                }
             });
 
             // From one window to another, the first loses it before the other has it.
@@ -126,7 +137,7 @@ mod imp {
                 log::error!("macOS does not tell what is pressed outside the card");
             }
             Hands {
-                _hears: [apps, given, lost],
+                _hears: [apps, ends, given, lost],
                 monitors: others.into_iter().chain(own).collect(),
             }
         }
@@ -149,7 +160,7 @@ mod imp {
         window.is_some_and(|window| PANEL.window().is_ok_and(|panel| panel == window))
     }
 
-    /// Whether Hako pressed the key itself, as to paste.
+    /// Whether Hako pressed the key itself, as to copy or to paste.
     fn is_from_hako(event: &NSEvent) -> bool {
         event.CGEvent().is_some_and(|event| {
             let from =

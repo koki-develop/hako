@@ -239,6 +239,9 @@ fn translate(app: &AppHandle, which: Which, begun: Begun) {
                 .filter(|_| which == Which::Card);
             drop(pad);
             changed(app, which);
+            if which == Which::Card {
+                card::waited(app);
+            }
             if let Some(told) = told {
                 // The card has no keyboard, and a screen reader goes by that.
                 system::on_main_thread(app, move || launcher::announce(told));
@@ -263,6 +266,9 @@ fn sign_in(app: &AppHandle, which: Which) {
             desk.signs_in.store(false, Ordering::Relaxed);
         }
         if is_signed_in && desk.pad().is_signed_out() {
+            if which == Which::Card {
+                card::waited(app);
+            }
             begin(app, which);
         }
     });
