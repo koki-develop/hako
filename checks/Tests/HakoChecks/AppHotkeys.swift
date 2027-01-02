@@ -203,7 +203,7 @@ extension Checks {
                     try await Keyboard.press(.escape)
                     try await wait(for: "Escape goes back to the actions", in: hako) {
                         Accessibility.actions(in: hako).map {
-                            areActions($0, [setHotkey, uninstall])
+                            areActions($0, [setHotkey, uninstall], selected: 1)
                         }
                             == true
                     }

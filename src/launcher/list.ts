@@ -8,9 +8,9 @@ const MAX_ROWS = 7;
 export const PADDING_TOP = 6;
 // The tallest the list is on screen.
 export const MAX_HEIGHT = PADDING_TOP + MAX_ROWS * ROW_HEIGHT;
-// With as many rows as this or more, the list leaves room for the actions over it, which are 204
+// With as many rows as this or more, the list leaves room for the actions over it, which are 243
 // high at most (actions.css).
-const ROWS_UNDER_ACTIONS = 6;
+const ROWS_UNDER_ACTIONS = 7;
 // How many rows are drawn beyond each edge of the window, so that a scroll
 // finds them already there. The selected row is drawn wherever it is.
 const OVERSCAN = MAX_ROWS;

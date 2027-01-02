@@ -232,11 +232,11 @@ test.each([
   expect(height).toBe(6 + view.count * 40);
 });
 
-test("has room for the actions over a list of six rows or more, and has them below a shorter one", () => {
+test("has room for the actions over a list of seven rows or more, and has them below a shorter one", () => {
   expect([1, 5, 6, 7, 8, 30].map((count) => placeOfActions(listed(count)))).toEqual([
     "below",
     "below",
-    "over",
+    "below",
     "over",
     "over",
     "over",
