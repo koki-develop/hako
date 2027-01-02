@@ -405,15 +405,23 @@ mod imp {
             })
         }
 
-        /// Shows the panel, which hears clicks from then on, and leaves the keyboard where
-        /// it is.
+        /// Has the panel appear within that time, which hears clicks from then on, and leaves
+        /// the keyboard where it is.
         #[cfg(feature = "claude-code")]
-        pub fn show_beside(self) -> Result<(), String> {
+        pub fn show_beside(self, within: Duration) -> Result<(), String> {
             self.with(|made| {
                 made.panel.setIgnoresMouseEvents(false);
-                made.panel.setAlphaValue(1.0);
                 made.panel.orderFrontRegardless();
-            })
+            })?;
+            self.fade(1.0, within)
+        }
+
+        /// Has the panel fade away within that time, which hears no clicks from then on. It is
+        /// still to be hidden after that.
+        #[cfg(feature = "claude-code")]
+        pub fn fade_away(self, within: Duration) -> Result<(), String> {
+            self.with(|made| made.panel.setIgnoresMouseEvents(true))?;
+            self.fade(0.0, within)
         }
 
         /// Has the panel get as clear as `alpha` says within that time, from how clear
@@ -647,7 +655,12 @@ mod imp {
         }
 
         #[cfg(feature = "claude-code")]
-        pub fn show_beside(self) -> Result<(), String> {
+        pub fn show_beside(self, _within: Duration) -> Result<(), String> {
+            Ok(())
+        }
+
+        #[cfg(feature = "claude-code")]
+        pub fn fade_away(self, _within: Duration) -> Result<(), String> {
             Ok(())
         }
 
