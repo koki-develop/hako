@@ -1,7 +1,7 @@
 import type { Ref } from "react";
 
+import { keepKeyboard } from "../../shared/page/keepKeyboard";
 import { PushButton } from "../../shared/ui/buttons";
-import { keepKeyboard } from "../keyboard";
 import { DownMark } from "../marks/marks";
 import type { Below } from "./useFollowing";
 

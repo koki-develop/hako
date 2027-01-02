@@ -339,7 +339,7 @@ fn after_a_window(app: &AppHandle, show: impl FnOnce(&AppHandle) + Send + 'stati
 
 /// Waits until macOS has brought Hako to the front for something the user pressed outside
 /// it. The launcher makes room at once. Not on the main thread.
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 pub fn wait_forward(app: &AppHandle) {
     // It takes some milliseconds.
     const WAIT: Duration = Duration::from_secs(1);

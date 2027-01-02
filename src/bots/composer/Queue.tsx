@@ -10,10 +10,10 @@ import {
 import { selectionStep } from "../../shared/keys/keys";
 import { fold } from "../../shared/motion/motion";
 import { useComing } from "../../shared/motion/useComing";
+import { keepKeyboard } from "../../shared/page/keepKeyboard";
 import { PushButton } from "../../shared/ui/buttons";
 import type { Waiting } from "../backend";
 import { Said } from "../conversation/Said";
-import { keepKeyboard } from "../keyboard";
 import { BackMark, CrossMark } from "../marks/marks";
 import { wordsOf } from "./parts";
 

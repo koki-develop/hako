@@ -130,10 +130,10 @@ jobs:
           cache: false
       - run: swift format lint --strict --recursive checks/Sources checks/Tests checks/Package.swift
 
-  # Hako without the Bots (src-tauri/Cargo.toml), which nothing builds until it
+  # Hako without Claude Code (src-tauri/Cargo.toml), which nothing builds until it
   # is needed. It checks the code for macOS, as the clippy-macos hook does
   # (lefthook.yml), and needs no Mac for it.
-  without-bots:
+  without-claude-code:
     permissions:
       contents: read
     runs-on: ubuntu-latest

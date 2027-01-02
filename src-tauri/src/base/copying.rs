@@ -38,7 +38,7 @@ impl State {
 }
 
 /// Copies text of a window of Hako, and says whether it did. Called on the main thread.
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 pub fn copy(app: &AppHandle, text: &str) -> bool {
     let content = clipboard::message::Content::text(text);
     put(app, &Put::Contents(vec![content]), Some(text))

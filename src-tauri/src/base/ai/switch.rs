@@ -1,15 +1,15 @@
 //! Whether the AI features are on, and Claude Code, which is there for them only then. No
 //! Tauri types.
 
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 use std::cell::Cell;
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 use std::path::{Path, PathBuf};
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 use std::sync::Arc;
 use std::sync::{PoisonError, RwLock};
 
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 use super::sign_in;
 
 pub struct Switch {
@@ -39,7 +39,7 @@ impl Switch {
     }
 
     /// Has `get` get Claude Code. It is given what says whether it is to go on.
-    #[cfg(feature = "bots")]
+    #[cfg(feature = "claude-code")]
     pub fn get(
         self: &Arc<Switch>,
         get: impl FnOnce(&dyn Fn() -> bool) -> Result<PathBuf, String>,
@@ -66,7 +66,7 @@ impl Switch {
 }
 
 /// Why there is no Claude Code, or why it was not started.
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 #[derive(Debug, PartialEq, Eq)]
 pub enum No {
     /// The AI features are off.
@@ -76,14 +76,14 @@ pub enum No {
 
 /// A Claude Code that is there. They can be turned off after that, so where it is comes
 /// only with what starts it.
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 #[derive(Clone)]
 pub struct Got {
     path: PathBuf,
     switch: Arc<Switch>,
 }
 
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 impl Got {
     /// Has `start` start it, unless they are off. What it started has to stop with the
     /// feature ([`super::Feature::stop`]), which is not asked to before this is done.
@@ -114,7 +114,7 @@ impl Got {
     }
 }
 
-#[cfg(all(test, feature = "bots"))]
+#[cfg(all(test, feature = "claude-code"))]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
     use std::sync::mpsc::channel;

@@ -14,6 +14,7 @@ import {
 import { isComposing } from "../../shared/keys/keys";
 import { fold, isMoving, isThere, whenStill } from "../../shared/motion/motion";
 import { useComing } from "../../shared/motion/useComing";
+import { keepKeyboard } from "../../shared/page/keepKeyboard";
 import { PushButton } from "../../shared/ui/buttons";
 import {
   type Choice,
@@ -24,7 +25,6 @@ import {
   type Runs,
   type Waiting,
 } from "../backend";
-import { keepKeyboard } from "../keyboard";
 import { AddMark, SendMark, StopMark } from "../marks/marks";
 import { named } from "../who";
 import { Attachments } from "./Attachments";

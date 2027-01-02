@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { Spinner } from "../../shared/ui/Spinner";
-import type { Holdup } from "../backend";
+import { Underway } from "../../shared/ui/Underway";
 import { Named } from "./Line";
 import { useNow } from "./useNow";
 import { duration, saying, type Work } from "./work";
@@ -9,17 +8,6 @@ import { duration, saying, type Work } from "./work";
 // How long something goes on before the line says it, in milliseconds. Many things take
 // less, and the line would flicker.
 const SHORT = 500;
-
-// In the place of that line, what the Bot waits for.
-export function HeldUp({ holdup: { says, soFar } }: { holdup: Holdup }) {
-  return (
-    <div className="working">
-      <Spinner />
-      <span>{says}</span>
-      {soFar && <span className="so-far">{soFar}</span>}
-    </div>
-  );
-}
 
 // The line below the conversation while the Bot is at work and writes nothing.
 export function Working({ work }: { work: Work }) {
@@ -42,11 +30,10 @@ export function Working({ work }: { work: Work }) {
   const { rest, ...name } =
     tool && !isOver ? saying(tool) : { code: "", rest: time ? "考え中" : "" };
   return (
-    <div className="working">
-      <Spinner />
+    <Underway>
       {name.code && <Named {...name} />}
       {rest && <span>{rest}</span>}
       {time && <time>{time}</time>}
-    </div>
+    </Underway>
   );
 }

@@ -2,18 +2,22 @@
 //! are off until the user turns them on, once for all, in a window that says so. Nothing
 //! in here knows of any of them. One more is added like this:
 //!
-//! - It is told of in `lib.rs`, with what it is at and how it stops ([`Feature`]).
+//! - It is told of in `lib.rs`, with what it is at, how the next Hako has it go on and how it
+//!   stops ([`Feature`]).
 //! - It gets Claude Code from [`claude_code`] alone, right before it starts it. There is
 //!   none while they are off.
 //! - Its items in the launcher say that they are of one ([`crate::base::items::Item::of_ai`]),
 //!   which has them lead to the window by themselves. What opens it otherwise looks whether
 //!   they are on ([`is_on`]) and has the user asked ([`ask`]).
 
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 mod claude_code;
-#[cfg(feature = "bots")]
+mod handing_on;
+#[cfg(feature = "claude-code")]
 mod sign_in;
 mod switch;
+#[cfg(feature = "claude-code")]
+pub mod words;
 
 use std::fs::File;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
@@ -24,9 +28,9 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
 use crate::base::{items, windows};
-use crate::support::preferences;
+use crate::support::{handover::Features, preferences};
 use switch::Switch;
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 pub use switch::{Got, No};
 
 /// The label `tauri.conf.json` gives the window that asks.
@@ -37,6 +41,9 @@ const ON: &str = "aiFeatures";
 
 /// A feature that works in Claude Code.
 pub trait Feature: Send + Sync {
+    /// What it is called in what the next Hako is given, which stays so for good.
+    fn name(&self) -> &'static str;
+
     /// What the user is told before they turn it off while it is at work, in a sentence.
     /// Nothing while it is not.
     fn at_work(&self, app: &AppHandle) -> Option<&'static str>;
@@ -49,7 +56,14 @@ pub trait Feature: Send + Sync {
     fn is_busy(&self, app: &AppHandle) -> bool;
 
     /// Has `give` give all that it has running to the next Hako, which takes the place of
-    /// this one. After that nothing of it is touched here. When it fails, all goes on here.
+    /// this one, and holds it until `give` is done. After that nothing of it is touched here.
+    /// When it fails, all goes on here. `give` is called once, also with nothing to give, and
+    /// what it says is the answer: without that, this Hako would end and the next one too.
+    ///
+    /// Only one feature can have pipes, which are the Bots.
+    ///
+    /// The features after this one hand on theirs in `give`, and may ask the main thread for
+    /// something. So only the last one may hold what the main thread can wait for.
     fn hand_on(&self, app: &AppHandle, give: Give) -> Handed;
 
     /// They are off: ends all that it has running, and comes back once nothing of it
@@ -119,16 +133,17 @@ pub fn who_is_at_work(app: &AppHandle) -> Vec<AtWork> {
         .collect()
 }
 
-/// Hands on what works in them ([`Feature::hand_on`]). There is only one so far. With
-/// another one, what is given has to say whose it is, with pipes for each (`handover.rs`).
-pub fn hand_on(app: &AppHandle, give: Give) -> Handed {
+/// Hands on what works in them ([`Feature::hand_on`]), all at once: has `give` give the next
+/// Hako what each of them has, by its name.
+pub fn hand_on(app: &AppHandle, give: &mut dyn FnMut(Features, Pipes) -> Handed) -> Handed {
     let state = app.state::<State>();
     // They are not turned off while they change hands.
     let _turning = lock(&state.turning);
-    match state.features.first() {
-        Some(feature) => feature.hand_on(app, give),
-        None => give(Value::Null, None),
-    }
+    let each = state.features.iter().map(|feature| -> handing_on::Each {
+        let hand_on = |give: Give| feature.hand_on(app, give);
+        (feature.name(), Box::new(hand_on))
+    });
+    handing_on::all(&each.collect::<Vec<_>>(), give)
 }
 
 /// Whether one of them is at something that the next Hako could not go on with.
@@ -139,7 +154,7 @@ pub fn is_any_busy(app: &AppHandle) -> bool {
 
 /// The Claude Code to work in. The first time it is a download, of which `got` is told how
 /// much is there, and how much there will be. So it is not for the main thread.
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 pub fn claude_code(app: &AppHandle, got: &dyn Fn(u64, u64)) -> Result<Got, No> {
     app.state::<State>().switch.get(|goes_on| {
         let data = app.path().app_data_dir();

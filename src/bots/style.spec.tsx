@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { BotMark } from "../shared/ui/BotMark";
+import { Menu } from "../shared/ui/Menu";
 import { Choices } from "./asking/Choices";
 import { begin } from "./asking/choosing";
 import { Form } from "./asking/Form";
@@ -18,7 +19,6 @@ import { Make } from "./making/Make";
 import { MarkPicker } from "./making/MarkPicker";
 import { Schedules } from "./making/Schedules";
 import type { Lively } from "./marks/lively";
-import { Menu } from "./Menu";
 import { Sidebar } from "./sidebar/Sidebar";
 
 import "../shared/style/values.css";
@@ -108,6 +108,15 @@ test("the pointer stays an arrow over the rows of a menu, and is a hand over wha
   fireEvent.click(opens);
   const rows = screen.getAllByRole("menuitemradio");
   expect(new Set(rows.map(cursorOf))).toEqual(new Set(["default"]));
+});
+
+// The menu draws its own check mark with a line, which these have none of.
+test("the marks to choose from have no line around them", () => {
+  render(<MarkPicker mark={0} onMark={() => {}} onLeave={() => {}} />);
+  fireEvent.click(screen.getByRole("button"));
+  const marks = [...document.querySelectorAll('[role="menuitemradio"] .bot-mark')];
+  const strokes = marks.map((mark) => getComputedStyle(mark).getPropertyValue("stroke"));
+  expect(new Set(strokes)).toEqual(new Set(["none"]));
 });
 
 test("the pointer stays an arrow over a row of a menu that deletes", () => {

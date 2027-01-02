@@ -2,10 +2,10 @@ import type { RefCallback } from "react";
 
 import { slide } from "../../shared/motion/slide";
 import { useComing } from "../../shared/motion/useComing";
+import { keepKeyboard } from "../../shared/page/keepKeyboard";
 import { RowButton } from "../../shared/ui/buttons";
 import { Spinner } from "../../shared/ui/Spinner";
 import type { Row, WorkerRow } from "../backend";
-import { keepKeyboard } from "../keyboard";
 import { AskMark, Chevron, RestMark } from "../marks/marks";
 import { named } from "../who";
 

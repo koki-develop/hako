@@ -1,7 +1,7 @@
 import { PushButton } from "../../shared/ui/buttons";
+import { Menu } from "../../shared/ui/Menu";
+import { useMenuButton } from "../../shared/ui/useMenuButton";
 import { PlusMark } from "../marks/marks";
-import { Menu } from "../Menu";
-import { useMenuButton } from "../useMenuButton";
 
 const LABEL = "作成";
 

@@ -11,7 +11,8 @@
 //!    anything fails before, it goes on, and the next one ends without having touched
 //!    anything.
 //!
-//! What is given has to be read by every later Hako, so it is only added to.
+//! What is given has to be read by every later Hako, so it is only added to, and an earlier
+//! form stays in `Got`.
 
 mod platform;
 
@@ -27,7 +28,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use platform::{executable_of, receive, send};
 
@@ -52,19 +53,29 @@ const HAS_NONE: u8 = b'n';
 const READ: u8 = b'r';
 const GIVEN: u8 = b'g';
 
-/// What the Hako before had of the AI features.
-#[derive(Deserialize, Serialize)]
+/// What each of the AI features had in the Hako before, by the name of the feature.
+pub type Features = Map<String, Value>;
+
+#[derive(Serialize)]
 struct Given {
-    ai: Value,
+    features: Features,
 }
 
-/// The same, with the input and the output of what works in them.
+/// An earlier Hako had no other feature than the Bots, and gave what was theirs alone.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Got {
+    Features { features: Features },
+    Bots { ai: Value },
+}
+
+/// The same, with the input and the output of what works in one of them.
 #[cfg_attr(
-    not(feature = "bots"),
+    not(feature = "claude-code"),
     allow(dead_code, reason = "there is no AI feature")
 )]
 pub struct Taken {
-    pub ai: Value,
+    pub features: Features,
     pub pipes: Option<[OwnedFd; 2]>,
 }
 
@@ -139,8 +150,8 @@ impl Opening {
 impl Next {
     /// Gives it all, with the pipes there are. After this the next Hako has them, and this
     /// one is to end at once; when it fails, that one ends instead.
-    pub fn give(&mut self, ai: Value, pipes: Option<[&File; 2]>) -> Result<(), String> {
-        let given = serde_json::to_vec(&Given { ai }).map_err(|error| error.to_string())?;
+    pub fn give(&mut self, features: Features, pipes: Option<[&File; 2]>) -> Result<(), String> {
+        let given = serde_json::to_vec(&Given { features }).map_err(|error| error.to_string())?;
         self.gives(&given, pipes)
             .map_err(|error| format!("the next Hako did not take over: {error}"))
     }
@@ -195,7 +206,10 @@ fn takes(from: &Path) -> io::Result<Taken> {
     Read::by_ref(&mut before)
         .take(length)
         .read_to_end(&mut given)?;
-    let Given { ai } = serde_json::from_slice(&given)?;
+    let features = match serde_json::from_slice(&given)? {
+        Got::Features { features } => features,
+        Got::Bots { ai } => Features::from_iter([("bots".into(), ai)]),
+    };
     // Not after this: macOS refuses it once the other end is gone, and by then there is
     // nobody else to go on.
     before.set_read_timeout(Some(ANSWERS_WITHIN))?;
@@ -207,7 +221,7 @@ fn takes(from: &Path) -> io::Result<Taken> {
     }
     // It ends now, and has the hotkeys and the files until then.
     let _ = before.read(&mut answer);
-    Ok(Taken { ai, pipes })
+    Ok(Taken { features, pipes })
 }
 
 /// A socket that only this user can connect to, which is gone with this.
@@ -285,24 +299,29 @@ mod tests {
         (meet(next).unwrap(), at.unwrap())
     }
 
+    fn named(features: Value) -> Features {
+        serde_json::from_value(features).unwrap()
+    }
+
     #[test]
     fn the_next_one_has_the_pipes_and_what_there_is_to_know() {
         let (stdin, stdout) = pipe();
         // More than fits into the socket at once.
         let much = "あ".repeat(1_000_000);
-        let ai = json!({ "a": much });
+        let features = named(json!({ "a": much, "b": null }));
         let (mut next, taken) = meet_with(|path| {
             let mode = fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
             (take(&path).unwrap(), path)
         });
-        next.give(ai.clone(), Some([&stdin, &stdout])).unwrap();
+        next.give(features.clone(), Some([&stdin, &stdout]))
+            .unwrap();
         drop((stdin, stdout, next));
-        let (Taken { ai: got, pipes }, path) = taken.join().unwrap();
-        assert_eq!(got, ai);
+        let (taken, path) = taken.join().unwrap();
+        assert_eq!(taken.features, features);
         assert!(!path.exists());
 
-        let [stdin, stdout] = pipes.unwrap();
+        let [stdin, stdout] = taken.pipes.unwrap();
         for one in [&stdin, &stdout] {
             // SAFETY: it only asks.
             let flags = unsafe { libc::fcntl(one.as_raw_fd(), libc::F_GETFD) };
@@ -321,14 +340,32 @@ mod tests {
             // Until there is something for it.
             let _ = stream.read(&mut [0]);
         });
-        assert!(next.give(json!({}), None).is_err());
+        assert!(next.give(Features::new(), None).is_err());
 
         let (mut next, _) = meet_with(|path| {
             let mut stream = UnixStream::connect(path).unwrap();
             stream.write_all(b"?").unwrap();
             let _ = stream.read_to_end(&mut Vec::new());
         });
-        assert!(next.give(json!({}), None).is_err());
+        assert!(next.give(Features::new(), None).is_err());
+    }
+
+    #[test]
+    fn what_a_hako_gave_that_had_nothing_but_the_bots_is_theirs() {
+        let (next, taken) = meet_with(|path| take(&path).unwrap());
+        let mut next = next.0;
+        let given = br#"{"ai":{"talks":{}}}"#;
+        let (stdin, stdout) = pipe();
+        let pipes = [&stdin, &stdout].map(AsRawFd::as_raw_fd);
+        send(&next, HAS_PIPES, pipes).unwrap();
+        next.write_all(&(given.len() as u64).to_le_bytes()).unwrap();
+        next.write_all(given).unwrap();
+        next.read_exact(&mut [0]).unwrap();
+        next.write_all(&[GIVEN]).unwrap();
+        drop(next);
+        let taken = taken.join().unwrap();
+        assert_eq!(taken.features, named(json!({ "bots": { "talks": {} } })));
+        assert!(taken.pipes.is_some());
     }
 
     /// The one before gave up, or ended, after the next one had read all.
@@ -337,8 +374,8 @@ mod tests {
         let (next, taken) = meet_with(|path| take(&path).is_err());
         let mut next = next.0;
         next.write_all(&[HAS_NONE]).unwrap();
-        next.write_all(&8_u64.to_le_bytes()).unwrap();
-        next.write_all(br#"{"ai":1}"#).unwrap();
+        next.write_all(&15_u64.to_le_bytes()).unwrap();
+        next.write_all(br#"{"features":{}}"#).unwrap();
         let mut answer = [0];
         next.read_exact(&mut answer).unwrap();
         assert_eq!(answer, [READ]);

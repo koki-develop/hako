@@ -9,7 +9,7 @@ use tauri::AppHandle;
 use crate::app::{log_file, settings, updates};
 use crate::base::items::{self, Item, Listed, Outcome, Source};
 use crate::base::permissions::Permission;
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 use crate::features::bots;
 use crate::features::{clipboard, emoji, switcher};
 
@@ -131,7 +131,7 @@ const COMMANDS: &[Command] = &[
             Outcome::now(Ok(()))
         },
     },
-    #[cfg(feature = "bots")]
+    #[cfg(feature = "claude-code")]
     Command {
         key: "bots",
         name: "Bots",
@@ -301,9 +301,9 @@ mod tests {
     fn only_what_works_in_claude_code_is_of_the_ai_features() {
         let of_ai: Vec<_> = COMMANDS.iter().filter(|command| command.ai).collect();
         let keys: Vec<_> = of_ai.iter().map(|command| command.key).collect();
-        #[cfg(feature = "bots")]
+        #[cfg(feature = "claude-code")]
         assert_eq!(keys, ["bots"]);
-        #[cfg(not(feature = "bots"))]
+        #[cfg(not(feature = "claude-code"))]
         assert_eq!(keys, [""; 0]);
     }
 
@@ -371,7 +371,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "bots")]
+    #[cfg(feature = "claude-code")]
     #[test]
     fn shows_the_bots_without_the_name_of_hako_before_them() {
         let all = Commands::new();
@@ -380,7 +380,7 @@ mod tests {
         assert_eq!(shown, Some(("Bots", Some("Hako"))));
     }
 
-    #[cfg(feature = "bots")]
+    #[cfg(feature = "claude-code")]
     #[test]
     fn finds_the_bots() {
         let all = Commands::new();

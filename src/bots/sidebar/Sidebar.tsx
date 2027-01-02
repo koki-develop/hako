@@ -5,12 +5,12 @@ import { slide } from "../../shared/motion/slide";
 import { useComing } from "../../shared/motion/useComing";
 import { BotMark } from "../../shared/ui/BotMark";
 import { RowButton } from "../../shared/ui/buttons";
+import { Menu } from "../../shared/ui/Menu";
 import { Question } from "../../shared/ui/Question";
 import { Spinner } from "../../shared/ui/Spinner";
 import { botOf, type Row } from "../backend";
 import { NameField } from "../making/NameField";
 import type { Lively } from "../marks/lively";
-import { Menu } from "../Menu";
 import { MakeMenu } from "./MakeMenu";
 import { Asks, Does, Fold, Workers } from "./Workers";
 

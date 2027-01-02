@@ -69,7 +69,7 @@ impl Opening {
 
     /// The window was open in the Hako before, and is to be again. Gives the number of the
     /// one to make, unless the user asked for it already.
-    #[cfg(any(feature = "bots", test))]
+    #[cfg(any(feature = "claude-code", test))]
     pub fn reopen(&mut self, among: Among) -> Option<u64> {
         if self.stage != Stage::Closed {
             return None;
@@ -79,7 +79,7 @@ impl Opening {
     }
 
     /// Where the window shows once its page has drawn, while it waits for that.
-    #[cfg(any(feature = "bots", test))]
+    #[cfg(any(feature = "claude-code", test))]
     pub fn about_to_show(&self) -> Option<Among> {
         self.is_preparing().then_some(self.among)
     }

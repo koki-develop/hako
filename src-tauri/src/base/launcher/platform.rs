@@ -90,7 +90,7 @@ mod imp {
     /// Calls `then` once macOS has brought Hako to the front, which may be now. Both
     /// have to say so: Hako counts itself as active under the launcher too, and what
     /// macOS says comes at another time.
-    #[cfg(feature = "bots")]
+    #[cfg(feature = "claude-code")]
     pub fn once_brought_forward(then: impl FnOnce() + 'static) {
         // SAFETY: the names are constants of AppKit.
         let (active, came) = unsafe {
@@ -253,7 +253,7 @@ mod imp {
         then();
     }
 
-    #[cfg(feature = "bots")]
+    #[cfg(feature = "claude-code")]
     pub fn once_brought_forward(then: impl FnOnce() + 'static) {
         then();
     }
@@ -275,7 +275,7 @@ mod imp {
     pub fn unhide() {}
 }
 
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 pub use imp::once_brought_forward;
 pub use imp::{
     announce, is_frontmost, is_in_front, once_left, once_not_in_front, stay, stop_leaving, unhide,

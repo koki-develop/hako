@@ -1,5 +1,5 @@
 pub mod apps;
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 pub mod bots;
 pub mod clipboard;
 pub mod emoji;

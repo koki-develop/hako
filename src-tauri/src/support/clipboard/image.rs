@@ -9,7 +9,7 @@
 
 mod platform;
 #[cfg_attr(
-    not(all(target_os = "macos", feature = "bots")),
+    not(all(target_os = "macos", feature = "claude-code")),
     allow(dead_code, reason = "for the Bots, on a Mac")
 )]
 mod whole;
@@ -95,7 +95,10 @@ pub trait Images {
     fn png(&self, tiff: &[u8]) -> Option<Vec<u8>>;
     /// Whether it is an image in a form that Claude takes, has its end, and is stored the
     /// way up that it is shown.
-    #[cfg_attr(not(feature = "bots"), allow(dead_code, reason = "for the Bots"))]
+    #[cfg_attr(
+        not(feature = "claude-code"),
+        allow(dead_code, reason = "for the Bots")
+    )]
     fn is_whole_and_upright(&self, data: &[u8]) -> bool;
 }
 

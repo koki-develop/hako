@@ -1,7 +1,7 @@
 import { type MouseEvent, useCallback, useRef, useState } from "react";
 
-import { isThere } from "../shared/motion/motion";
-import { keepKeyboard } from "./keyboard";
+import { isThere } from "../motion/motion";
+import { keepKeyboard } from "../page/keepKeyboard";
 
 // A menu that a button opens and closes: whether it is open, and what the button needs.
 // `onLeave` gives the keyboard to where the user writes.

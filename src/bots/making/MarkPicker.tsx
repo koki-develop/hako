@@ -1,9 +1,9 @@
 import { BotMark } from "../../shared/ui/BotMark";
 import { BOT_MARKS } from "../../shared/ui/botMarks";
 import { PushButton } from "../../shared/ui/buttons";
+import { Menu } from "../../shared/ui/Menu";
+import { useMenuButton } from "../../shared/ui/useMenuButton";
 import { FoldMark } from "../marks/marks";
-import { Menu } from "../Menu";
-import { useMenuButton } from "../useMenuButton";
 
 const LABEL = "アイコン";
 

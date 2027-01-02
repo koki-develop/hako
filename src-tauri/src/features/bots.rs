@@ -1,5 +1,5 @@
 //! The Bots of Hako, which work in Claude Code. A build has them only with the
-//! feature `bots` (`Cargo.toml`), so all that is for them alone is in here. Only
+//! feature `claude-code` (`Cargo.toml`), so all that is for them alone is in here. Only
 //! `screen.rs` has Tauri types.
 //!
 //! They run in an app of their own, Hako Bots, which is a package of its own,

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 
 import { PushButton } from "../../shared/ui/buttons";
+import { DoneMark } from "../../shared/ui/DoneMark";
 import { copyText } from "../backend";
-import { CopyMark, DoneMark } from "../marks/marks";
+import { CopyMark } from "../marks/marks";
 
 // How long the button says that it copied, in milliseconds.
 const SAID = 2000;

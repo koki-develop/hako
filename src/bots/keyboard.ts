@@ -1,9 +1,6 @@
 import { useEffect } from "react";
 
-// For a press that leaves the keyboard where it is.
-export function keepKeyboard(event: { preventDefault: () => void }) {
-  event.preventDefault();
-}
+import { keepKeyboard } from "../shared/page/keepKeyboard";
 
 // What takes the keyboard from a press or sees to it by itself, and what can be selected.
 const ITS_OWN =

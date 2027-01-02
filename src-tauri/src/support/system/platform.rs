@@ -39,7 +39,7 @@ mod imp {
         }
     }
 
-    #[cfg(feature = "bots")]
+    #[cfg(feature = "claude-code")]
     /// Opens a file that is not an app, in the app that the user has for its kind.
     #[expect(clippy::disallowed_methods, reason = "the file is not an app")]
     pub fn open_file(path: &Path) -> Result<(), String> {
@@ -142,7 +142,7 @@ mod imp {
         Ok(())
     }
 
-    #[cfg(feature = "bots")]
+    #[cfg(feature = "claude-code")]
     pub fn open_file(_path: &Path) -> Result<(), String> {
         Ok(())
     }
@@ -152,7 +152,7 @@ mod imp {
     }
 }
 
-#[cfg(feature = "bots")]
+#[cfg(feature = "claude-code")]
 pub use imp::open_file;
 #[cfg(target_os = "macos")]
 pub use imp::{Described, described, frame, listed, number};

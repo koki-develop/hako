@@ -1,10 +1,10 @@
 import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 
 import { isComposing } from "../../shared/keys/keys";
+import { keepKeyboard } from "../../shared/page/keepKeyboard";
 import { PushButton } from "../../shared/ui/buttons";
 import type { Box } from "../composer/Composer";
 import { FieldCopy } from "../FieldCopy";
-import { keepKeyboard } from "../keyboard";
 import { MarkPicker } from "./MarkPicker";
 import { NameField } from "./NameField";
 

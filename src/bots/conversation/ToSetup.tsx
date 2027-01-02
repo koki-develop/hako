@@ -1,5 +1,5 @@
+import { keepKeyboard } from "../../shared/page/keepKeyboard";
 import { PushButton } from "../../shared/ui/buttons";
-import { keepKeyboard } from "../keyboard";
 import { GearMark } from "../marks/marks";
 
 // Shows what the Bot with this name is, from beside a line that is about that.

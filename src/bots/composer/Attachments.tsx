@@ -3,9 +3,9 @@ import { createPortal } from "react-dom";
 
 import { arrives } from "../../shared/motion/motion";
 import { useComing } from "../../shared/motion/useComing";
+import { keepKeyboard } from "../../shared/page/keepKeyboard";
 import { showFile } from "../backend";
 import { Chip, Large } from "../conversation/Said";
-import { keepKeyboard } from "../keyboard";
 import { type AttachedImage, type Draft, named, type NamedLoading } from "./parts";
 import { Peek } from "./Peek";
 

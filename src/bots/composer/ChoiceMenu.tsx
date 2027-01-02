@@ -1,8 +1,8 @@
 import { PushButton } from "../../shared/ui/buttons";
+import { Menu } from "../../shared/ui/Menu";
+import { useMenuButton } from "../../shared/ui/useMenuButton";
 import type { Choice } from "../backend";
 import { FoldMark } from "../marks/marks";
-import { Menu } from "../Menu";
-import { useMenuButton } from "../useMenuButton";
 import type { Choices } from "./runs";
 
 type ChoiceMenuProps = {
