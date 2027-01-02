@@ -120,7 +120,8 @@ test("its window goes on fitting the card once the user pressed the button", asy
 
 test("says that its menu is open, also within the card", async () => {
   await show({ translating: null, shown: shown("では、また明日。", true) });
-  const last = () => calls.findLast(({ command }) => command === "translation_card_sized")!.args;
+  const sizes = () => calls.filter(({ command }) => command === "translation_card_sized");
+  const last = () => sizes().reverse()[0].args;
   expect(last()).toMatchObject({ size: { hasMenu: false } });
   fireEvent.click(screen.getByRole("button", { name: /^翻訳先/ }));
   await settle();
